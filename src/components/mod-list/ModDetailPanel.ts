@@ -1,6 +1,11 @@
 import { ModMetadata } from "../../types";
 import { modStore } from "../../store";
 import { i18n } from "../../services/i18nService";
+import { normalizeModId } from "../../utils/modId";
+import { renderModDescription } from "../../utils/modDescription";
+
+const ICON_EMPTY = `<svg class="w-10 h-10 opacity-30 mb-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>`;
+const ICON_LINK = `<svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M13.828 10.172a4 4 0 010 5.656l-3 3a4 4 0 01-5.656-5.656l1.5-1.5M10.172 13.828a4 4 0 010-5.656l3-3a4 4 0 015.656 5.656l-1.5 1.5"/></svg>`;
 
 export class ModDetailPanel {
   private container: HTMLElement;
@@ -22,117 +27,308 @@ export class ModDetailPanel {
   /** Asset URL'ye dönüştür: Windows yolunu Tauri asset protokolüne çevir (v2 formatı) */
   private toAssetUrl(filePath: string): string {
     // Tauri v2 asset protokolü: http://asset.localhost/<mutlak-yol> (ters slash'lar normal slash yapılır)
-    const normalized = filePath.replace(/\\/g, '/');
+    const normalized = filePath.replace(/\\/g, "/");
     return `http://asset.localhost/${encodeURI(normalized)}`;
   }
 
-  public showMod(mod: ModMetadata) {
-    this.currentMod = mod;
-    const isActive = modStore.getActiveProfileMods().includes(mod.package_id);
-    const statusButtonText = isActive ? i18n.t('mod_deactivate') : i18n.t('mod_activate');
-    const statusButtonClass = isActive ? "bg-danger hover:bg-red-800" : "bg-rust hover:bg-rust-light";
+  public showMod(mod: ModMetadata): void {
+    try {
+      this.renderMod(mod);
+      this.currentMod = mod;
+    } catch (err) {
+      // Önceki içeriği bırakma: panel doğrudan hata durumuna geçer.
+      this.currentMod = null;
+      this.renderError(err);
+    }
+  }
 
-    // Versiyon gösterimi — undefined/boş ise em dash
-    const versionText = mod.version && mod.version.trim() ? mod.version : '\u2014';
+  /** Dil değişimi gibi dış etkenlerde seçili modun panelini yeniden çizer. */
+  public refresh(): void {
+    if (this.currentMod) this.showMod(this.currentMod);
+  }
 
-    // Preview image HTML — varsa göster
-    const previewHtml = mod.preview_path
-      ? `<div class="mod-preview-container">
-           <img src="${this.toAssetUrl(mod.preview_path)}"
-                alt="${mod.name} preview"
-                class="mod-preview-image"
-                onerror="this.style.display='none';this.parentElement.classList.add('mod-preview-empty')" />
-         </div>`
-      : '';
+  private renderMod(mod: ModMetadata): void {
+    const isActive = modStore
+      .getActiveProfileMods()
+      .some(id => normalizeModId(id) === normalizeModId(mod.package_id));
 
-    // DLC badge HTML
-    const dlcBadgeHtml = mod.isDlc
-      ? `<span class="dlc-badge">DLC</span>`
-      : '';
+    // Eksik alanlara karşı varsayılanlar
+    const supportedVersions = (mod as Partial<ModMetadata>).supported_versions ?? [];
+    const dependencies = (mod as Partial<ModMetadata>).dependencies ?? [];
 
-    this.container.innerHTML = `
-      ${previewHtml}
-      <div class="p-3 bg-slate-800 border-b border-slate-700 flex items-start justify-between gap-2 flex-shrink-0">
-        <div class="flex items-start gap-2 min-w-0 flex-1">
-          <h2 class="text-base font-semibold text-slate-100 break-words hyphens-auto leading-tight">${mod.name}</h2>
-          ${dlcBadgeHtml}
-          <span class="shrink-0 text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded ${
-            isActive
-              ? 'bg-rust text-white border border-rust'
-              : 'bg-slate-700 text-slate-300 border border-slate-600'
-          }">${isActive ? i18n.t('badge_active') : i18n.t('badge_inactive')}</span>
-        </div>
-        <span class="shrink-0 text-xs px-2 py-1 bg-slate-900 text-rust-light rounded-md border border-slate-700 font-mono">${versionText}</span>
-      </div>
-      
-      <div class="p-3 space-y-3 overflow-y-auto flex-1 min-h-0">
-        <div class="border-b border-slate-800 pb-2">
-          <span data-i18n="detail_author" class="block text-[10px] uppercase text-slate-500 font-bold mb-0.5">${i18n.t('detail_author')}</span>
-          <div class="text-slate-300 text-sm">${mod.author || "Bilinmiyor"}</div>
-        </div>
+    this.container.replaceChildren();
 
-        <div class="border-b border-slate-800 pb-2">
-          <span data-i18n="detail_description" class="block text-[10px] uppercase text-slate-500 font-bold mb-0.5">${i18n.t('detail_description')}</span>
-          <div class="text-slate-300 text-xs leading-relaxed whitespace-pre-wrap max-h-32 overflow-y-auto">${mod.description || "Açıklama bulunmuyor."}</div>
-        </div>
+    // Preview image — varsa göster (alt, setAttribute ile yazılır)
+    if (mod.preview_path) {
+      const previewWrap = document.createElement("div");
+      previewWrap.className = "mod-preview-container";
 
-        <div class="border-b border-slate-800 pb-2">
-          <span data-i18n="detail_package_id" class="block text-[10px] uppercase text-slate-500 font-bold mb-0.5">${i18n.t('detail_package_id')}</span>
-          <div class="font-mono text-[11px] text-slate-400 break-all select-all">${mod.package_id}</div>
-        </div>
+      const previewImg = document.createElement("img");
+      previewImg.className = "mod-preview-image";
+      previewImg.src = this.toAssetUrl(mod.preview_path);
+      previewImg.setAttribute("alt", `${mod.name} preview`);
+      previewImg.addEventListener("error", () => {
+        previewImg.style.display = "none";
+        previewWrap.classList.add("mod-preview-empty");
+      }, { once: true });
 
-        <div class="border-b border-slate-800 pb-2">
-          <span data-i18n="detail_supported" class="block text-[10px] uppercase text-slate-500 font-bold mb-0.5">${i18n.t('detail_supported')}</span>
-          <div class="text-slate-300 text-sm">
-            ${mod.supported_versions.length > 0
-              ? mod.supported_versions.map(v => `<span class="inline-block bg-slate-800 text-slate-300 px-2 py-0.5 rounded text-xs mr-1 mb-1">${v}</span>`).join("")
-              : i18n.t('detail_no_info')}
-          </div>
-        </div>
+      previewWrap.appendChild(previewImg);
+      this.container.appendChild(previewWrap);
+    }
 
-        <div class="pb-2">
-          <span data-i18n="detail_dependencies" class="block text-[10px] uppercase text-slate-500 font-bold mb-0.5">${i18n.t('detail_dependencies')}</span>
-          <div class="text-slate-300 text-xs space-y-0.5">
-            ${mod.dependencies.length > 0
-              ? mod.dependencies.map(depId => {
-                  const depMod = modStore.findMod(depId);
-                  return depMod
-                    ? `<a href="#" class="text-rust-light hover:underline block truncate" data-mod-id="${depId}">${depMod.name}</a>`
-                    : `<span class="text-slate-600 block truncate">${depId} (${i18n.t('detail_missing')})</span>`;
-                }).join("")
-              : i18n.t('detail_no_deps')}
-          </div>
-        </div>
-      </div>
+    // Başlık şeridi
+    const header = document.createElement("div");
+    header.className = "p-3 bg-slate-800 border-b border-slate-700 flex items-start justify-between gap-2 flex-shrink-0";
 
-      <div class="p-3 border-t border-slate-700 flex gap-2 flex-shrink-0">
-        <button class="flex-1 px-3 py-2 text-xs text-white rounded-md font-semibold transition-colors duration-200 ${statusButtonClass} detail-btn-toggle-status">${statusButtonText}</button>
-        ${mod.url ? `<button class="px-3 py-2 text-xs bg-slate-800 text-slate-200 rounded-md border border-slate-700 hover:bg-slate-700 transition-colors duration-200 font-semibold detail-btn-url inline-flex items-center gap-1.5">
-          <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M13.828 10.172a4 4 0 010 5.656l-3 3a4 4 0 01-5.656-5.656l1.5-1.5M10.172 13.828a4 4 0 010-5.656l3-3a4 4 0 015.656 5.656l-1.5 1.5"/></svg>
-          ${i18n.t('detail_web')}</button>` : ''}
-      </div>
-    `;
+    const headerLeft = document.createElement("div");
+    headerLeft.className = "flex items-start gap-2 min-w-0 flex-1";
 
-    this.container.querySelector(".detail-btn-url")?.addEventListener("click", () => {
-      if (mod.url) window.open(mod.url, "_blank");
-    });
+    const title = document.createElement("h2");
+    title.className = "text-base font-semibold text-slate-100 break-words hyphens-auto leading-tight";
+    title.textContent = mod.name;
+    headerLeft.appendChild(title);
 
-    this.container.querySelector(".detail-btn-toggle-status")?.addEventListener("click", () => {
-      modStore.toggleMod(mod.package_id);
-    });
+    if (mod.isDlc) {
+      const dlcBadge = document.createElement("span");
+      dlcBadge.className = "dlc-badge";
+      dlcBadge.textContent = "DLC";
+      headerLeft.appendChild(dlcBadge);
+    }
 
-    this.container.querySelectorAll<HTMLAnchorElement>("[data-mod-id]").forEach(link => {
-      link.addEventListener("click", (e) => {
-        e.preventDefault();
-        const modId = link.dataset.modId;
-        if (modId) {
-          const targetMod = modStore.findMod(modId);
-          if (targetMod) {
-            this.showMod(targetMod);
-          }
+    const statusBadge = document.createElement("span");
+    statusBadge.className = `shrink-0 text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded ${
+      isActive
+        ? "bg-rust text-white border border-rust"
+        : "bg-slate-700 text-slate-300 border border-slate-600"
+    }`;
+    statusBadge.textContent = isActive ? i18n.t("badge_active") : i18n.t("badge_inactive");
+    headerLeft.appendChild(statusBadge);
+
+    const versionText = mod.version && mod.version.trim() ? mod.version : "\u2014";
+    const versionBadge = document.createElement("span");
+    versionBadge.className = "shrink-0 text-xs px-2 py-1 bg-slate-900 text-rust-light rounded-md border border-slate-700 font-mono";
+    versionBadge.textContent = versionText;
+
+    header.appendChild(headerLeft);
+    header.appendChild(versionBadge);
+    this.container.appendChild(header);
+
+    // Gövde
+    const body = document.createElement("div");
+    body.className = "p-3 space-y-3 overflow-y-auto flex-1 min-h-0";
+
+    // Yazar
+    const authorSection = this.createSection("detail_author");
+    authorSection.value.className = "text-slate-300 text-sm";
+    authorSection.value.textContent = mod.author || i18n.t("detail_unknown");
+    body.appendChild(authorSection.section);
+
+    // Açıklama
+    const descriptionSection = this.createSection("detail_description");
+    descriptionSection.value.className = "mod-desc text-slate-300 text-xs leading-relaxed whitespace-pre-wrap max-h-32 overflow-y-auto";
+    descriptionSection.value.textContent = "";
+    if (mod.description && mod.description.trim()) {
+      descriptionSection.value.appendChild(renderModDescription(mod.description));
+    } else {
+      descriptionSection.value.textContent = i18n.t("detail_no_description");
+    }
+    body.appendChild(descriptionSection.section);
+
+    // Package ID
+    const packageSection = this.createSection("detail_package_id");
+    packageSection.value.className = "font-mono text-[11px] text-slate-400 break-all select-all";
+    packageSection.value.textContent = mod.package_id;
+    body.appendChild(packageSection.section);
+
+    // Desteklenen sürümler
+    const supportedSection = this.createSection("detail_supported");
+    supportedSection.value.className = "text-slate-300 text-sm";
+    if (supportedVersions.length > 0) {
+      supportedVersions.forEach(v => {
+        const chip = document.createElement("span");
+        chip.className = "inline-block bg-slate-800 text-slate-300 px-2 py-0.5 rounded text-xs mr-1 mb-1";
+        chip.textContent = v;
+        supportedSection.value.appendChild(chip);
+      });
+    } else {
+      supportedSection.value.textContent = i18n.t("detail_no_info");
+    }
+    body.appendChild(supportedSection.section);
+
+    // Bağımlılıklar
+    const dependenciesSection = this.createSection("detail_dependencies");
+    dependenciesSection.section.classList.remove("border-b", "border-slate-800");
+    dependenciesSection.value.className = "text-slate-300 text-xs space-y-0.5";
+    if (dependencies.length > 0) {
+      dependencies.forEach(depId => {
+        const depMod = modStore.findMod(depId);
+        if (depMod) {
+          const link = document.createElement("a");
+          link.className = "text-rust-light hover:underline block truncate";
+          link.href = "#";
+          link.dataset.modId = depId;
+          link.textContent = depMod.name;
+          link.addEventListener("click", (e) => {
+            e.preventDefault();
+            const targetMod = modStore.findMod(depId);
+            if (targetMod) this.showMod(targetMod);
+          });
+          dependenciesSection.value.appendChild(link);
+        } else {
+          const missing = document.createElement("span");
+          missing.className = "text-slate-600 block truncate";
+          missing.textContent = `${depId} (${i18n.t("detail_missing")})`;
+          dependenciesSection.value.appendChild(missing);
         }
       });
+    } else {
+      dependenciesSection.value.textContent = i18n.t("detail_no_deps");
+    }
+    body.appendChild(dependenciesSection.section);
+
+    // Ters bağımlılıklar — bu modu kullanan mod sayısı
+    const dependents = modStore.getActiveDependents(mod.package_id);
+    const dependentsSection = this.createSection("detail_dependents");
+    dependentsSection.value.className = "text-slate-300 text-xs flex items-center justify-between gap-2";
+    const dependentsCount = document.createElement("span");
+    dependentsCount.className = "min-w-0 truncate";
+    dependentsCount.textContent = dependents.length > 0
+      ? i18n.t("detail_dependents_count").replace("{n}", String(dependents.length))
+      : i18n.t("detail_dependents_none");
+    dependentsSection.value.appendChild(dependentsCount);
+    if (dependents.length > 0) {
+      const showButton = document.createElement("button");
+      showButton.type = "button";
+      showButton.className = "shrink-0 px-2 py-1 text-[9px] font-mono uppercase tracking-wider rounded-sm border border-slate-600 text-slate-300 hover:bg-rust hover:text-white hover:border-rust transition-colors";
+      showButton.textContent = i18n.t("detail_dependents_show");
+      showButton.addEventListener("click", () => this.showDependentsDialog(mod, dependents));
+      dependentsSection.value.appendChild(showButton);
+    }
+    body.appendChild(dependentsSection.section);
+
+    this.container.appendChild(body);
+
+    // Alt butonlar
+    const footer = document.createElement("div");
+    footer.className = "p-3 border-t border-slate-700 flex gap-2 flex-shrink-0";
+
+    const toggleButton = document.createElement("button");
+    toggleButton.className = "flex-1 px-3 py-2 text-xs text-white rounded-md font-semibold transition-colors duration-200 bg-rust hover:bg-rust-light detail-btn-toggle-status";
+    toggleButton.textContent = isActive ? i18n.t("mod_deactivate") : i18n.t("mod_activate");
+    toggleButton.addEventListener("click", () => {
+      modStore.toggleMod(mod.package_id);
     });
+    footer.appendChild(toggleButton);
+
+    if (mod.url) {
+      const urlButton = document.createElement("button");
+      urlButton.className = "px-3 py-2 text-xs bg-slate-800 text-slate-200 rounded-md border border-slate-700 hover:bg-slate-700 transition-colors duration-200 font-semibold detail-btn-url inline-flex items-center gap-1.5";
+      urlButton.innerHTML = ICON_LINK;
+      urlButton.appendChild(document.createTextNode(i18n.t("detail_web")));
+      urlButton.addEventListener("click", () => {
+        if (mod.url) window.open(mod.url, "_blank");
+      });
+      footer.appendChild(urlButton);
+    }
+
+    this.container.appendChild(footer);
+  }
+
+  /** Bu moda bağımlı modları listeler; satıra tıklayınca o modun detayı açılır. */
+  private showDependentsDialog(mod: ModMetadata, dependents: ModMetadata[]): void {
+    const overlay = document.createElement("div");
+    overlay.className = "industrial-popup-overlay";
+    overlay.innerHTML = `
+      <div class="industrial-popup w-[520px] max-w-[calc(100vw-48px)]" role="dialog" aria-modal="true">
+        <h3 id="dependents-title"></h3>
+        <p id="dependents-desc" class="text-xs text-slate-400 leading-relaxed mb-3"></p>
+        <div id="dependents-list" class="space-y-1 max-h-[55vh] overflow-y-auto"></div>
+        <div class="industrial-popup-actions">
+          <button type="button" class="btn-confirm" id="dependents-close"></button>
+        </div>
+      </div>`;
+    document.body.appendChild(overlay);
+
+    const titleEl = overlay.querySelector("#dependents-title") as HTMLElement;
+    const descEl = overlay.querySelector("#dependents-desc") as HTMLElement;
+    const listEl = overlay.querySelector("#dependents-list") as HTMLElement;
+    const closeBtn = overlay.querySelector("#dependents-close") as HTMLButtonElement;
+    titleEl.textContent = i18n.t("detail_dependents_title");
+    descEl.textContent = i18n.t("detail_dependents_desc")
+      .replace("{name}", mod.name)
+      .replace("{n}", String(dependents.length));
+    closeBtn.textContent = i18n.t("validate_close");
+
+    const activeSet = new Set(modStore.getActiveProfileMods().map(normalizeModId));
+    for (const dependent of dependents) {
+      const row = document.createElement("button");
+      row.type = "button";
+      row.className = "w-full text-left flex items-center justify-between gap-3 px-2 py-1.5 rounded-sm border border-slate-800 hover:border-rust hover:bg-slate-800/60 transition-colors";
+      const info = document.createElement("span");
+      info.className = "min-w-0";
+      const name = document.createElement("span");
+      name.className = "block text-xs text-slate-200 truncate";
+      name.textContent = dependent.name || dependent.package_id;
+      const id = document.createElement("span");
+      id.className = "block text-[10px] text-slate-500 font-mono truncate";
+      id.textContent = dependent.package_id;
+      info.append(name, id);
+      const badge = document.createElement("span");
+      const isActive = activeSet.has(normalizeModId(dependent.package_id));
+      badge.className = `shrink-0 text-[9px] font-mono uppercase tracking-wider px-1 py-px rounded-sm border ${isActive ? "text-rust-light border-rust/50" : "text-slate-400 border-slate-700"}`;
+      badge.textContent = isActive ? i18n.t("badge_active") : i18n.t("badge_inactive");
+      row.append(info, badge);
+      row.addEventListener("click", () => {
+        done();
+        this.showMod(dependent);
+      });
+      listEl.appendChild(row);
+    }
+
+    const done = () => {
+      document.removeEventListener("keydown", onKey);
+      overlay.remove();
+    };
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") done(); };
+    document.addEventListener("keydown", onKey);
+    closeBtn.addEventListener("click", done);
+    overlay.addEventListener("click", (e) => { if (e.target === overlay) done(); });
+    closeBtn.focus();
+  }
+
+  private createSection(labelKey: string): { section: HTMLDivElement; value: HTMLDivElement } {
+    const section = document.createElement("div");
+    section.className = "border-b border-slate-800 pb-2";
+
+    const label = document.createElement("span");
+    label.className = "block text-[10px] uppercase text-slate-500 font-bold mb-0.5";
+    label.setAttribute("data-i18n", labelKey);
+    label.textContent = i18n.t(labelKey);
+
+    const value = document.createElement("div");
+
+    section.appendChild(label);
+    section.appendChild(value);
+    return { section, value };
+  }
+
+  private renderError(err: unknown): void {
+    this.container.replaceChildren();
+
+    const wrap = document.createElement("div");
+    wrap.className = "flex flex-col items-center justify-center h-full text-center p-6 text-slate-600";
+
+    const title = document.createElement("p");
+    title.className = "text-sm text-red-400";
+    title.textContent = i18n.t("detail_load_failed");
+    wrap.appendChild(title);
+
+    const detail = document.createElement("p");
+    detail.className = "text-xs mt-2 break-words";
+    detail.textContent = err instanceof Error ? err.message : String(err);
+    wrap.appendChild(detail);
+
+    this.container.appendChild(wrap);
   }
 
   /** Şu anda seçili olan modu döndürür (dışarıdan toggle için) */
@@ -140,13 +336,23 @@ export class ModDetailPanel {
     return this.currentMod;
   }
 
-  public clear() {
+  public clear(): void {
     this.currentMod = null;
-    this.container.innerHTML = `
-      <div class="flex flex-col items-center justify-center h-full text-center p-6 text-slate-600">
-        <svg class="w-10 h-10 opacity-30 mb-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
-        <p class="text-sm">Detayları görmek için bir mod seçin</p>
-      </div>
-    `;
+    this.container.replaceChildren();
+
+    const wrap = document.createElement("div");
+    wrap.className = "flex flex-col items-center justify-center h-full text-center p-6 text-slate-600";
+
+    const icon = document.createElement("span");
+    icon.className = "inline-flex";
+    icon.innerHTML = ICON_EMPTY;
+    wrap.appendChild(icon);
+
+    const text = document.createElement("p");
+    text.className = "text-sm";
+    text.textContent = i18n.t("detail_select_hint");
+    wrap.appendChild(text);
+
+    this.container.appendChild(wrap);
   }
 }

@@ -1,5 +1,26 @@
 @import "tailwindcss";
 
+/* Yerel Inter (variable, 100-900) — latin + latin-ext
+   Kaynak: Google Fonts CSS2 (family=Inter:wght@100..900), dosyalar src/assets/fonts/.
+   Ağdan font yüklemesi yok. Yollar styles.css'e göre: src/assets/fonts. */
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("./assets/fonts/inter-latin-ext.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("./assets/fonts/inter-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
 @theme {
   --color-void: #0a0b0d;
   --color-steel: #1c1e22;
@@ -12,7 +33,7 @@
   --color-success: #4a7a4a;
   --radius-industrial: 2px;
   --font-sans: 'Inter', 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
-  --font-mono: 'Courier New', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --font-mono: 'Consolas', 'Cascadia Mono', 'Courier New', ui-monospace, monospace;
 }
 
 :root {
@@ -27,21 +48,63 @@
   --color-danger: #8b2e2e;
   --color-success: #4a7a4a;
   --radius-industrial: 2px;
-  --border-width: 1px;
+  /* Katman ölçeği — tüm z-index değerleri buradan gelir */
+  --z-titlebar: 50;
+  --z-preset-hover: 900;
+  --z-context: 1000;
+  --z-toast: 1100;
+  --z-modal: 1200;
+  --z-loading: 1300;
+}
+
+html[data-font="system"] {
+  --font-sans: 'Segoe UI', Tahoma, Geneva, Verdana, system-ui, sans-serif;
+}
+
+html[data-font="mono"] {
+  --font-sans: var(--font-mono);
 }
 
 body {
   background-color: var(--color-void);
   color: var(--color-text-main);
-  font-family: 'Inter', 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+  font-family: var(--font-sans);
   margin: 0;
   padding: 0;
-  -webkit-font-smoothing: antialiased;
 }
 
 /* Genel Bileşen Resetleri */
 * {
   box-sizing: border-box;
+}
+
+/* Küçük etiketlerde satır yüksekliği — Türkçe alt çıkıntılar (ş, ğ) kırpılmasın.
+   HTML'de Tailwind text-[8px]/text-[9px]/text-[10px] olarak geçen tüm küçük
+   metinler buradan tek yerden 1.4 satır yüksekliği alır (katmansız kural,
+   katmanlı leading-* utility'sini ezer). */
+[class~="text-[8px]"],
+[class~="text-[9px]"],
+[class~="text-[10px]"] {
+  line-height: 1.4;
+}
+
+/* Aynı düzeltme styles.css içinde tanımlı küçük mono etiket sınıfları için. */
+.preset-modal-field > label,
+.consistency-label,
+.scmd-tab,
+.scmd-badge,
+.scmd-status,
+.ws-sel,
+.ws-noimg,
+.ws-card-author,
+.ws-btn,
+.ws-stat span,
+.app-loading-title,
+.shelf-skeleton-text,
+.shelf-skeleton-stage,
+.shelf-loading-count,
+.mod-source-badge {
+  line-height: 1.4;
 }
 
 /* Endüstriyel Scrollbar */
@@ -70,6 +133,11 @@ body {
   z-index: 30;
 }
 
+/* Yatay kaydırma çubuğunu kesin kapat: hover etiketi artık fixed katmanda */
+#preset-scroll {
+  overflow-x: hidden;
+}
+
 .preset-btn-wrapper {
   position: relative;
   width: 32px;
@@ -86,11 +154,11 @@ body {
   top: 0;
   width: 32px;
   height: 32px;
-  border-radius: var(--radius-industrial);
+  border-radius: 2px;
   background-color: var(--color-steel);
   border: 1px solid var(--color-iron);
   color: var(--color-text-main);
-  font-family: monospace;
+  font-family: var(--font-mono);
   font-size: 11px;
   font-weight: bold;
   display: flex;
@@ -108,9 +176,8 @@ body {
               box-shadow 0.15s ease;
 }
 
-/* Hover durumunda sağa doğru açılan çubuk ve bükülen çizgi hissi */
+/* Hover durumunda buton 32 px kalır; isim fixed katmanda gösterilir */
 .preset-btn:hover {
-  width: 140px; /* Genişleme üst sınırı */
   box-shadow: 4px 4px 12px rgba(0, 0, 0, 0.6);
   z-index: 20;
 }
@@ -121,10 +188,11 @@ body {
   transform: translateX(-5px);
   transition: opacity 0.12s ease, transform 0.12s ease;
   margin-left: 8px;
-  font-family: sans-serif;
+  font-family: var(--font-sans);
   font-size: 10px;
   text-transform: uppercase;
   letter-spacing: 0.05em;
+  line-height: 1.4;
   pointer-events: none;
 }
 
@@ -151,32 +219,76 @@ body {
   background-color: var(--color-rust-light);
 }
 
+/* Sabit hover etiketi — scroll/taşma üretmez, fixed katmanda durur */
+.preset-hover-label {
+  position: fixed;
+  z-index: var(--z-preset-hover);
+  height: 32px;
+  width: 140px;
+  display: flex;
+  align-items: center;
+  padding-left: 10px;
+  background: var(--color-steel);
+  border: 1px solid var(--color-iron);
+  border-left: 3px solid var(--color-rust);
+  border-radius: 2px;
+  color: var(--color-text-main);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: bold;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  white-space: nowrap;
+  overflow: hidden;
+  pointer-events: none;
+  opacity: 0;
+  transform: translateX(-4px);
+  transition: opacity 0.12s ease, transform 0.12s ease;
+  box-shadow: 4px 4px 12px rgba(0, 0, 0, 0.6);
+}
+
+.preset-hover-label.is-visible {
+  opacity: 1;
+  transform: translateX(0);
+}
+
 /* ========================================
    Z-INDEX KATMAN HİYERARŞİSİ
-   10   preset-name-tag
-   20   preset hover / command bar
-   30   preset-btn
-   50   title bar
+   10   preset-btn
+   20   preset-btn hover / command bar
+   30   preset strip (kolon)
+   50   title bar            (--z-titlebar)
    100  drag ghost
-   1000 bağlam menüleri (sağ tık, ⋮, grup)
-   1100 toast bildirimleri
-   1200 modal/popup overlay'leri
-   1300 uygulama yükleme ekranı
+   900  preset hover etiketi (--z-preset-hover)
+   1000 bağlam menüleri      (--z-context)
+   1100 toast bildirimleri   (--z-toast)
+   1200 modal/popup overlay  (--z-modal)
+   1300 uygulama yükleme ekranı (--z-loading)
    ======================================== */
+
+/* Başlık çubuğu katmanı — Tailwind z-50'yi ID ile sabitler */
+#ui-title-bar {
+  z-index: var(--z-titlebar);
+}
+
+/* Toast kabı katmanı */
+#toast-container {
+  z-index: var(--z-toast);
+}
 
 /* --- ENDÜSTRİYEL BAĞLAM MENÜSÜ (Sağ Tık) --- */
 .industrial-context-menu {
   position: fixed;
-  z-index: 1000;
+  z-index: var(--z-context);
   min-width: 160px;
   background: linear-gradient(180deg, #1c1e22 0%, #15171b 100%);
   border: 1px solid rgba(179,93,45,0.4);
-  border-radius: 4px;
+  border-radius: 2px;
   box-shadow:
     0 8px 24px rgba(0,0,0,0.6),
     0 2px 4px rgba(0,0,0,0.3),
     inset 0 1px 0 rgba(255,255,255,0.04);
-  font-family: 'Courier New', monospace;
+  font-family: var(--font-mono);
   overflow: hidden;
   transform-origin: top;
   animation: contextMenuExpand 0.12s cubic-bezier(0.16, 1, 0.3, 1) forwards;
@@ -221,17 +333,15 @@ body {
   border-left-color: var(--color-danger);
 }
 
-.context-menu-separator {
-  height: 1px;
-  background: linear-gradient(90deg, transparent, rgba(179,93,45,0.2), transparent);
-  margin: 3px 8px;
-}
-
 /* --- ENDÜSTRİYEL MODAL (RENAME / DELETE / YENİ PRESET) --- */
 .industrial-popup-overlay {
   position: fixed;
-  inset: 0;
-  z-index: 1200;
+  /* Başlık çubuğu (h-8 = 32px) dışarıda kalır: karartma ve blur onu örtmez */
+  top: 32px;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: var(--z-modal);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -245,13 +355,13 @@ body {
   min-width: 320px;
   background: linear-gradient(180deg, #1e2126 0%, #16191e 100%);
   border: 1px solid rgba(179, 93, 45, 0.22);
-  border-radius: 10px;
+  border-radius: 2px;
   box-shadow:
     0 24px 64px rgba(0, 0, 0, 0.55),
     0 4px 16px rgba(0, 0, 0, 0.35),
     inset 0 1px 0 rgba(255, 255, 255, 0.05);
   padding: 20px 22px 18px;
-  font-family: 'Inter', 'Segoe UI', sans-serif;
+  font-family: var(--font-sans);
   animation: popupFadeIn 0.14s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
@@ -284,12 +394,11 @@ body {
   width: 100%;
   background: rgba(10, 11, 13, 0.85);
   border: 1px solid rgba(69, 73, 82, 0.5);
-  border-radius: 6px;
+  border-radius: 2px;
   padding: 10px 12px;
   font-size: 13px;
-  font-family: 'Inter', 'Segoe UI', sans-serif;
+  font-family: var(--font-sans);
   color: #e2e8f0;
-  outline: none;
   transition: border-color 0.12s ease, box-shadow 0.12s ease;
   box-sizing: border-box;
 }
@@ -309,11 +418,11 @@ body {
 .industrial-popup-actions button {
   padding: 8px 18px;
   font-size: 10px;
-  font-family: 'Inter', 'Segoe UI', sans-serif;
+  font-family: var(--font-sans);
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.08em;
-  border-radius: 6px;
+  border-radius: 2px;
   cursor: pointer;
   transition: all 0.12s ease;
 }
@@ -355,7 +464,7 @@ body {
 .preset-modal-field > label {
   display: block;
   margin-bottom: 6px;
-  font-family: 'Courier New', monospace;
+  font-family: var(--font-mono);
   font-size: 9px;
   text-transform: uppercase;
   letter-spacing: 0.12em;
@@ -372,12 +481,12 @@ body {
   gap: 10px;
   padding: 9px 12px;
   font-size: 12px;
-  font-family: 'Inter', 'Segoe UI', sans-serif;
+  font-family: var(--font-sans);
   color: #cbd5e1;
   cursor: pointer;
   background: rgba(45, 49, 57, 0.35);
   border: 1px solid rgba(69, 73, 82, 0.4);
-  border-radius: 8px;
+  border-radius: 2px;
   transition: background-color 0.12s ease, border-color 0.12s ease;
 }
 .preset-modal-radio:hover {
@@ -409,7 +518,7 @@ body {
 }
 .preset-radio-sub {
   font-size: 10px;
-  font-family: 'Courier New', monospace;
+  font-family: var(--font-mono);
   color: #8a8f98;
   line-height: 1.35;
 }
@@ -428,17 +537,17 @@ body {
   padding: 8px 12px;
   background: rgba(10, 11, 13, 0.6);
   border: 1px solid rgba(69, 73, 82, 0.4);
-  border-radius: 6px;
+  border-radius: 2px;
 }
 .consistency-label {
-  font-family: 'Courier New', monospace;
+  font-family: var(--font-mono);
   font-size: 10px;
   text-transform: uppercase;
   letter-spacing: 0.08em;
   color: #8a8f98;
 }
 .consistency-value {
-  font-family: 'Courier New', monospace;
+  font-family: var(--font-mono);
   font-size: 11px;
   color: #dbe1e8;
   font-weight: 600;
@@ -453,7 +562,7 @@ body {
   height: 30px;
   background: rgba(45, 49, 57, 0.6);
   border: 1px solid rgba(69, 73, 82, 0.5);
-  border-radius: 6px;
+  border-radius: 2px;
   color: #a0a6b0;
   cursor: pointer;
   transition: all 0.12s ease;
@@ -482,14 +591,14 @@ body {
 .scmd-tab {
   padding: 6px 14px;
   font-size: 10px;
-  font-family: 'Courier New', monospace;
+  font-family: var(--font-mono);
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.1em;
   color: #6b7280;
   background: transparent;
   border: 1px solid transparent;
-  border-radius: 6px;
+  border-radius: 2px;
   cursor: pointer;
   transition: all 0.12s ease;
   display: flex;
@@ -502,7 +611,7 @@ body {
   min-width: 16px;
   height: 16px;
   padding: 0 4px;
-  border-radius: 8px;
+  border-radius: 2px;
   background: #b45309;
   color: #fff;
   font-size: 9px;
@@ -527,7 +636,7 @@ body {
   min-height: 0;
   background: #0b1220;
   border: 1px solid rgba(69,73,82,0.5);
-  border-radius: 10px;
+  border-radius: 2px;
   overflow: hidden;
 }
 .scmd-browse-toolbar {
@@ -545,10 +654,9 @@ body {
   padding: 0 8px;
   height: 34px;
   font-size: 10px;
-  font-family: 'Courier New', monospace;
+  font-family: var(--font-mono);
   color: #cbd5e1;
-  border-radius: 6px;
-  outline: none;
+  border-radius: 2px;
   cursor: pointer;
 }
 .ws-sel:hover { border-color: rgba(180,83,9,0.5); }
@@ -564,7 +672,7 @@ body {
 .ws-card {
   background: #101827;
   border: 1px solid rgba(69,73,82,0.4);
-  border-radius: 8px;
+  border-radius: 2px;
   overflow: hidden;
   cursor: pointer;
   transition: border-color 0.12s ease, transform 0.12s ease;
@@ -584,11 +692,11 @@ body {
 .ws-card-img.no-img { display: flex; align-items: center; justify-content: center; }
 .ws-noimg {
   display: flex; align-items: center; justify-content: center;
-  height: 100%; color: #475569; font-size: 9px; font-family: 'Courier New', monospace;
+  height: 100%; color: #475569; font-size: 9px; font-family: var(--font-mono);
 }
 .ws-card-body { padding: 8px; display: flex; flex-direction: column; gap: 4px; flex: 1; min-width: 0; }
 .ws-card-title { font-size: 11px; font-weight: 600; color: #e2e8f0; line-height: 1.3; min-width: 0; overflow-wrap: anywhere; }
-.ws-card-author { font-size: 9px; color: #64748b; font-family: 'Courier New', monospace; }
+.ws-card-author { font-size: 9px; color: #64748b; font-family: var(--font-mono); }
 .ws-card-actions { display: flex; flex-direction: column; gap: 6px; margin-top: auto; padding-top: 6px; width: 100%; }
 .ws-card-sub {
   display: flex;
@@ -600,12 +708,12 @@ body {
 .ws-ver-badge {
   flex-shrink: 0;
   font-size: 9px;
-  font-family: 'Courier New', monospace;
+  font-family: var(--font-mono);
   font-weight: 700;
   color: #f59e0b;
   background: rgba(180, 83, 9, 0.15);
   border: 1px solid rgba(180, 83, 9, 0.4);
-  border-radius: 4px;
+  border-radius: 2px;
   padding: 1px 5px;
   line-height: 1.4;
   white-space: nowrap;
@@ -621,7 +729,7 @@ body {
   font-size: 9px;
   line-height: 1.4;
   color: #f87171;
-  font-family: 'Courier New', monospace;
+  font-family: var(--font-mono);
   overflow: hidden;
   display: -webkit-box;
   -webkit-line-clamp: 2;
@@ -638,14 +746,14 @@ body {
   padding: 12px 14px;
   background: #101827;
   border: 1px solid rgba(69, 73, 82, 0.4);
-  border-radius: 8px;
+  border-radius: 2px;
   cursor: pointer;
   transition: border-color 0.12s ease, transform 0.12s ease;
 }
 .method-card:hover { border-color: rgba(180, 83, 9, 0.7); transform: translateY(-1px); }
 .method-card b {
   font-size: 11px;
-  font-family: 'Courier New', monospace;
+  font-family: var(--font-mono);
   font-weight: 700;
   letter-spacing: 0.08em;
   color: #f59e0b;
@@ -689,7 +797,7 @@ body {
   font-size: 12px;
   width: 24px;
   height: 24px;
-  border-radius: 4px;
+  border-radius: 2px;
   cursor: pointer;
   flex-shrink: 0;
   display: flex;
@@ -701,11 +809,11 @@ body {
 .ws-btn {
   padding: 4px 10px;
   font-size: 9px;
-  font-family: 'Courier New', monospace;
+  font-family: var(--font-mono);
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.05em;
-  border-radius: 5px;
+  border-radius: 2px;
   border: 1px solid rgba(71,85,105,0.5);
   background: #1e293b;
   color: #cbd5e1;
@@ -729,7 +837,7 @@ body {
 /* Detay paneli */
 .ws-gallery { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 4px; }
 .ws-gallery img {
-  width: 140px; height: 90px; object-fit: cover; border-radius: 6px;
+  width: 140px; height: 90px; object-fit: cover; border-radius: 2px;
   border: 1px solid rgba(69,73,82,0.4); cursor: pointer; flex-shrink: 0;
   transition: border-color 0.12s ease;
 }
@@ -737,10 +845,10 @@ body {
 .ws-stat {
   background: rgba(15,23,42,0.7);
   border: 1px solid rgba(69,73,82,0.3);
-  border-radius: 6px;
+  border-radius: 2px;
   padding: 8px 4px;
 }
-.ws-stat b { display: block; font-size: 14px; color: #f1f5f9; font-family: 'Courier New', monospace; }
+.ws-stat b { display: block; font-size: 14px; color: #f1f5f9; font-family: var(--font-mono); }
 .ws-stat span { font-size: 8px; color: #64748b; text-transform: uppercase; letter-spacing: 0.08em; }
 .ws-desc {
   font-size: 11px;
@@ -750,7 +858,7 @@ body {
   overflow-y: auto;
   word-break: break-word;
 }
-.ws-desc img { max-width: 100%; border-radius: 6px; margin: 4px 0; }
+.ws-desc img { max-width: 100%; border-radius: 2px; margin: 4px 0; }
 .ws-desc a { color: #93c5fd; }
 
 /* Kuyruk / listeler */
@@ -761,23 +869,21 @@ body {
   padding: 8px 10px;
   background: #101827;
   border: 1px solid rgba(69,73,82,0.35);
-  border-radius: 8px;
+  border-radius: 2px;
 }
-.ws-queue-row > img { width: 42px; height: 42px; object-fit: cover; border-radius: 5px; }
-.ws-queue-idx { font-size: 12px; color: #64748b; font-family: 'Courier New', monospace; min-width: 16px; }
-.scmd-status { font-size: 9px; font-family: 'Courier New', monospace; text-transform: uppercase; }
-.scmd-status.ok { color: #34d399; }
+.ws-queue-row > img { width: 42px; height: 42px; object-fit: cover; border-radius: 2px; }
+.ws-queue-idx { font-size: 12px; color: #64748b; font-family: var(--font-mono); min-width: 16px; }
 .scmd-empty {
   padding: 30px 10px;
   text-align: center;
   color: #64748b;
   font-size: 11px;
-  font-family: 'Courier New', monospace;
+  font-family: var(--font-mono);
   grid-column: 1 / -1;
 }
 
 /* Detay modalı */
-.scmd-modal { position: fixed; inset: 0; z-index: 60; display: flex; align-items: center; justify-content: center; padding: 20px; }
+.scmd-modal { position: fixed; top: 32px; right: 0; bottom: 0; left: 0; z-index: var(--z-modal); display: flex; align-items: center; justify-content: center; padding: 20px; }
 .scmd-modal.hidden { display: none; }
 .scmd-modal-backdrop { position: absolute; inset: 0; background: rgba(2,6,23,0.85); backdrop-filter: blur(3px); cursor: pointer; }
 .scmd-modal-card {
@@ -788,7 +894,7 @@ body {
   flex-direction: column;
   background: #0b1220;
   border: 1px solid rgba(69,73,82,0.5);
-  border-radius: 12px;
+  border-radius: 2px;
   overflow: hidden;
   box-shadow: 0 20px 60px rgba(0,0,0,0.6);
 }
@@ -801,28 +907,8 @@ body {
   border-bottom: 1px solid rgba(51,65,85,0.5);
   flex-shrink: 0;
 }
-.scmd-modal-close {
-  background: transparent;
-  border: none;
-  color: #94a3b8;
-  font-size: 14px;
-  cursor: pointer;
-  padding: 4px 8px;
-  border-radius: 6px;
-  transition: all 0.12s ease;
-}
-.scmd-modal-close:hover { color: #fff; background: rgba(69,73,82,0.5); }
 .scmd-modal-body { overflow-y: auto; padding: 14px; }
 .scmd-modal .ws-gallery img { width: 190px; height: 116px; }
-.scmd-modal-foot {
-  padding: 12px 16px;
-  border-top: 1px solid rgba(51,65,85,0.5);
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  flex-shrink: 0;
-  background: rgba(15,23,42,0.6);
-}
 
 /* İlerleme çubuğu durum renkleri */
 #steamcmd-progress-bar { background: #d97706; }
@@ -830,31 +916,22 @@ body {
 #steamcmd-progress[data-state="done"] #steamcmd-progress-bar { background: #16a34a; }
 #steamcmd-progress[data-state="error"] #steamcmd-progress-bar { background: #ef4444; }
 
-/* Durum rozetleri */
+/* Durum rozetleri — tek tanım (IS-61) */
 .scmd-status {
   font-size: 9px;
-  font-family: 'Courier New', monospace;
+  font-family: var(--font-mono);
   text-transform: uppercase;
   font-weight: 700;
   padding: 3px 8px;
-  border-radius: 5px;
+  border-radius: 2px;
   white-space: nowrap;
 }
+.scmd-status.ok { color: #34d399; }
 .scmd-status.st-queued { color: #94a3b8; background: #1e293b; }
 .scmd-status.st-connecting { color: #fbbf24; background: #451a03; }
 .scmd-status.st-downloading { color: #93c5fd; background: #172554; }
-.scmd-status.st-done { color: #34d399; background: #064e3b; }
-.scmd-status.st-error { color: #fca5a5; background: #450a0a; }
-
-/* --- ANIMASYONLAR --- */
-@keyframes shimmer {
-  0% { transform: translateX(-100%); }
-  100% { transform: translateX(100%); }
-}
-
-.animate-shimmer {
-  animation: shimmer 2s infinite;
-}
+.scmd-status.st-done { color: #fff; background: var(--color-success); }
+.scmd-status.st-error { color: #fff; background: var(--color-danger); }
 
 /* Pencere kontrolleri için hover efektleri */
 #ui-title-bar button:hover {
@@ -875,7 +952,7 @@ body {
 .mod-shelf {
   background: linear-gradient(180deg, rgba(28,30,34,0.6) 0%, rgba(20,22,26,0.8) 100%);
   border: 1px solid rgba(45,49,57,0.6);
-  border-radius: 3px;
+  border-radius: 2px;
   box-shadow:
     inset 0 1px 0 rgba(255,255,255,0.03),
     inset 0 -1px 0 rgba(0,0,0,0.3),
@@ -910,27 +987,7 @@ body {
   height: 60vh;
 }
 
-/* --- UYGULAMA YÜKLEME EKRANI (ilk açılış, gerçek ilerleme) --- */
-.app-loading-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 1300;
-  background: radial-gradient(ellipse at center, #1e293b 0%, #020617 70%);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  transition: opacity 0.3s ease;
-}
-.app-loading-overlay.hidden {
-  opacity: 0;
-  pointer-events: none;
-}
-.app-loading-content {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 20px;
-}
+/* --- YÜKLEME GÖSTERGELERİ --- */
 .app-loading-spinner {
   width: 46px;
   height: 46px;
@@ -944,36 +1001,12 @@ body {
 @keyframes app-spin {
   to { transform: rotate(360deg); }
 }
-.app-loading-text {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 10px;
-}
 .app-loading-title {
-  font-family: 'Courier New', monospace;
+  font-family: var(--font-mono);
   font-size: 10px;
   font-weight: 700;
   letter-spacing: 0.25em;
   color: rgba(179, 93, 45, 0.95);
-}
-.app-loading-count {
-  font-family: 'Courier New', monospace;
-  font-size: 13px;
-  color: #cbd5e1;
-}
-.app-loading-bar {
-  width: 220px;
-  height: 3px;
-  background: rgba(148, 163, 184, 0.15);
-  border-radius: 2px;
-  overflow: hidden;
-}
-.app-loading-bar-fill {
-  height: 100%;
-  width: 0%;
-  background: linear-gradient(90deg, #7c3a1d, #b35d2d);
-  transition: width 0.2s ease;
 }
 
 /* --- RAF İÇİ PER-PANEL YÜKLEME (tam ekran overlay YOK) --- */
@@ -988,7 +1021,7 @@ body {
   color: #64748b;
 }
 .shelf-skeleton-text {
-  font-family: 'Courier New', monospace;
+  font-family: var(--font-mono);
   font-size: 10px;
   font-weight: 700;
   letter-spacing: 0.22em;
@@ -996,7 +1029,7 @@ body {
 }
 /* Skeleton aşama göstergesi — hangi veri alma aşamasında olduğumuzu gösterir */
 .shelf-skeleton-stage {
-  font-family: 'Courier New', monospace;
+  font-family: var(--font-mono);
   font-size: 9px;
   font-weight: 600;
   letter-spacing: 0.18em;
@@ -1030,7 +1063,7 @@ body {
   width: 18px;
   height: 18px;
   padding: 2px;
-  border-radius: 3px;
+  border-radius: 2px;
   color: #64748b;
   transition: color 0.15s ease, background 0.15s ease;
 }
@@ -1077,7 +1110,7 @@ body {
   width: 0%;
 }
 .shelf-loading-count {
-  font-family: 'Courier New', monospace;
+  font-family: var(--font-mono);
   font-size: 9px;
   color: #94a3b8;
   white-space: nowrap;
@@ -1104,27 +1137,23 @@ body {
   content-visibility: auto;
   contain-intrinsic-size: auto 44px;
 }
-/* Ghost sürüklenirken her zaman görünür olmalı */
-.mod-drag-ghost {
-  content-visibility: visible;
-}
 /* Raf kabı: kendi layout/paint izolasyonu (dış etkileşim → iç reflow yok) */
 #ui-library-shelves,
 #ui-active-shelves {
   contain: layout paint;
 }
 
-/* Shelf focus çerçevesini kaldır — klavye navigasyonu için focus görünmez kalır */
-.mod-shelf:focus {
-  outline: none;
+/* Klavye odağı: hover ile aynı kenarlık (IS-61) */
+.mod-shelf:focus-visible {
+  border-color: rgba(179,93,45,0.3);
 }
 
 .mod-card:hover {
-  background: rgba(45,49,57,0.5) !important;
+  background: rgba(45,49,57,0.5);
 }
 
 .mod-card:active {
-  background: rgba(179,93,45,0.08) !important;
+  background: rgba(179,93,45,0.08);
 }
 
 /* Sürükleme sırasında */
@@ -1132,15 +1161,16 @@ body {
   border-color: rgba(179,93,45,0.6);
 }
 
-/* Drop indicator çizgisi */
+/* Drop indicator çizgisi — tek tanım (IS-61) */
 .drop-indicator {
+  position: relative;
+  z-index: 10;
+  height: 3px;
+  background: var(--color-rust-light);
+  border-radius: 1px;
+  margin: 2px 6px;
   pointer-events: none;
-  animation: indicatorPulse 0.8s ease-in-out infinite alternate;
-}
-
-@keyframes indicatorPulse {
-  from { opacity: 0.4; }
-  to { opacity: 1; }
+  box-shadow: 0 0 0 1px rgba(209, 122, 77, 0.35), 0 0 10px rgba(209, 122, 77, 0.55);
 }
 
 /* --- GRUP HEADER — Akordiyon Stili --- */
@@ -1148,30 +1178,23 @@ body {
   position: relative;
   overflow: visible;
   border-left-width: 2px;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
 }
 
 .group-header:hover {
-  background: rgba(45,49,57,0.6) !important;
-  border-left-color: rgba(179,93,45,0.6) !important;
-}
-
-.group-header .arrow-icon {
-  transition: transform 0.15s ease;
-}
-
-.group-header.expanded .arrow-icon {
-  transform: rotate(90deg);
+  background: rgba(45,49,57,0.6);
+  border-left-color: rgba(179,93,45,0.6);
 }
 
 /* --- MOD AKSIYON DROPDOWN --- */
 .mod-actions-dropdown {
-  font-family: 'Courier New', monospace;
+  font-family: var(--font-mono);
   animation: dropdownFadeIn 0.08s ease-out;
   transform-origin: top right;
 }
 
 .mod-actions-dropdown.hidden {
-  display: none !important;
+  display: none;
 }
 
 @keyframes dropdownFadeIn {
@@ -1183,11 +1206,6 @@ body {
     opacity: 1;
     transform: scale(1) translateY(0);
   }
-}
-
-/* --- RAF İÇİ LİSTE --- */
-.shelf-list {
-  min-height: 100%;
 }
 
 /* --- SURUKLEME ISARETI (grips) --- */
@@ -1214,7 +1232,7 @@ body {
 
 /* --- GRUP KONTEXT MENÜSÜ --- */
 .group-context-menu {
-  font-family: 'Courier New', monospace;
+  font-family: var(--font-mono);
   animation: dropdownFadeIn 0.08s ease-out;
   transform-origin: top left;
 }
@@ -1242,21 +1260,13 @@ body {
   border-radius: 2px;
 }
 
-/* --- GRUP HEADER AÇ/KAPA GEÇİŞ ANİMASYONU --- */
-.group-header {
-  position: relative;
-  overflow: visible;
-  border-left-width: 2px;
-  transition: background-color 0.15s ease, border-color 0.15s ease;
-}
-
-.group-header:hover {
-  background: rgba(45,49,57,0.6) !important;
-  border-left-color: rgba(179,93,45,0.6) !important;
-}
-
 /* Grup header ok işareti dönüşümü */
-.group-header .rotate-90 {
+.group-arrow {
+  transition: transform 0.18s ease;
+  transform: rotate(0deg);
+  transform-origin: 50% 50%;
+}
+.group-arrow.group-arrow-open {
   transform: rotate(90deg);
 }
 
@@ -1284,46 +1294,13 @@ body {
   pointer-events: none;
 }
 
-/* — DİĞER MODLAR BAŞLIĞI — */
-.other-mods-header {
-  position: relative;
-}
-
-.other-mods-header::after {
-  content: '';
-  position: absolute;
-  bottom: -1px;
-  left: 8px;
-  right: 8px;
-  height: 1px;
-  background: linear-gradient(90deg, transparent, rgba(69,73,82,0.2), transparent);
-}
-
-/* --- GRUP OLUŞTUR BUTONU (aktif raf) --- */
-.group-create-btn {
-  font-family: 'Courier New', monospace;
-}
-
-.group-create-btn:hover {
-  background-color: rgba(179,93,45,0.1);
-  border-color: rgba(179,93,45,0.3);
-  color: #e8e8e8;
-}
-
-/* --- GRUP İÇİ MOD KARTLARI — alt çizgi efekti --- */
-.group-inner-mod {
-  border-left: 2px solid rgba(179,93,45,0.08);
-}
-.group-inner-mod:hover {
-  border-left-color: rgba(179,93,45,0.3);
-}
-
 /* ========================================
    FAZ 1: SÜRÜKLEME + RENDER OPTİMİZASYONU
    ======================================== */
 
 /* Ghost element — sürüklenen modun görsel kopyası */
 .mod-drag-ghost {
+  content-visibility: visible;
   position: fixed;
   pointer-events: none;
   opacity: 1;
@@ -1335,52 +1312,14 @@ body {
 
 /* Drop zone highlight — rafın tamamı */
 .mod-shelf.shelf-drag-over {
-  background: #0b1c33;
-  border: 2px dashed #4285f4;
-  border-radius: 8px;
-}
-
-/* Drop indicator — modlar arasındaki ince çizgi */
-.drop-indicator {
-  height: 2px;
-  background: #4285f4;
-  border-radius: 1px;
-  margin: 1px 8px;
-  pointer-events: none;
-  animation: dropIndicatorPulse 0.6s ease-in-out infinite alternate;
-}
-
-@keyframes dropIndicatorPulse {
-  from { opacity: 0.4; box-shadow: 0 0 2px rgba(66,133,244,0.3); }
-  to   { opacity: 1;   box-shadow: 0 0 8px rgba(66,133,244,0.6); }
+  background: rgba(179, 93, 45, 0.08);
+  border: 2px dashed rgba(179, 93, 45, 0.6);
+  border-radius: 2px;
 }
 
 /* Sürüklenen modun orijinal yerinde görünümü (şeffaflık yok) */
 .mod-being-dragged {
   opacity: 1;
-}
-
-/* Mod item drag-over highlight */
-.mod-card.drag-over {
-  border-top: 2px solid #4285f4;
-  background: #0d1f3a;
-}
-
-/* Grup daraltma animasyonu */
-.mod-group-body {
-  overflow: hidden;
-  transition: max-height 0.3s ease, opacity 0.2s ease;
-}
-.mod-group-body.mod-group-collapsed {
-  max-height: 0 !important;
-  opacity: 0;
-  padding: 0;
-  margin: 0;
-}
-
-/* Raf sürükleme sırasında imleç */
-.mod-shelf.dragging {
-  cursor: grabbing;
 }
 
 /* Touch sürükleme için seçim engelleme */
@@ -1406,7 +1345,7 @@ body {
 .mod-preview-container {
   width: 100%;
   height: 200px;
-  border-radius: 8px;
+  border-radius: 2px;
   overflow: hidden;
   background: rgba(15, 17, 20, 0.8);
   margin-bottom: 0;
@@ -1423,62 +1362,51 @@ body {
   object-fit: cover;
 }
 
-/* DLC badge (detay panelinde) */
+/* DLC badge (detay panelinde) — mevcut slate-500 adımı */
 .dlc-badge {
   display: inline-block;
-  background: linear-gradient(135deg, #1a73e8, #4285f4);
+  background: #64748b;
   color: white;
   font-size: 11px;
   font-weight: 600;
   padding: 2px 8px;
-  border-radius: 4px;
+  border-radius: 2px;
   text-transform: uppercase;
   letter-spacing: 0.5px;
   margin-left: 8px;
   line-height: 1.3;
 }
 
-/* DLC modları için farklı renk (mod listesinde) */
+/* DLC modları için nötr sol şerit (mod listesinde) */
 .mod-card.mod-is-dlc {
-  border-left: 3px solid #4285f4 !important;
-}
-
-.mod-card.mod-is-dlc .mod-name::after {
-  content: 'DLC';
-  font-size: 10px;
-  background: #4285f4;
-  color: white;
-  padding: 1px 6px;
-  border-radius: 3px;
-  margin-left: 6px;
-  vertical-align: middle;
+  border-left: 3px solid #64748b;
 }
 
 /* ========================================
    FAZ 4: HARİCİ KAYNAK (EXTERNAL MOD)
    ======================================== */
 
-/* Harici kaynaktan gelen modlar - sarı/turuncu sol kenar çizgisi */
+/* Harici kaynaktan gelen modlar — rust-light sol kenar çizgisi */
 .mod-card.mod-is-external {
-  border-left: 3px solid #f9a825 !important;
-  background: rgba(249, 168, 37, 0.04);
+  border-left: 3px solid var(--color-rust-light);
+  background: rgba(209, 122, 77, 0.05);
 }
 
 .mod-card.mod-is-external:hover {
-  background: rgba(249, 168, 37, 0.08) !important;
+  background: rgba(209, 122, 77, 0.1);
 }
 
 /* Harici kaynak rozeti */
 .mod-source-badge {
   display: inline-block;
   font-size: 9px;
-  background: #f9a825;
-  color: #1a1a2e;
+  background: var(--color-rust-light);
+  color: var(--color-void);
   padding: 1px 6px;
-  border-radius: 3px;
+  border-radius: 2px;
   margin-left: 6px;
   font-weight: 600;
-  font-family: 'Courier New', monospace;
+  font-family: var(--font-mono);
   text-transform: uppercase;
   letter-spacing: 0.5px;
   line-height: 1.3;
@@ -1487,16 +1415,18 @@ body {
 
 /* Çoklu Seçim Mod Kartı Görseli */
 .mod-card.mod-is-selected {
-  background: rgba(66, 133, 244, 0.12) !important;
-  border-left-color: #4285f4 !important;
-  box-shadow: inset 0 0 0 1px rgba(66, 133, 244, 0.2);
+  background: rgba(179, 93, 45, 0.12);
+  border-left-color: var(--color-rust);
+  box-shadow: inset 0 0 0 1px rgba(179, 93, 45, 0.25);
 }
 
 .mod-card.mod-is-selected:hover {
-  background: rgba(66, 133, 244, 0.18) !important;
+  background: rgba(179, 93, 45, 0.18);
 }
 
-/* Preset Sağlık Göstergesi Görünümü */
+/* Preset Sağlık Göstergesi Görünümü
+   Nokta main.ts'te inline `display: none` ile gizleniyor; hover'da açmak için
+   inline stili ezmek zorunlu, bu tek !important bilinçli istisnadır. */
 .preset-btn:hover .preset-health-dot {
   display: block !important;
 }
@@ -1507,12 +1437,7 @@ body {
 
 .mod-card.mod-is-dead {
   opacity: 0.6;
-  border-left: 3px solid #8b2e2e !important;
-}
-
-.mod-card.mod-is-dead .mod-name {
-  text-decoration: line-through;
-  color: #8b2e2e;
+  border-left: 3px solid var(--color-danger);
 }
 
 /* ========================================
@@ -1523,12 +1448,11 @@ body {
   width: 100%;
   padding: 4px 8px;
   font-size: 10px;
-  font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
+  font-family: var(--font-mono);
   background: rgba(30, 32, 40, 0.8);
   border: 1px solid rgba(71, 85, 105, 0.4);
-  border-radius: 3px;
+  border-radius: 2px;
   color: #cbd5e1;
-  outline: none;
   transition: border-color 0.15s ease;
   box-sizing: border-box;
 }
@@ -1555,30 +1479,37 @@ body {
   opacity: 1;
 }
 
-/* ========================================
-   LOTTIE İKON KONTEYNERLERİ
-   ======================================== */
-.lottie-icon {
-  display: inline-block;
-  flex-shrink: 0;
-  color: inherit;
-  line-height: 0;
+.shelf-filter-row {
+  display: flex;
+  gap: 4px;
+  min-width: 0;
 }
 
-.lottie-icon svg {
-  width: 100%;
-  height: 100%;
+.shelf-filter-select {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 24px;
+  padding: 0 4px;
+  background: rgba(30, 32, 40, 0.8);
+  border: 1px solid rgba(71, 85, 105, 0.4);
+  border-radius: 2px;
+  color: #cbd5e1;
+  font-family: var(--font-mono);
+  font-size: 9px;
 }
 
-/* Ayarlar paneli tespit butonu yardımcıları */
-.detect-spinner,
-.detect-icon {
-  display: inline-block;
-  vertical-align: middle;
+.shelf-filter-select:focus {
+  border-color: rgba(179, 93, 45, 0.6);
+  outline: none;
 }
 
-.detect-label {
-  vertical-align: middle;
+.shelf-view-badge {
+  font-size: 8px;
+  font-family: var(--font-mono);
+  color: var(--color-rust-light);
+  border: 1px solid rgba(179, 93, 45, 0.4);
+  padding: 1px 4px;
+  border-radius: 2px;
 }
 
 /* ========================================
@@ -1620,7 +1551,7 @@ body {
   background: #1c1917;
   border: 1px solid rgba(180, 83, 9, 0.45);
   color: #fdba74;
-  font-family: 'Courier New', monospace;
+  font-family: var(--font-mono);
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.08em;
@@ -1634,10 +1565,141 @@ body {
 }
 .preset-import-info {
   font-size: 11px;
-  font-family: 'Courier New', monospace;
+  font-family: var(--font-mono);
   color: #b0b5bd;
   margin-top: 8px;
   line-height: 1.7;
   word-break: break-all;
 }
 
+/* ========================================
+   FORM GİRİŞLERİ — BEYAZ ZEMİN SABİTLEME
+   WebView2/Chromium autofill, odak ve metin
+   seçiminde beyaz zemin taşmasını engeller.
+   ======================================== */
+
+input:-webkit-autofill,
+input:-webkit-autofill:hover,
+input:-webkit-autofill:focus,
+input:-webkit-autofill:active {
+  -webkit-box-shadow: 0 0 0 1000px var(--color-steel) inset !important;
+  -webkit-text-fill-color: var(--color-text-main) !important;
+  caret-color: var(--color-text-main);
+  transition: background-color 9999s ease-out 0s;
+}
+
+input::selection {
+  background: var(--color-rust);
+  color: #fff;
+}
+
+#ws-search,
+#ws-search:focus,
+#ws-search:active {
+  background-color: var(--color-steel);
+  color: var(--color-text-main);
+}
+
+/* ========================================
+   MOD / ATÖLYE AÇIKLAMASI
+   renderModDescription() çıktısı için ölçülü biçim.
+   Renkler yalnız mevcut CSS değişkenlerinden gelir.
+   ======================================== */
+
+.ws-desc,
+.mod-desc { font-size: 11px; line-height: 1.55; color: var(--color-text-main); word-break: break-word; }
+.ws-desc p,
+.mod-desc p { margin: 0 0 8px; }
+.ws-desc ul,
+.mod-desc ul { list-style: disc; padding-left: 18px; margin: 0 0 8px; }
+.ws-desc ol,
+.mod-desc ol { list-style: decimal; padding-left: 18px; margin: 0 0 8px; }
+.ws-desc li,
+.mod-desc li { margin: 2px 0; }
+.ws-desc a,
+.mod-desc a { color: var(--color-rust-light); text-decoration: underline; }
+.ws-desc img,
+.mod-desc img { max-width: 100%; height: auto; border: 1px solid var(--color-iron); }
+.ws-desc hr,
+.mod-desc hr { border: 0; border-top: 1px solid var(--color-iron); margin: 8px 0; }
+.ws-desc blockquote,
+.mod-desc blockquote { border-left: 2px solid var(--color-rust); margin: 6px 0; padding-left: 8px; color: var(--color-text-muted); }
+.ws-desc h1,
+.mod-desc h1 { font-size: 15px; font-weight: 700; margin: 8px 0 4px; }
+.ws-desc h2,
+.mod-desc h2 { font-size: 13px; font-weight: 700; margin: 8px 0 4px; }
+.ws-desc h3,
+.mod-desc h3 { font-size: 12px; font-weight: 700; margin: 6px 0 3px; }
+.ws-desc code,
+.mod-desc code { font-family: monospace; background: var(--color-iron); padding: 1px 4px; border-radius: 3px; }
+.ws-desc pre,
+.mod-desc pre { white-space: pre-wrap; background: var(--color-iron); padding: 6px 8px; margin: 0 0 8px; overflow-x: auto; }
+
+
+/* Atölye görsel büyütme */
+.ws-lightbox {
+  position: fixed;
+  top: 32px;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: var(--z-modal);
+  background: rgba(2, 6, 23, 0.92);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  overflow: hidden;
+}
+.ws-lightbox-img {
+  max-width: min(92vw, 1400px);
+  max-height: 86vh;
+  object-fit: contain;
+  border: 1px solid var(--color-iron);
+  background: var(--color-void);
+  transform-origin: center center;
+  will-change: transform;
+  user-select: none;
+  touch-action: none;
+  cursor: zoom-in;
+  transition: none;
+}
+.ws-lightbox-close {
+  position: absolute;
+  top: 10px;
+  right: 12px;
+  min-width: 28px;
+  min-height: 28px;
+  background: var(--color-steel);
+  border: 1px solid var(--color-iron);
+  color: var(--color-text-main);
+  font-size: 18px;
+  line-height: 1;
+  border-radius: 2px;
+}
+.ws-lightbox-nav {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  min-width: 36px;
+  min-height: 48px;
+  background: var(--color-steel);
+  border: 1px solid var(--color-iron);
+  color: var(--color-text-main);
+  font-size: 28px;
+  line-height: 1;
+  border-radius: 2px;
+}
+.ws-lightbox-nav.prev { left: 12px; }
+.ws-lightbox-nav.next { right: 12px; }
+.ws-lightbox-nav:hover, .ws-lightbox-close:hover { border-color: var(--color-rust); color: var(--color-rust-light); }
+.ws-lightbox-count {
+  position: absolute;
+  bottom: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--color-text-muted);
+}
+.ws-gallery img { cursor: zoom-in; }

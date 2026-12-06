@@ -18,9 +18,30 @@ pub fn sort_dependencies(mods: &[ModMetadata]) -> Result<Vec<ModMetadata>, Strin
     let mut node_map = HashMap::new();
     let mut mod_map = HashMap::new();
 
-    // Map each mod's packageId to its index in the input slice and insert into Graph
+    // Map each mod's packageId to its index in the input slice and insert into Graph.
+    // Aynı packageId ikinci kez görülürse sessizce ezmek yerine iki yolu da içeren hata döndür:
+    // aksi halde ikinci mod sıralama çıktısından sessizce düşer.
+    let mut seen_paths: HashMap<String, String> = HashMap::new();
     for (i, m) in mods.iter().enumerate() {
-        let package_id = m.package_id.to_lowercase();
+        let package_id = m.package_id.trim().to_lowercase();
+        if let Some(first_path) = seen_paths.get(&package_id) {
+            let first_display = if first_path.is_empty() {
+                "<klasör yolu yok>".to_string()
+            } else {
+                first_path.clone()
+            };
+            let second_display = if m.dir_path.is_empty() {
+                "<klasör yolu yok>".to_string()
+            } else {
+                m.dir_path.clone()
+            };
+            return Err(format!(
+                "DuplicatePackageId {{ id: \"{}\", paths: [\"{}\", \"{}\"] }}: aynı packageId iki mod klasöründe kullanılıyor; sıralama durduruldu.",
+                package_id, first_display, second_display
+            ));
+        }
+        seen_paths.insert(package_id.clone(), m.dir_path.clone());
+
         let idx = graph.add_node(package_id.clone());
         node_map.insert(package_id.clone(), idx);
         mod_map.insert(package_id, i);
@@ -28,12 +49,12 @@ pub fn sort_dependencies(mods: &[ModMetadata]) -> Result<Vec<ModMetadata>, Strin
 
     // Add edges
     for m in mods {
-        let from_id = m.package_id.to_lowercase();
+        let from_id = m.package_id.trim().to_lowercase();
         let Some(&from_idx) = node_map.get(&from_id) else { continue };
 
         // 1. Dependencies (must be loaded before this mod, i.e., dependency -> from_idx)
         for dep in &m.dependencies {
-            let dep_id = dep.to_lowercase();
+            let dep_id = dep.trim().to_lowercase();
             if let Some(&dep_idx) = node_map.get(&dep_id) {
                 if !graph.contains_edge(dep_idx, from_idx) {
                     graph.add_edge(dep_idx, from_idx, ());
@@ -43,7 +64,7 @@ pub fn sort_dependencies(mods: &[ModMetadata]) -> Result<Vec<ModMetadata>, Strin
 
         // 2. LoadAfter (must load after target, i.e., target -> from_idx)
         for after in &m.load_after {
-            let after_id = after.to_lowercase();
+            let after_id = after.trim().to_lowercase();
             if let Some(&after_idx) = node_map.get(&after_id) {
                 if !graph.contains_edge(after_idx, from_idx) {
                     graph.add_edge(after_idx, from_idx, ());
@@ -53,7 +74,7 @@ pub fn sort_dependencies(mods: &[ModMetadata]) -> Result<Vec<ModMetadata>, Strin
 
         // 3. LoadBefore (must load before target, i.e., from_idx -> target)
         for before in &m.load_before {
-            let before_id = before.to_lowercase();
+            let before_id = before.trim().to_lowercase();
             if let Some(&before_idx) = node_map.get(&before_id) {
                 if !graph.contains_edge(from_idx, before_idx) {
                     graph.add_edge(from_idx, before_idx, ());
@@ -71,15 +92,18 @@ pub fn sort_dependencies(mods: &[ModMetadata]) -> Result<Vec<ModMetadata>, Strin
             for node_idx in order {
                 let pkg_id = &graph[node_idx];
                 if let Some(&orig_idx) = mod_map.get(pkg_id) {
-                    sorted_mods.push(mods[orig_idx].clone());
-                    added.insert(pkg_id.clone());
+                    if added.insert(pkg_id.clone()) {
+                        sorted_mods.push(mods[orig_idx].clone());
+                    }
                 }
             }
 
-            // Append any mods that might have been skipped (should not happen, but as a fallback)
+            // Append any mods that might have been skipped (should not happen, but as a fallback).
+            // Aynı kimliği ikinci kez kurtarma: yalnız henüz eklenmemiş kimlikler eklenir.
             for m in mods {
-                let pkg_id = m.package_id.to_lowercase();
+                let pkg_id = m.package_id.trim().to_lowercase();
                 if !added.contains(&pkg_id) {
+                    added.insert(pkg_id);
                     sorted_mods.push(m.clone());
                 }
             }

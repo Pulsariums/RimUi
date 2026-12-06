@@ -1,0 +1,50 @@
+/* components/statusbar.css — alt durum çubuğu ve iş, mesaj, sayaç bölgeleri */
+
+.statusbar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  height: var(--h-statusbar);
+  padding: 0 var(--space-3);
+  background: var(--color-steel);
+  border-top: var(--border-width) solid var(--color-iron);
+  font-family: var(--font-mono);
+  font-size: var(--text-label);
+  line-height: var(--leading-tight);
+  color: var(--color-text-muted);
+  flex-shrink: 0;
+}
+
+.statusbar__job {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  flex: 0 1 var(--w-statusbar-job);
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.statusbar__msg {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.statusbar__counters {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  width: var(--w-statusbar-counters);
+  flex-shrink: 0;
+}
+
+.statusbar__count {
+  font-size: var(--text-badge);
+  font-weight: var(--weight-bold);
+  color: var(--color-text-muted);
+}

@@ -15,9 +15,14 @@
 
 use regex::Regex;
 use serde::{Deserialize, Serialize};
+use std::time::Duration;
 
 const APP_ID: &str = "294100";
 const UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36";
+/// Toplam istek zaman aşımı (bağlantı + okuma).
+const HTTP_TIMEOUT: Duration = Duration::from_secs(15);
+/// Yalnız bağlantı kurma aşaması için zaman aşımı.
+const HTTP_CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct WorkshopItem {
@@ -51,8 +56,17 @@ pub struct WorkshopDetails {
 fn client() -> Result<reqwest::Client, String> {
     reqwest::Client::builder()
         .user_agent(UA)
+        .timeout(HTTP_TIMEOUT)
+        .connect_timeout(HTTP_CONNECT_TIMEOUT)
         .build()
         .map_err(|e| format!("HTTP istemcisi oluşturulamadı: {e}"))
+}
+
+/// HTTP durumunu doğrular. Başarısız yanıtın gövdesi parser'a verilmez;
+/// 429/403/503 gibi sayfalar JSON/HTML sanılıp işlenmez.
+fn ensure_success(resp: reqwest::Response, context: &str) -> Result<reqwest::Response, String> {
+    resp.error_for_status()
+        .map_err(|e| format!("{context}: HTTP yanıtı başarısız: {e}"))
 }
 
 /// HTML varlıklarını çöz (href/src metinlerindeki &amp; vb.)
@@ -99,30 +113,28 @@ fn version_from_tags(tags: &serde_json::Value) -> String {
 
 /// Verilen workshop ID'lerinin sürüm bilgisini tek bir GetPublishedFileDetails
 /// isteğiyle toplu çeker (API tek istekte 100'e kadar ID kabul eder).
-/// Başarısız isteğe kadar elde edilen sonuçları döndürür.
+/// Başarısız yanıt gövdesi ayrıştırılmaz; hata çağırana döndürülür.
 async fn fetch_versions(
     client: &reqwest::Client,
     ids: &[String],
-) -> std::collections::HashMap<String, String> {
+) -> Result<std::collections::HashMap<String, String>, String> {
     let mut map = std::collections::HashMap::new();
-    for chunk in ids.chunks(30) {
+    for chunk in ids.chunks(100) {
         let mut form: Vec<(String, String)> = vec![("itemcount".into(), chunk.len().to_string())];
         for (i, id) in chunk.iter().enumerate() {
             form.push((format!("publishedfileids[{i}]"), id.clone()));
         }
-        let resp = match client
+        let resp = client
             .post("https://api.steampowered.com/ISteamRemoteStorage/GetPublishedFileDetails/v1/")
             .form(&form)
             .send()
             .await
-        {
-            Ok(r) => r,
-            Err(_) => return map,
-        };
-        let json: serde_json::Value = match resp.json().await {
-            Ok(j) => j,
-            Err(_) => return map,
-        };
+            .map_err(|e| format!("Sürüm bilgisi isteği başarısız: {e}"))?;
+        let resp = ensure_success(resp, "Sürüm bilgisi isteği")?;
+        let json: serde_json::Value = resp
+            .json()
+            .await
+            .map_err(|e| format!("Sürüm bilgisi JSON'u okunamadı: {e}"))?;
         if let Some(details) = json["response"]["publishedfiledetails"].as_array() {
             for d in details {
                 let id = d["publishedfileid"].as_str().unwrap_or("");
@@ -136,13 +148,32 @@ async fn fetch_versions(
             }
         }
     }
-    map
+    Ok(map)
+}
+
+/// Kurulu modların atölye sürüm etiketlerini toplu çeker (100'erli).
+pub async fn get_workshop_versions(
+    ids: Vec<String>,
+) -> Result<std::collections::HashMap<String, String>, String> {
+    let ids: Vec<String> = ids
+        .into_iter()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .collect();
+    if ids.is_empty() {
+        return Ok(std::collections::HashMap::new());
+    }
+    let client = client()?;
+    fetch_versions(&client, &ids).await
 }
 
 pub async fn search_workshop(query: &str, page: u32, section: &str, sort: &str) -> Result<Vec<WorkshopItem>, String> {
     let client = client()?;
     let section = if section.trim().is_empty() { "readytouseitems" } else { section.trim() };
     let sort = if sort.trim().is_empty() { "textsearch" } else { sort.trim() };
+    // Boş aramada "alakaya göre" (textsearch) Steam'de sonuç vermiyor; öne çıkanlar
+    // için trend'e düş. Kullanıcının seçtiği diğer sıralamalara dokunulmaz.
+    let sort = if query.trim().is_empty() && sort == "textsearch" { "trend" } else { sort };
     let resp = client
         .get("https://steamcommunity.com/workshop/browse/")
         .query(&[
@@ -157,25 +188,78 @@ pub async fn search_workshop(query: &str, page: u32, section: &str, sort: &str) 
         .send()
         .await
         .map_err(|e| format!("Arama isteği başarısız: {e}"))?;
+    let resp = ensure_success(resp, "Arama isteği")?;
 
     let html = resp.text().await.map_err(|e| format!("Yanıt okunamadı: {e}"))?;
     let mut items = parse_search_items(&html);
     if !items.is_empty() {
         // Kartlarda "desteklediği son sürüm" gösterimi için sürüm etiketlerini
-        // toplu API çağrısıyla çek (tek istek, maks. 30 ID).
-        let ids: Vec<String> = items.iter().map(|i| i.id.clone()).collect();
-        let versions = fetch_versions(&client, &ids).await;
-        for item in &mut items {
-            if let Some(v) = versions.get(&item.id) {
-                item.version.clone_from(v);
+        // toplu API çağrısıyla çek (tek istek, maks. 30 ID). Gömülü JSON'dan
+        // sürümü zaten dolan öğeler için gereksiz istek atılmaz.
+        let ids: Vec<String> = items
+            .iter()
+            .filter(|i| i.version.trim().is_empty())
+            .map(|i| i.id.clone())
+            .collect();
+        if !ids.is_empty() {
+            let versions = fetch_versions(&client, &ids).await?;
+            for item in &mut items {
+                if item.version.trim().is_empty() {
+                    if let Some(v) = versions.get(&item.id) {
+                        item.version.clone_from(v);
+                    }
+                }
             }
         }
     }
     Ok(items)
 }
 
-/// Yeni React layout'unu yapısal kalıplarla ayrıştırır.
+/// Gömülü JSON'daki kaçışlı metni çözer (`\"`, `\n`, `\uXXXX` vb.).
+/// Çözülemezse ham metin döner; ayrıştırma hiçbir zaman bu yüzden patlamaz.
+fn json_unescape(raw: &str) -> String {
+    serde_json::from_str::<String>(&format!("\"{raw}\"")).unwrap_or_else(|_| raw.to_string())
+}
+
+/// Arama sayfasını ayrıştırır.
+///
+/// Önce eski yapısal link/`alt` parser'ı denenir (HTML hâlâ kartları basıyorsa).
+/// Sonuç yoksa veya başlıklar boşsa, güncel sayfanın içine gömülü React Query
+/// JSON'u kullanılır. Legacy sonuç korunursa JSON'dan gelen sürüm etiketleri
+/// eşleşen öğelere taşınır.
 fn parse_search_items(html: &str) -> Vec<WorkshopItem> {
+    let legacy = parse_search_items_from_html(html);
+    let legacy_complete = !legacy.is_empty() && legacy.iter().all(|i| !i.title.trim().is_empty());
+    let json_items = parse_search_items_from_json(html);
+
+    if legacy_complete {
+        if json_items.is_empty() {
+            return legacy;
+        }
+        // JSON'daki sürüm etiketlerini aynı ID'lere taşı (API çağrısını azaltır).
+        let versions: std::collections::HashMap<&str, &str> = json_items
+            .iter()
+            .filter(|i| !i.version.trim().is_empty())
+            .map(|i| (i.id.as_str(), i.version.as_str()))
+            .collect();
+        let mut items = legacy;
+        for item in &mut items {
+            if let Some(v) = versions.get(item.id.as_str()) {
+                item.version = (*v).to_string();
+            }
+        }
+        return items;
+    }
+
+    if !json_items.is_empty() {
+        return json_items;
+    }
+    legacy
+}
+
+/// Eski/render edilmiş kart HTML'ini yapısal kalıplarla ayrıştırır
+/// (link + `<img alt>` + `>By ...</a>`).
+fn parse_search_items_from_html(html: &str) -> Vec<WorkshopItem> {
     let Ok(link_re) = Regex::new(r#"sharedfiles/filedetails/\?id=(\d+)"#) else {
         return Vec::new();
     };
@@ -236,6 +320,88 @@ fn parse_search_items(html: &str) -> Vec<WorkshopItem> {
     items
 }
 
+/// Güncel arama sayfasındaki gömülü JSON'dan (React Query state) öğeleri çıkarır.
+///
+/// HTML'de alan adları kaçışlıdır (`\"publishedfileid\":\"...\"`); önce kaçış
+/// çözülür, sonra her `"publishedfileid"` bloğu bir sonraki ID'ye kadar taranır.
+/// Başlık `"title"`, görsel `"preview_url"`, sürüm `"tags"` içindeki `"tag":"1.6"`
+/// değerlerinden alınır. Yazar JSON'da SteamID (`"creator"`) olduğu için boş bırakılır.
+fn parse_search_items_from_json(html: &str) -> Vec<WorkshopItem> {
+    let unescaped = html.replace("\\\"", "\"");
+    let Ok(id_re) = Regex::new(r#""publishedfileid"\s*:\s*"(\d+)""#) else {
+        return Vec::new();
+    };
+    let Ok(title_re) = Regex::new(r#""title"\s*:\s*"((?:\\.|[^"\\])*)""#) else {
+        return Vec::new();
+    };
+    let Ok(preview_re) = Regex::new(r#""preview_url"\s*:\s*"((?:\\.|[^"\\])*)""#) else {
+        return Vec::new();
+    };
+    let Ok(tag_re) = Regex::new(r#""tag"\s*:\s*"(\d+)\.(\d+)""#) else {
+        return Vec::new();
+    };
+    let Ok(author_re) = Regex::new(r">By\s+([^<]+)</a>") else {
+        return Vec::new();
+    };
+
+    let matches: Vec<_> = id_re.captures_iter(&unescaped).collect();
+    let mut items = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+
+    for (i, cap) in matches.iter().enumerate() {
+        let id = cap.get(1).map(|m| m.as_str().to_string()).unwrap_or_default();
+        if id.is_empty() || !seen.insert(id.clone()) {
+            continue;
+        }
+        let start = cap.get(0).map(|m| m.start()).unwrap_or(0);
+        let end = matches
+            .get(i + 1)
+            .and_then(|n| n.get(0))
+            .map(|m| m.start())
+            .unwrap_or(unescaped.len());
+        let block = &unescaped[start..end.min(unescaped.len())];
+
+        let title = title_re
+            .captures(block)
+            .and_then(|c| c.get(1))
+            .map(|m| decode_entities(&json_unescape(m.as_str())).trim().to_string())
+            .unwrap_or_default();
+        let preview_url = preview_re
+            .captures(block)
+            .and_then(|c| c.get(1))
+            .map(|m| normalize_img(&json_unescape(m.as_str())))
+            .unwrap_or_default();
+        let author = author_re
+            .captures(block)
+            .and_then(|c| c.get(1))
+            .map(|m| m.as_str().trim().to_string())
+            .unwrap_or_default();
+
+        // RimWorld sürüm etiketleri ("1.6", "1.7") arasından en yükseğini seç.
+        let mut best: Option<(u32, u32)> = None;
+        for c in tag_re.captures_iter(block) {
+            let major: u32 = c.get(1).and_then(|m| m.as_str().parse().ok()).unwrap_or(0);
+            let minor: u32 = c.get(2).and_then(|m| m.as_str().parse().ok()).unwrap_or(0);
+            if best.map_or(true, |b| (major, minor) > b) {
+                best = Some((major, minor));
+            }
+        }
+        let version = best
+            .map(|(major, minor)| format!("{major}.{minor}"))
+            .unwrap_or_default();
+
+        items.push(WorkshopItem {
+            id,
+            title,
+            author,
+            preview_url,
+            version,
+        });
+    }
+
+    items
+}
+
 pub async fn get_workshop_details(id: &str) -> Result<WorkshopDetails, String> {
     let client = client()?;
 
@@ -246,6 +412,7 @@ pub async fn get_workshop_details(id: &str) -> Result<WorkshopDetails, String> {
         .send()
         .await
         .map_err(|e| format!("Detay isteği başarısız: {e}"))?;
+    let resp = ensure_success(resp, "Detay isteği")?;
 
     let json: serde_json::Value = resp
         .json()
@@ -286,17 +453,57 @@ pub async fn get_workshop_details(id: &str) -> Result<WorkshopDetails, String> {
     })
 }
 
+/// Başlıkları karşılaştırmak için yalnız harf ve rakamları bırakıp küçük harfe çevirir.
+fn normalize_title(value: &str) -> String {
+    value
+        .chars()
+        .filter(|c| c.is_alphanumeric())
+        .flat_map(|c| c.to_lowercase())
+        .collect()
+}
+
+/// Arama sorgusu ile sonuç başlığının aynı modu gösterip göstermediğini denetler.
+/// Birebir eşleşme veya (en az 4 karakterlik) önek eşleşmesi kabul edilir;
+/// böylece "Mod" / "Mod (Continued)" gibi sürüm ekleri tolere edilir.
+fn titles_match(query: &str, title: &str) -> bool {
+    let q = normalize_title(query);
+    let t = normalize_title(title);
+    if q.is_empty() || t.is_empty() {
+        return false;
+    }
+    if q == t {
+        return true;
+    }
+    if q.len() >= 4 && t.starts_with(&q) {
+        return true;
+    }
+    if t.len() >= 4 && q.starts_with(&t) {
+        return true;
+    }
+    false
+}
+
 /// Kurulu bir modun package_id / adı → nümerik workshop ID'sini bulur.
 /// (SteamCMD yalnızca nümerik workshop ID ile indirme yapar.)
+/// İlk arama sonucu körlemesine seçilmez; başlık normalize edilerek doğrulanır.
 pub async fn resolve_workshop_id(package_id: &str, name: &str) -> Result<String, String> {
-    let queries = [package_id, name];
-    for q in queries.iter().filter(|q| !q.trim().is_empty()) {
-        let items = search_workshop(q, 1, "readytouseitems", "textsearch").await?;
-        if let Some(first) = items.first() {
-            return Ok(first.id.clone());
+    let mut searched: Vec<String> = Vec::new();
+    for query in [package_id, name] {
+        let query = query.trim();
+        if query.is_empty() {
+            continue;
+        }
+        searched.push(query.to_string());
+        let items = search_workshop(query, 1, "readytouseitems", "textsearch").await?;
+        if let Some(matched) = items.iter().find(|item| titles_match(query, &item.title)) {
+            return Ok(matched.id.clone());
         }
     }
-    Err(format!("'{}' için atölyede sonuç bulunamadı.", package_id))
+    Err(format!(
+        "'{}' için atölyede başlık eşleşmesi bulunamadı (denenen sorgular: {}).",
+        package_id,
+        searched.join(", ")
+    ))
 }
 
 /// Google Translate'in tarayıcı arayüzünün kullandığı anahtarsız ucu ile çevirir.
@@ -304,6 +511,7 @@ pub async fn resolve_workshop_id(package_id: &str, name: &str) -> Result<String,
 ///
 /// Google tek istek başına yaklaşık 5000 karakter kabul eder; bu yüzden uzun
 /// metinler en yüksek parça boyutundan (4800) parçalara bölünerek çevrilir.
+/// Kısmi başarı `Ok` sayılmaz: herhangi bir parça çevrilemezse tüm işlem hata döner.
 pub async fn translate_text(text: &str, target: &str) -> Result<String, String> {
     let client = client()?;
     let target = if target.trim().is_empty() { "tr" } else { target.trim() };
@@ -312,26 +520,37 @@ pub async fn translate_text(text: &str, target: &str) -> Result<String, String> 
     let chunks = split_chunks(text, MAX_CHUNK);
 
     let mut parts: Vec<String> = Vec::with_capacity(chunks.len());
-    let mut any_success = false;
-    for chunk in chunks {
-        match translate_chunk(&client, &chunk, target).await {
-            Ok(t) => {
-                parts.push(t);
-                any_success = true;
-            }
-            Err(e) => {
-                eprintln!("Çeviri parçası başarısız: {e}");
-                parts.push(chunk); // Çevrilemediyse orijinal parçayı koru
+    let mut failures: Vec<String> = Vec::new();
+    for (index, chunk) in chunks.iter().enumerate() {
+        match translate_chunk(&client, chunk, target).await {
+            Ok(translated) => parts.push(translated),
+            Err(err) => {
+                // Hangi parçanın çevrilemediğini rapora yaz; metnin kendisini hata
+                // mesajına gömmemek için yalnız uzunluk ve baş kısmı verilir.
+                let preview: String = chunk.chars().take(40).collect();
+                failures.push(format!(
+                    "parça {} ({} karakter, '{}…'): {}",
+                    index + 1,
+                    chunk.chars().count(),
+                    preview,
+                    err
+                ));
             }
         }
+    }
+
+    if !failures.is_empty() {
+        return Err(format!(
+            "Çeviri kısmen başarısız: {} / {} parça çevrilemedi; kısmi çeviri döndürülmedi. Hatalar: {}",
+            failures.len(),
+            chunks.len(),
+            failures.join(" | ")
+        ));
     }
 
     let out = parts.join("\n\n").trim().to_string();
     if out.is_empty() {
         return Err("Çeviri boş döndü (Google Translate erişilemez olabilir).".to_string());
-    }
-    if !any_success {
-        return Err("Çeviri yapılamadı (Google Translate erişilemez olabilir).".to_string());
     }
     Ok(out)
 }
@@ -350,10 +569,7 @@ async fn translate_chunk(client: &reqwest::Client, chunk: &str, target: &str) ->
         .send()
         .await
         .map_err(|e| format!("Çeviri isteği başarısız: {e}"))?;
-
-    if !resp.status().is_success() {
-        return Err(format!("Çeviri servisi HTTP {} döndürdü.", resp.status().as_u16()));
-    }
+    let resp = ensure_success(resp, "Çeviri isteği")?;
 
     let json: serde_json::Value = resp
         .json()
@@ -405,11 +621,23 @@ fn split_chunks(text: &str, max: usize) -> Vec<String> {
 async fn fetch_author_name(client: &reqwest::Client, id: &str) -> String {
     let url = format!("https://steamcommunity.com/sharedfiles/filedetails/?id={id}");
     let html = match client.get(&url).send().await {
-        Ok(r) => match r.text().await {
-            Ok(t) => t,
-            Err(_) => return String::new(),
+        Ok(resp) => match resp.error_for_status() {
+            Ok(resp) => match resp.text().await {
+                Ok(text) => text,
+                Err(err) => {
+                    eprintln!("[workshop] Yazar bilgisi okunamadı ({id}): {err}");
+                    return String::new();
+                }
+            },
+            Err(err) => {
+                eprintln!("[workshop] Yazar sayfası HTTP hatası ({id}): {err}");
+                return String::new();
+            }
         },
-        Err(_) => return String::new(),
+        Err(err) => {
+            eprintln!("[workshop] Yazar sayfası isteği başarısız ({id}): {err}");
+            return String::new();
+        }
     };
 
     if let Ok(re) = Regex::new(r#"(?s)friendBlockContent">\s*([^<]+)"#) {
@@ -428,11 +656,23 @@ async fn fetch_author_name(client: &reqwest::Client, id: &str) -> String {
 async fn fetch_screenshots(client: &reqwest::Client, id: &str) -> Vec<String> {
     let url = format!("https://steamcommunity.com/sharedfiles/filedetails/?id={id}");
     let html = match client.get(&url).send().await {
-        Ok(r) => match r.text().await {
-            Ok(t) => t,
-            Err(_) => return Vec::new(),
+        Ok(resp) => match resp.error_for_status() {
+            Ok(resp) => match resp.text().await {
+                Ok(text) => text,
+                Err(err) => {
+                    eprintln!("[workshop] Ekran görüntüsü sayfası okunamadı ({id}): {err}");
+                    return Vec::new();
+                }
+            },
+            Err(err) => {
+                eprintln!("[workshop] Ekran görüntüsü sayfası HTTP hatası ({id}): {err}");
+                return Vec::new();
+            }
         },
-        Err(_) => return Vec::new(),
+        Err(err) => {
+            eprintln!("[workshop] Ekran görüntüsü isteği başarısız ({id}): {err}");
+            return Vec::new();
+        }
     };
 
     let doc = scraper::Html::parse_document(&html);
@@ -460,4 +700,35 @@ async fn fetch_screenshots(client: &reqwest::Client, id: &str) -> Vec<String> {
     }
 
     shots
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Ağsız örnek: kart HTML'i yok, yalnız gömülü (kaçışlı) JSON var.
+    const EMBEDDED_JSON_HTML: &str = r#"<html><script>self.__next_f.push([1,"{\"data\":{\"current_page\":1,\"results\":[{\"publishedfileid\":\"111\",\"creator\":\"76561190000000001\",\"preview_url\":\"https://images.steamusercontent.com/a/?imw=288&imh=162\",\"title\":\"Cute Chicks and Hatchlings\",\"tags\":[{\"tag\":\"Mod\"},{\"tag\":\"1.5\"},{\"tag\":\"1.6\"}]},{\"publishedfileid\":\"222\",\"creator\":\"76561190000000002\",\"preview_url\":\"https://images.steamusercontent.com/b/\",\"title\":\"Magic Retextured\",\"tags\":[{\"tag\":\"1.4\"}]}]}}"])</script></html>"#;
+
+    #[test]
+    fn parses_items_from_embedded_json() {
+        let items = parse_search_items(EMBEDDED_JSON_HTML);
+        assert_eq!(items.len(), 2, "iki öğe bekleniyordu");
+        assert_eq!(items[0].id, "111");
+        assert_eq!(items[0].title, "Cute Chicks and Hatchlings");
+        assert_eq!(items[0].version, "1.6");
+        assert!(items[0].preview_url.contains("imw=636&imh=358"));
+        assert_eq!(items[1].id, "222");
+        assert_eq!(items[1].title, "Magic Retextured");
+        assert_eq!(items[1].version, "1.4");
+    }
+
+    /// Eski kart HTML'i varsa onun başlıkları korunmalı, sürüm JSON'dan gelmeli.
+    #[test]
+    fn keeps_html_titles_and_fills_version_from_json() {
+        let html = r#"<a href="https://steamcommunity.com/sharedfiles/filedetails/?id=111"><img src="https://x/a.jpg" alt="Kart Başlığı"></a><span>By Fish</span><script>self.__next_f.push([1,"{\"results\":[{\"publishedfileid\":\"111\",\"title\":\"Kart Başlığı\",\"tags\":[{\"tag\":\"1.6\"}]}]}"])</script>"#;
+        let items = parse_search_items(html);
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].title, "Kart Başlığı");
+        assert_eq!(items[0].version, "1.6");
+    }
 }

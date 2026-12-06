@@ -8,6 +8,8 @@ export interface ModMetadata {
   preview_path: string;
   supported_versions: string[];
   dependencies: string[];
+  dependency_workshop_ids?: Record<string, string>;
+  dependency_names?: Record<string, string>;
   load_before: string[];
   load_after: string[];
   dir_path: string;

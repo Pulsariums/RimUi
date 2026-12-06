@@ -10,10 +10,13 @@ const LANG_KEY = 'app_lang';
 let currentLang = localStorage.getItem(LANG_KEY) || 'tr';
 if (!translations[currentLang]) currentLang = 'tr';
 
+if (typeof document !== "undefined") document.documentElement.lang = currentLang;
+
 export const i18n = {
     setLanguage: (lang: string) => {
         currentLang = translations[lang] ? lang : 'tr';
         localStorage.setItem(LANG_KEY, currentLang);
+        document.documentElement.lang = currentLang;
         document.dispatchEvent(new CustomEvent('lang-changed', { detail: { lang: currentLang } }));
     },
     t: (key: string): string => {
@@ -28,6 +31,7 @@ export const i18n = {
      * aktif dile göre günceller. [data-i18n-title] ile title da güncellenir.
      */
     applyI18n: (root: ParentNode = document) => {
+        document.documentElement.lang = currentLang;
         root.querySelectorAll<HTMLElement>("[data-i18n]").forEach((el) => {
             const key = el.getAttribute("data-i18n");
             if (!key) return;
@@ -43,6 +47,12 @@ export const i18n = {
             if (!key) return;
             const val = translations[currentLang]?.[key] ?? translations['en']?.[key] ?? key;
             el.title = val;
+        });
+        root.querySelectorAll<HTMLElement>("[data-i18n-aria-label]").forEach((el) => {
+            const key = el.getAttribute("data-i18n-aria-label");
+            if (!key) return;
+            const val = translations[currentLang]?.[key] ?? translations['en']?.[key] ?? key;
+            el.setAttribute("aria-label", val);
         });
     }
 };

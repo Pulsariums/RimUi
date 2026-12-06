@@ -1,4 +1,5 @@
 import { ModMetadata, ModProfile, ModsConfig } from "../types";
+import { DLC_PACKAGE_IDS, isCoreModId, isDlcModId, normalizeModId, normalizeModIdList } from "../utils/modId";
 
 export type ExportFormat = "modsconfig" | "rimsort" | "rimpy" | "txt";
 
@@ -7,6 +8,16 @@ export interface ImportResolution {
   resolved: string[];
   /** Kütüphanede bulunamayan orijinal girdiler (kayıp/dead olarak işaretlenir) */
   missing: string[];
+}
+
+/** ModsConfig.xml içe aktarımında ayrıştırılan iki blok. */
+export interface ParsedModsConfigXml {
+  /** Yalnız gerçek modlar; DLC ve knownExpansions kimlikleri burada YOKTUR. */
+  activeMods: string[];
+  /** DLC / genişleme kimlikleri. */
+  knownExpansions: string[];
+  hasActiveModsBlock: boolean;
+  hasKnownExpansionsBlock: boolean;
 }
 
 const XML_ESCAPE: Record<string, string> = {
@@ -28,11 +39,68 @@ const decodeXml = (s: string): string =>
     .replace(/&apos;/g, "'")
     .replace(/&amp;/g, "&");
 
+/** Bir XML parçasındaki tüm `<li>...</li>` değerlerini çözer. */
+function extractLiValues(xml: string): string[] {
+  const out: string[] = [];
+  const liRe = /<li[^>]*>([\s\S]*?)<\/li>/gi;
+  let match: RegExpExecArray | null;
+  while ((match = liRe.exec(xml))) {
+    const value = decodeXml(match[1]).trim();
+    if (value) out.push(value);
+  }
+  return out;
+}
+
+/**
+ * ModsConfig.xml'i `activeMods` ve `knownExpansions` bloklarına AYIRIR.
+ *
+ * - DLC kimlikleri (`ludeon.royalty` vb.) hiçbir zaman `activeMods` içine
+ *   konmaz; yalnız `knownExpansions` alanında yaşar.
+ * - `<activeMods>` bloğu yoksa eski biçim desteği için `knownExpansions`
+ *   bloğu çıkarıldıktan sonra kalan `<li>` değerleri kullanılır.
+ */
+export function parseModsConfigXml(content: string): ParsedModsConfigXml {
+  const xml = content || "";
+  const activeBlock = /<activeMods[^>]*>([\s\S]*?)<\/activeMods>/i.exec(xml);
+  const expansionsBlock = /<knownExpansions[^>]*>([\s\S]*?)<\/knownExpansions>/i.exec(xml);
+
+  const rawExpansions = expansionsBlock ? extractLiValues(expansionsBlock[1]) : [];
+
+  let rawActive: string[];
+  if (activeBlock) {
+    rawActive = extractLiValues(activeBlock[1]);
+  } else {
+    const withoutExpansions = xml.replace(
+      /<knownExpansions[^>]*>[\s\S]*?<\/knownExpansions>/gi,
+      ""
+    );
+    rawActive = extractLiValues(withoutExpansions);
+  }
+
+  // DLC kimlikleri, XML'de knownExpansions boş olsa bile aktif listeye giremez.
+  // Yalnız dosyada GERÇEKTEN görülen DLC kimlikleri knownExpansions'a taşınır;
+  // sahip olunmayan DLC uydurulmaz.
+  const activeDlcIds = rawActive.filter((id) => isDlcModId(id));
+  // Çekirdek paket (ludeon.rimworld) DLC sayılmaz; aktif listede kalır.
+  const expansions = normalizeModIdList(
+    [...rawExpansions, ...activeDlcIds].filter((id) => !isCoreModId(id))
+  );
+  const expansionSet = new Set(expansions);
+  const activeMods = normalizeModIdList(rawActive).filter((id) => !expansionSet.has(id));
+
+  return {
+    activeMods,
+    knownExpansions: expansions,
+    hasActiveModsBlock: activeBlock !== null,
+    hasKnownExpansionsBlock: expansionsBlock !== null
+  };
+}
+
 /**
  * Dosya içeriğini uzantıya ve içeriğe göre esnek şekilde mod girdisi listesine çevirir.
  * Desteklenenler:
  *  - RimSort (.rmod) / RimPy (.json): JSON dizi ya da nesne (loadOrder/activeMods/mods)
- *  - ModsConfig.xml: <li> paket kimlikleri
+ *  - ModsConfig.xml: `<activeMods>` blokları (DLC'ler hariç)
  *  - Düz metin (.txt / .rws): her satır bir girdi
  */
 export function parseModList(content: string, ext: string): string[] {
@@ -44,14 +112,7 @@ export function parseModList(content: string, ext: string): string[] {
 
   // --- ModsConfig.xml / XML ---
   if (isXml) {
-    const out: string[] = [];
-    const liRe = /<li[^>]*>([\s\S]*?)<\/li>/gi;
-    let m: RegExpExecArray | null;
-    while ((m = liRe.exec(trimmed))) {
-      const val = decodeXml(m[1]).trim();
-      if (val) out.push(val);
-    }
-    return out;
+    return parseModsConfigXml(trimmed).activeMods;
   }
 
   // --- JSON (RimSort .rmod / RimPy) ---
@@ -70,30 +131,38 @@ export function parseModList(content: string, ext: string): string[] {
     .filter((l) => l && !l.startsWith("#") && !l.startsWith("//"));
 }
 
-function extractJsonEntries(data: any): string[] {
+function extractJsonEntries(data: unknown): string[] {
   const out: string[] = [];
   if (Array.isArray(data)) {
     for (const item of data) {
       if (typeof item === "string") out.push(item);
-      else if (item && typeof item === "object" && item.packageId) out.push(String(item.packageId));
+      else if (item && typeof item === "object" && "packageId" in item) {
+        out.push(String((item as { packageId: unknown }).packageId));
+      }
     }
     return out;
   }
   if (data && typeof data === "object") {
+    const record = data as Record<string, unknown>;
     // RimSort .rmod — loadOrder[].packageId (enabled olanlar)
-    if (Array.isArray(data.loadOrder)) {
-      for (const it of data.loadOrder) {
-        if (it && typeof it === "object" && it.packageId && it.enabled !== false) {
-          out.push(String(it.packageId));
+    if (Array.isArray(record.loadOrder)) {
+      for (const it of record.loadOrder) {
+        if (it && typeof it === "object") {
+          const entry = it as { packageId?: unknown; enabled?: unknown };
+          if (entry.packageId && entry.enabled !== false) {
+            out.push(String(entry.packageId));
+          }
         }
       }
     }
     // RimPy / RimSort — activeMods / mods / inactiveMods
     for (const key of ["activeMods", "mods", "inactiveMods"]) {
-      if (Array.isArray(data[key])) {
-        for (const it of data[key]) {
+      if (Array.isArray(record[key])) {
+        for (const it of record[key] as unknown[]) {
           if (typeof it === "string") out.push(it);
-          else if (it && typeof it === "object" && it.packageId) out.push(String(it.packageId));
+          else if (it && typeof it === "object" && "packageId" in it) {
+            out.push(String((it as { packageId: unknown }).packageId));
+          }
         }
       }
     }
@@ -134,32 +203,32 @@ export function resolveImportEntries(entries: string[], allMods: ModMetadata[]):
 
     let match: ModMetadata | undefined;
     if (steamId) {
-      const id = steamId.toLowerCase();
+      const id = normalizeModId(steamId);
       match = candidates.find((m) => {
-        const segs = (m.dir_path || "").split(/[\\/]/).map((s) => s.toLowerCase());
-        return segs.includes(id) || (m.url || "").toLowerCase().includes(`id=${steamId}`);
+        const segs = (m.dir_path || "").split(/[\\/]/).map((s) => normalizeModId(s));
+        return segs.includes(id) || normalizeModId(m.url || "").includes(`id=${steamId}`);
       });
     }
 
-    const norm = entry.toLowerCase();
+    const norm = normalizeModId(entry);
     if (!match && norm) {
       match =
-        candidates.find((m) => m.package_id.toLowerCase() === norm) ||
-        candidates.find((m) => m.name.toLowerCase() === norm) ||
+        candidates.find((m) => normalizeModId(m.package_id) === norm) ||
+        candidates.find((m) => normalizeModId(m.name) === norm) ||
         candidates.find((m) => {
           const base = (m.dir_path || "").split(/[\\/]/).filter(Boolean).pop() || "";
-          return base.toLowerCase() === norm;
+          return normalizeModId(base) === norm;
         });
     }
 
     if (match) {
-      const pid = match.package_id;
-      if (!seen.has(pid.toLowerCase())) {
-        seen.add(pid.toLowerCase());
+      const pid = normalizeModId(match.package_id);
+      if (!seen.has(pid)) {
+        seen.add(pid);
         resolved.push(pid);
       }
     } else {
-      missing.push(raw.trim());
+      missing.push(String(raw).trim());
     }
   }
 
@@ -168,18 +237,29 @@ export function resolveImportEntries(entries: string[], allMods: ModMetadata[]):
 
 /**
  * Profili seçilen formata göre serileştirir.
+ * ModsConfig.xml çıktısında `activeMods` ve `knownExpansions` AYRI bloklar
+ * olarak üretilir; DLC kimlikleri aktif bloğa yazılmaz.
  */
 export function buildExportContent(profile: ModProfile, format: ExportFormat, config?: ModsConfig): string {
   const active = profile.active_mods || [];
 
   switch (format) {
     case "modsconfig": {
-      const modLines = active.length
-        ? active.map((id) => `      <li>${escapeXml(id)}</li>`).join("\n")
-        : "      <!-- aktif mod yok -->";
-      const expansions = config?.known_expansions?.length
+      const activeIds = normalizeModIdList(active);
+      const configuredExpansions = config?.known_expansions?.length
         ? config.known_expansions
-        : ["ludeon.royalty", "ludeon.ideology", "ludeon.biotech", "ludeon.anomaly"];
+        : [];
+      // Profilde DLC varsa knownExpansions'a taşı, aktif bloktan çıkar.
+      const activeDlcIds = activeIds.filter((id) => DLC_PACKAGE_IDS.includes(id));
+      const expansions = normalizeModIdList(
+        [...configuredExpansions, ...activeDlcIds].filter((id) => !isCoreModId(id))
+      );
+      const expansionSet = new Set(expansions);
+      const normalActive = activeIds.filter((id) => !expansionSet.has(id));
+
+      const modLines = normalActive.length
+        ? normalActive.map((id) => `      <li>${escapeXml(id)}</li>`).join("\n")
+        : "      <!-- aktif mod yok -->";
       const expLines = expansions.map((id) => `      <li>${escapeXml(id)}</li>`).join("\n");
       return [
         '<?xml version="1.0" encoding="utf-8"?>',
@@ -202,8 +282,8 @@ export function buildExportContent(profile: ModProfile, format: ExportFormat, co
       return JSON.stringify(
         {
           date,
-          loadOrder: active.map((packageId) => ({ packageId, enabled: true })),
-          activeMods: [...active],
+          loadOrder: active.map((packageId) => ({ packageId: normalizeModId(packageId), enabled: true })),
+          activeMods: normalizeModIdList(active),
           inactiveMods: [],
           customMods: [],
           name: profile.name,
@@ -215,11 +295,11 @@ export function buildExportContent(profile: ModProfile, format: ExportFormat, co
     }
 
     case "rimpy":
-      return JSON.stringify([...active], null, 2);
+      return JSON.stringify(normalizeModIdList(active), null, 2);
 
     case "txt":
     default:
-      return [...active, ""].join("\n");
+      return [...normalizeModIdList(active), ""].join("\n");
   }
 }
 

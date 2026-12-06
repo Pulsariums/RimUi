@@ -1,0 +1,225 @@
+/* components/input.css — metin alanı, seçici, onay kutusu, radyo, anahtar ve alan sarmalayıcıları */
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.field__label {
+  font-family: var(--font-mono);
+  font-size: var(--text-label);
+  font-weight: var(--weight-semibold);
+  letter-spacing: var(--tracking-label);
+  color: var(--color-text-muted);
+  text-transform: uppercase;
+}
+
+.field__hint {
+  font-family: var(--font-mono);
+  font-size: var(--text-label);
+  line-height: var(--leading-prose);
+  color: var(--color-text-muted);
+}
+
+.field__error {
+  padding-left: var(--space-1);
+  border-left: var(--border-strip) solid var(--color-danger);
+  font-family: var(--font-mono);
+  font-size: var(--text-label);
+  line-height: var(--leading-body);
+  color: var(--color-text-main);
+}
+
+.field__check,
+.field__switch {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-body);
+  line-height: var(--leading-body);
+  color: var(--color-text-main);
+  cursor: pointer;
+}
+
+.input {
+  width: 100%;
+  height: var(--h-control-sm);
+  min-width: 0;
+  padding: 0 var(--space-2);
+  background: var(--color-void);
+  border: var(--border-width) solid var(--color-text-muted);
+  border-radius: var(--radius-industrial, 2px);
+  color: var(--color-text-main);
+  font-family: var(--font-sans);
+  font-size: var(--text-body);
+  line-height: var(--leading-tight);
+  transition: border-color var(--dur-fast) var(--ease);
+}
+
+.input::placeholder {
+  color: var(--color-text-muted);
+  opacity: 1;
+}
+
+.input:focus,
+.select:focus,
+.textarea:focus {
+  border-color: var(--color-rust);
+}
+
+.input:disabled,
+.select:disabled,
+.textarea:disabled {
+  opacity: var(--opacity-disabled);
+  cursor: default;
+}
+
+.input--md {
+  height: var(--h-control);
+}
+
+.select {
+  height: var(--h-control-sm);
+  min-width: 0;
+  padding: 0 var(--space-6) 0 var(--space-2);
+  background: var(--color-void);
+  border: var(--border-width) solid var(--color-text-muted);
+  border-radius: var(--radius-industrial, 2px);
+  color: var(--color-text-main);
+  font-family: var(--font-mono);
+  font-size: var(--text-meta);
+  letter-spacing: var(--tracking-label);
+  line-height: var(--leading-tight);
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: border-color var(--dur-fast) var(--ease);
+}
+
+.select--sm {
+  width: var(--w-select-sm);
+}
+
+.select--md {
+  width: var(--w-select-md);
+  height: var(--h-control);
+}
+
+.checkbox,
+.radio {
+  width: var(--size-checkbox);
+  height: var(--size-checkbox);
+  margin: 0;
+  padding: 0;
+  appearance: none;
+  display: inline-grid;
+  place-content: center;
+  flex-shrink: 0;
+  background: var(--color-void);
+  border: var(--border-width) solid var(--color-text-muted);
+  border-radius: var(--radius-industrial, 2px);
+  cursor: pointer;
+  transition:
+    background-color var(--dur-fast) var(--ease),
+    border-color var(--dur-fast) var(--ease);
+}
+
+.checkbox:checked {
+  background: var(--color-rust);
+  border-color: var(--color-rust);
+}
+
+.checkbox:checked::after {
+  content: "";
+  width: var(--size-check-mark-w);
+  height: var(--size-check-mark-h);
+  border-left: var(--border-strip) solid var(--color-void);
+  border-bottom: var(--border-strip) solid var(--color-void);
+  transform: rotate(-45deg);
+}
+
+.checkbox:disabled,
+.radio:disabled,
+.switch:disabled {
+  opacity: var(--opacity-disabled);
+  cursor: default;
+}
+
+.radio {
+  border-radius: var(--radius-dot, 50%);
+}
+
+.radio:checked {
+  border-color: var(--color-rust);
+}
+
+.radio:checked::after {
+  content: "";
+  width: var(--size-radio-dot);
+  height: var(--size-radio-dot);
+  border-radius: var(--radius-dot, 50%);
+  background: var(--color-rust);
+}
+
+.switch {
+  position: relative;
+  width: var(--size-switch-w);
+  height: var(--size-switch-h);
+  margin: 0;
+  padding: 0;
+  appearance: none;
+  flex-shrink: 0;
+  background: var(--color-iron);
+  border: var(--border-width) solid var(--color-text-muted);
+  border-radius: var(--radius-industrial, 2px);
+  cursor: pointer;
+  transition:
+    background-color var(--dur-fast) var(--ease),
+    border-color var(--dur-fast) var(--ease);
+}
+
+.switch::after {
+  content: "";
+  position: absolute;
+  top: var(--size-switch-inset);
+  left: var(--size-switch-inset);
+  width: var(--size-switch-knob);
+  height: var(--size-switch-knob);
+  background: var(--color-text-muted);
+  border-radius: var(--radius-industrial, 2px);
+  transition:
+    transform var(--dur-slow) var(--ease),
+    background-color var(--dur-fast) var(--ease);
+}
+
+.switch:checked {
+  background: var(--color-rust);
+  border-color: var(--color-rust);
+}
+
+.switch:checked::after {
+  background: var(--color-void);
+  transform: translateX(
+    calc(
+      var(--size-switch-w) - var(--size-switch-knob) - (var(--size-switch-inset) * 2) -
+        (var(--border-width) * 2)
+    )
+  );
+}
+
+.textarea {
+  width: 100%;
+  min-height: var(--h-textarea);
+  min-width: 0;
+  padding: var(--space-2);
+  background: var(--color-void);
+  border: var(--border-width) solid var(--color-text-muted);
+  border-radius: var(--radius-industrial, 2px);
+  color: var(--color-text-main);
+  font-family: var(--font-sans);
+  font-size: var(--text-body);
+  line-height: var(--leading-body);
+  resize: vertical;
+  transition: border-color var(--dur-fast) var(--ease);
+}

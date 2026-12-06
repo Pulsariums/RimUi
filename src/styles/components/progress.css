@@ -1,0 +1,40 @@
+/* components/progress.css — ilerleme çubuğu ve adım noktaları; genişlik --progress değişkeninden */
+
+.progress {
+  position: relative;
+  height: var(--h-progress-xs);
+  overflow: hidden;
+  background: var(--color-iron);
+  border-radius: var(--radius-industrial, 2px);
+}
+
+.progress--xs {
+  height: var(--h-progress-xs);
+}
+
+.progress--sm {
+  height: var(--h-progress-sm);
+}
+
+.progress__bar {
+  width: var(--progress, 0%);
+  height: 100%;
+  background: var(--color-rust);
+  transition: width var(--dur-slow) var(--ease);
+}
+
+.progress--steps {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  height: auto;
+  overflow: visible;
+  background: transparent;
+}
+
+.progress__step {
+  width: var(--w-progress-step);
+  height: var(--h-progress-step);
+  background: var(--color-iron);
+  border-radius: var(--radius-industrial, 2px);
+}

@@ -3,19 +3,16 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>RimWorld Forge - Ayarlar</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+    <title>RimUI - Ayarlar</title>
     <link rel="stylesheet" href="/src/styles.css" />
   </head>
-  <body class="bg-slate-950 text-slate-100 font-sans antialiased overflow-hidden">
+  <body class="bg-slate-950 text-slate-100 font-sans overflow-hidden">
     <div id="app-shell" class="flex flex-col h-screen w-screen overflow-hidden">
       
       <!-- Pencere Başlık Çubuğu -->
       <div id="ui-title-bar" class="flex h-8 bg-slate-950 border-b border-slate-900 shrink-0 select-none z-50">
         <div data-tauri-drag-region class="flex-1 flex items-center px-3 cursor-move">
-          <span class="pointer-events-none text-[9px] font-mono font-bold tracking-[0.2em] text-rust">RIMWORLD_FORGE // AYARLAR</span>
+          <span class="pointer-events-none text-[9px] font-mono font-bold tracking-[0.2em] text-rust" data-i18n="app_brand_settings">RIMUI // AYARLAR</span>
         </div>
         <div class="flex items-center space-x-1 px-3 shrink-0">
           <button id="btn-window-min" class="p-1 text-slate-600 hover:text-white hover:bg-slate-800 rounded-sm transition-colors">
@@ -37,19 +34,23 @@
           <nav class="flex flex-col space-y-1 px-2" id="settings-nav">
             <button data-tab="general" class="settings-tab active flex items-center space-x-2 px-3 py-2 text-xs font-mono text-slate-400 hover:text-slate-100 hover:bg-slate-800 rounded transition-colors">
               <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
-              <span>GENEL</span>
+              <span data-i18n="settings_tab_general">GENEL</span>
             </button>
             <button data-tab="paths" class="settings-tab flex items-center space-x-2 px-3 py-2 text-xs font-mono text-slate-400 hover:text-slate-100 hover:bg-slate-800 rounded transition-colors">
               <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z"/></svg>
-              <span>YOL</span>
+              <span data-i18n="settings_tab_paths">YOL</span>
+            </button>
+            <button data-tab="download" class="settings-tab flex items-center space-x-2 px-3 py-2 text-xs font-mono text-slate-400 hover:text-slate-100 hover:bg-slate-800 rounded transition-colors">
+              <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7H5a2 2 0 00-2 2v9a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-3m-1 4l-3 3m0 0l-3-3m3 3V4"/></svg>
+              <span data-i18n="settings_tab_download">İNDİRME</span>
             </button>
             <button data-tab="advanced" class="settings-tab flex items-center space-x-2 px-3 py-2 text-xs font-mono text-slate-400 hover:text-slate-100 hover:bg-slate-800 rounded transition-colors">
               <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9V3m0 0l-3 3m3-3l3 3m-6 9l3 3m0 0l3-3m-3 3V21"/></svg>
-              <span>GELİŞMİŞ</span>
+              <span data-i18n="settings_tab_advanced">GELİŞMİŞ</span>
             </button>
             <button data-tab="about" class="settings-tab flex items-center space-x-2 px-3 py-2 text-xs font-mono text-slate-400 hover:text-slate-100 hover:bg-slate-800 rounded transition-colors">
               <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
-              <span>HAKKINDA</span>
+              <span data-i18n="settings_tab_about">HAKKINDA</span>
             </button>
           </nav>
         </aside>
@@ -60,10 +61,37 @@
           <div id="settings-content">
             <div class="settings-loading">
               <div class="app-loading-spinner" style="width:32px;height:32px"></div>
-              <span class="app-loading-title">YÜKLENİYOR</span>
+              <span class="app-loading-title" data-i18n="settings_loading">YÜKLENİYOR</span>
             </div>
           </div>
         </main>
+      </div>
+
+      <!-- Tarama/kayıt durum şeridi -->
+      <div id="settings-status" class="hidden shrink-0 px-4 py-1.5 bg-slate-900 border-t border-slate-800 text-[10px] font-mono text-slate-400" role="status" aria-live="polite"></div>
+
+      <!-- Tek kaydetme modeli: kirli taslak çubuğu -->
+      <div id="settings-dirty-bar" class="hidden shrink-0 items-center justify-between gap-3 px-4 py-2 bg-slate-900 border-t border-slate-800">
+        <span class="text-[10px] font-mono text-amber-400" data-i18n="settings_dirty_text">Kaydedilmemiş değişiklikler var.</span>
+        <div class="flex gap-2 shrink-0">
+          <button id="btn-draft-discard" class="px-3 py-2 bg-slate-800 border border-slate-700/50 text-[10px] font-mono hover:bg-slate-700 rounded transition-colors text-slate-400 hover:text-slate-100" data-i18n="settings_discard">GERİ AL</button>
+          <button id="btn-draft-save" class="px-4 py-2 bg-amber-600/80 border border-amber-700/50 text-[10px] font-mono font-bold hover:bg-amber-600 rounded transition-colors text-slate-100" data-i18n="settings_save">KAYDET</button>
+        </div>
+      </div>
+
+      <!-- Onay / ayrılma diyalogu -->
+      <div id="settings-dialog" class="scmd-modal hidden">
+        <div class="scmd-modal-backdrop" data-dialog-cancel></div>
+        <div id="settings-dialog-card" class="scmd-modal-card" role="dialog" aria-modal="true" aria-labelledby="settings-dialog-title" tabindex="-1" style="width: min(460px, 100%)">
+          <div class="scmd-modal-head">
+            <span id="settings-dialog-title" class="text-sm font-mono font-bold text-slate-200"></span>
+          </div>
+          <div class="scmd-modal-body">
+            <p id="settings-dialog-message" class="text-[11px] font-mono text-slate-300 leading-relaxed break-words"></p>
+            <p id="settings-dialog-detail" class="hidden text-[10px] font-mono text-slate-500 mt-2 leading-relaxed break-words"></p>
+            <div id="settings-dialog-actions" class="flex justify-end gap-2 mt-4"></div>
+          </div>
+        </div>
       </div>
 
     </div>

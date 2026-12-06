@@ -1,0 +1,225 @@
+/* states.css — sekiz durum sınıfı ve ARIA eşlemeleri; bileşen dosyaları bunları tanımlamaz */
+
+/* .is-active — şu an yürürlükte olan öğe */
+.nav-rail__item.is-active,
+.nav-rail__item[aria-current="page"],
+.nav-rail__item[aria-selected="true"] {
+  border-left-color: var(--color-rust);
+  color: var(--color-text-main);
+}
+
+.nav-rail__item.is-active .nav-rail__icon,
+.nav-rail__item[aria-current="page"] .nav-rail__icon,
+.nav-rail__item[aria-selected="true"] .nav-rail__icon {
+  color: var(--color-rust);
+}
+
+.tab.is-active,
+.tab[aria-current="page"],
+.tab[aria-selected="true"] {
+  border-bottom-color: var(--color-rust);
+  color: var(--color-text-main);
+}
+
+.segment__item.is-active,
+.segment__item[aria-selected="true"] {
+  background: var(--color-iron);
+  border-bottom-color: var(--color-rust);
+  color: var(--color-text-main);
+}
+
+.row.is-active {
+  border-left-color: var(--color-rust);
+}
+
+.group-header.is-active {
+  border-left-color: var(--color-rust);
+  color: var(--color-text-main);
+}
+
+/* .is-selected — işlem hedefi */
+.row.is-selected,
+.row[aria-selected="true"] {
+  background: var(--rust-12);
+  border-left-color: var(--color-rust);
+}
+
+.card.is-selected,
+.card[aria-selected="true"] {
+  background: var(--rust-12);
+  border-color: var(--color-rust);
+}
+
+/* .is-dirty — kaydedilmemiş değişiklik: rust-light nokta + metin */
+.is-dirty {
+  position: relative;
+}
+
+.is-dirty::before {
+  content: "";
+  display: inline-block;
+  width: var(--size-dot);
+  height: var(--size-dot);
+  margin-right: var(--space-1);
+  border-radius: var(--radius-dot, 50%);
+  background: var(--color-rust-light);
+  flex-shrink: 0;
+  vertical-align: middle;
+}
+
+.page__head .is-dirty::after {
+  content: "kaydedilmedi";
+  margin-left: var(--space-1);
+  font-family: var(--font-mono);
+  font-size: var(--text-label);
+  font-weight: var(--weight-regular);
+  letter-spacing: var(--tracking-label);
+  color: var(--color-text-muted);
+}
+
+/* .is-busy — işlem sürüyor, ikinci giriş yok */
+.is-busy,
+[aria-busy="true"] {
+  cursor: progress;
+}
+
+.row.is-busy::after,
+.row[aria-busy="true"]::after {
+  content: "";
+  width: var(--size-spinner);
+  height: var(--size-spinner);
+  margin-left: auto;
+  border: var(--border-strip) solid var(--color-iron);
+  border-top-color: var(--color-rust);
+  border-radius: var(--radius-dot, 50%);
+  animation: state-spin calc(var(--dur-slow) * 4) linear infinite;
+  flex-shrink: 0;
+}
+
+.panel.is-busy .panel__head::after,
+.panel[aria-busy="true"] .panel__head::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: var(--border-strip);
+  background: var(--color-rust);
+  animation: state-pulse calc(var(--dur-slow) * 2) var(--ease) infinite;
+}
+
+.statusbar__job.is-busy::before,
+.statusbar__job[aria-busy="true"]::before {
+  content: "";
+  width: var(--size-spinner-xs);
+  height: var(--size-spinner-xs);
+  border: var(--border-width) solid var(--color-iron);
+  border-top-color: var(--color-rust);
+  border-radius: var(--radius-dot, 50%);
+  animation: state-spin calc(var(--dur-slow) * 4) linear infinite;
+  flex-shrink: 0;
+}
+
+.progress.is-busy .progress__bar,
+.progress[aria-busy="true"] .progress__bar {
+  min-width: var(--space-8);
+  animation: state-pulse calc(var(--dur-slow) * 2) var(--ease) infinite;
+}
+
+/* .is-error — son işlem başarısız; renk yalnız şeritte/noktada */
+.row.is-error {
+  height: auto;
+  min-height: var(--h-row);
+  border-left-color: var(--color-danger);
+}
+
+.panel.is-error .panel__head {
+  border-bottom-color: var(--color-danger);
+}
+
+.card.is-error {
+  border-color: var(--color-danger);
+}
+
+.banner.is-error,
+.toast.is-error {
+  border-left-color: var(--color-danger);
+}
+
+.field.is-error .input,
+.field.is-error .select,
+.field.is-error .textarea,
+.input.is-error,
+.select.is-error,
+.textarea.is-error,
+.input[aria-invalid="true"],
+.select[aria-invalid="true"],
+.textarea[aria-invalid="true"] {
+  border-color: var(--color-danger);
+}
+
+.field.is-error .field__label {
+  color: var(--color-text-main);
+}
+
+.statusbar__count.is-error {
+  color: var(--color-text-muted);
+}
+
+.statusbar__count.is-error::before {
+  content: "";
+  display: inline-block;
+  width: var(--size-dot);
+  height: var(--size-dot);
+  margin-right: var(--space-1);
+  border-radius: var(--radius-dot, 50%);
+  background: var(--color-danger);
+}
+
+/* .is-disabled — eylem yapılamaz */
+.is-disabled {
+  opacity: var(--opacity-disabled);
+  cursor: default;
+}
+
+.is-disabled:hover {
+  background: transparent;
+}
+
+/* .is-partial — veri var ama eksik */
+.panel.is-partial {
+  border-top: var(--border-strip) solid var(--color-rust-light);
+}
+
+.list.is-partial {
+  border-top: var(--border-strip) solid var(--color-rust-light);
+}
+
+.banner.is-partial {
+  border-left-color: var(--color-rust-light);
+}
+
+.statusbar__job.is-partial {
+  border-bottom: var(--border-strip) solid var(--color-rust-light);
+}
+
+/* .is-stale — veri var, kaynağı değişti */
+.panel.is-stale,
+.list.is-stale,
+.row.is-stale,
+.chip.is-stale {
+  border-style: dashed;
+  border-color: var(--color-text-muted);
+}
+
+@keyframes state-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes state-pulse {
+  50% {
+    opacity: var(--opacity-disabled);
+  }
+}

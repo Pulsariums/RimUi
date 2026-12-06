@@ -3,19 +3,16 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>RimWorld Forge - SteamCMD</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+    <title>RimUI - SteamCMD</title>
     <link rel="stylesheet" href="/src/styles.css" />
   </head>
-  <body class="bg-slate-950 text-slate-100 font-sans antialiased overflow-hidden">
+  <body class="bg-slate-950 text-slate-100 font-sans overflow-hidden">
     <div id="app-shell" class="flex flex-col h-screen w-screen overflow-hidden">
       
       <!-- Pencere Başlık Çubuğu -->
       <div id="ui-title-bar" class="flex h-8 bg-slate-950 border-b border-slate-900 shrink-0 select-none z-50">
         <div data-tauri-drag-region class="flex-1 flex items-center px-3 cursor-move">
-          <span class="pointer-events-none text-[9px] font-mono font-bold tracking-[0.2em] text-rust">RIMWORLD_FORGE // STEAMCMD</span>
+          <span class="pointer-events-none text-[9px] font-mono font-bold tracking-[0.2em] text-rust">RIMUI // STEAMCMD</span>
         </div>
         <div class="flex items-center space-x-1 px-3 shrink-0">
           <button id="btn-window-min" class="p-1 text-slate-600 hover:text-white hover:bg-slate-800 rounded-sm transition-colors">
@@ -65,8 +62,9 @@
                 <option value="mostfavorited" data-i18n="scmd_sort_mostfav">EN ÇOK FAVORİ</option>
                 <option value="trend" data-i18n="scmd_sort_trend">GÜNCEL</option>
               </select>
-              <button id="ws-search-btn" class="px-4 py-2 bg-rust border border-rust/60 text-[10px] font-mono font-bold hover:bg-rust-dark rounded transition-colors text-white whitespace-nowrap" data-i18n="scmd_search_btn">ARA</button>
+              <button id="ws-search-btn" class="px-4 py-2 bg-rust border border-rust/60 text-[10px] font-mono font-bold hover:bg-rust-light disabled:opacity-50 disabled:cursor-not-allowed rounded transition-colors text-white whitespace-nowrap" data-i18n="scmd_search_btn">ARA</button>
             </div>
+            <p id="ws-search-warn" class="hidden text-[10px] font-mono text-red-400 mt-1" role="alert">Arama terimi girin.</p>
             <div class="flex-1 flex min-h-0">
               <div id="ws-results" class="flex-1 min-w-0 overflow-y-auto p-2 ws-grid"></div>
               <!-- Sağ detay paneli: karta tıklanınca açılır -->
@@ -89,11 +87,13 @@
 
         <div id="tab-queue" class="scmd-panel hidden">
           <h2 class="text-xs font-mono font-bold uppercase tracking-widest text-slate-400 mb-3 shrink-0" data-i18n="scmd_tab_queue">İNDİRME KUYRUĞU</h2>
+          <div id="queue-summary" class="hidden shrink-0 mb-2"></div>
           <div id="queue-list" class="flex-1 overflow-y-auto space-y-2"></div>
           <div class="flex gap-2 pt-2 shrink-0">
-            <button id="btn-clear-queue" class="px-3 py-2 bg-slate-800 border border-slate-700/50 text-[10px] font-mono hover:bg-slate-700 rounded transition-colors text-slate-400 hover:text-slate-100" data-i18n="scmd_clear_queue">KUYRUĞU TEMİZLE</button>
+            <button id="btn-clear-queue" class="px-3 py-2 bg-slate-800 border border-slate-700/50 text-[10px] font-mono hover:bg-slate-700 rounded transition-colors text-slate-400 hover:text-slate-100 disabled:opacity-50 disabled:cursor-not-allowed" data-i18n="scmd_clear_queue">KUYRUĞU TEMİZLE</button>
+            <button id="btn-stop-queue" class="hidden px-3 py-2 bg-red-900/30 border border-red-800/50 text-[10px] font-mono font-bold hover:bg-red-900/60 rounded transition-colors text-red-300">DURDUR</button>
             <button id="btn-repair-steamcmd" class="hidden px-3 py-2 bg-amber-700/70 border border-amber-600/60 text-[10px] font-mono font-bold hover:bg-amber-600 rounded transition-colors text-white" title="steamcmd cihazda bulundu; yolu ayarlara işle">ONAR</button>
-            <button id="btn-download-queue" class="flex-1 px-4 py-2 bg-emerald-700 border border-emerald-600 text-[10px] font-mono font-bold hover:bg-emerald-600 rounded transition-colors text-white" data-i18n="scmd_download_selected">SEÇİLENLERİ İNDİR</button>
+            <button id="btn-download-queue" class="flex-1 px-4 py-2 bg-emerald-700 border border-emerald-600 text-[10px] font-mono font-bold hover:bg-emerald-600 rounded transition-colors text-white disabled:opacity-50 disabled:cursor-not-allowed" data-i18n="scmd_download_selected">SEÇİLENLERİ İNDİR</button>
           </div>
         </div>
 
@@ -105,6 +105,7 @@
             </div>
             <button id="btn-update-all" class="px-4 py-2 bg-amber-600/80 border border-amber-700/50 text-[10px] font-mono font-bold hover:bg-amber-600 rounded transition-colors text-white" data-i18n="scmd_update_all">TÜMÜNÜ GÜNCELLE</button>
           </div>
+          <input id="updates-search" type="text" placeholder="Mod adı, ID veya sürüm ara..." class="w-full bg-slate-900 border border-slate-700/50 px-3 py-2 mb-2 text-[10px] font-mono text-slate-300 placeholder-slate-600 rounded focus:outline-none focus:border-rust shrink-0" />
           <div id="updates-list" class="flex-1 overflow-y-auto space-y-2"></div>
         </div>
 
@@ -120,15 +121,15 @@
       <!-- İlerleme -->
       <div id="steamcmd-progress" class="hidden shrink-0 mx-3 mb-3 bg-slate-900 border border-slate-800 rounded p-3"></div>
 
-      <!-- Yöntem Seçim Modalı -->
-      <div id="method-modal" class="scmd-modal hidden">
-        <div class="scmd-modal-backdrop"></div>
-        <div class="scmd-modal-card" style="width: min(540px, 100%)">
+      <!-- Yöntem Seçim Modalı (başlık çubuğunun ALTINDA: z-index 40 < 50) -->
+      <div id="method-modal" class="scmd-modal hidden" style="z-index: 40">
+        <div class="scmd-modal-backdrop" data-method-cancel></div>
+        <div class="scmd-modal-card" role="dialog" aria-modal="true" aria-labelledby="method-modal-title" tabindex="-1" style="width: min(540px, 100%)">
           <div class="scmd-modal-head">
-            <span class="text-sm font-mono font-bold text-slate-200">İNDİRME YÖNTEMİ SEÇ</span>
+            <span id="method-modal-title" class="text-sm font-mono font-bold text-slate-200">İNDİRME YÖNTEMİ SEÇ</span>
           </div>
           <div class="scmd-modal-body">
-            <p class="text-[10px] text-slate-500 mb-3 font-mono">Bu seçim bir kez yapılır; ayarlardan değiştirebilirsin.</p>
+            <p class="text-[10px] text-slate-500 mb-3 font-mono">Bu varsayılan indirme yöntemidir; sonradan Ayarlar → İNDİRME sekmesinden değiştirebilirsin.</p>
             <button id="method-steamcmd" class="method-card">
               <b>STEAMCMD (OTOMATİK)</b>
               <span>Tek tıkla arka planda kurulur — yol dahil her şeyi kendisi halleder. ~150 MB, yalnızca bir kez. Hesap gerekmez.</span>
@@ -136,7 +137,11 @@
             <button id="method-steam" class="method-card">
               <b>STEAM'E BAĞLAN</b>
               <span>Açık Steam client'ı üzerinden indirir, ek indirme yoktur. Steam açık olmalı ve RimWorld'e sahip olmalısın.</span>
+              <span class="block text-[9px] font-mono text-slate-500 mt-1">Steam hesabınızda RimWorld yoksa çalışmaz; SteamCMD kullanın.</span>
             </button>
+            <div class="flex justify-end mt-3">
+              <button id="method-cancel" class="px-3 py-2 bg-slate-800 border border-slate-700/50 text-[10px] font-mono hover:bg-slate-700 rounded transition-colors text-slate-400 hover:text-slate-100">Vazgeç</button>
+            </div>
           </div>
         </div>
       </div>

@@ -1,0 +1,59 @@
+/* components/skeleton.css — yükleme iskeleti ve dönen gösterge; shimmer yok */
+
+.skeleton-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.skeleton {
+  background: var(--color-iron);
+  border-radius: var(--radius-industrial, 2px);
+}
+
+.skeleton--text {
+  width: 100%;
+  height: var(--h-skeleton-text);
+}
+
+.skeleton--row {
+  height: var(--h-row);
+}
+
+.skeleton--media {
+  height: var(--h-media-ws);
+}
+
+.skeleton--card {
+  height: var(--h-card-pack);
+}
+
+.skeleton--card-ws {
+  height: var(--h-card-ws);
+}
+
+.spinner {
+  width: var(--size-spinner);
+  height: var(--size-spinner);
+  border: var(--border-strip) solid var(--color-iron);
+  border-top-color: var(--color-rust);
+  border-radius: var(--radius-dot, 50%);
+  animation: spinner-rotate calc(var(--dur-slow) * 4) linear infinite;
+  flex-shrink: 0;
+}
+
+.spinner--lg {
+  width: var(--size-spinner-lg);
+  height: var(--size-spinner-lg);
+}
+
+.spinner--xl {
+  width: var(--size-spinner-xl);
+  height: var(--size-spinner-xl);
+}
+
+@keyframes spinner-rotate {
+  to {
+    transform: rotate(360deg);
+  }
+}

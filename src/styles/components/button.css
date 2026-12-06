@@ -1,0 +1,117 @@
+/* components/button.css — .btn ailesi: birincil, ikincil, hayalet, yıkıcı, ikon ve küçük boy */
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  height: var(--h-control);
+  padding: 0 var(--space-3);
+  border: var(--border-width) solid var(--color-text-muted);
+  border-radius: var(--radius-industrial, 2px);
+  background: var(--color-steel);
+  color: var(--color-text-main);
+  font-family: var(--font-mono);
+  font-size: var(--text-meta);
+  font-weight: var(--weight-bold);
+  letter-spacing: var(--tracking-label);
+  line-height: var(--leading-tight);
+  text-transform: uppercase;
+  white-space: nowrap;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition:
+    background-color var(--dur-fast) var(--ease),
+    border-color var(--dur-fast) var(--ease),
+    color var(--dur-fast) var(--ease);
+}
+
+.btn:hover {
+  border-color: var(--color-rust-light);
+}
+
+.btn:disabled {
+  opacity: var(--opacity-disabled);
+  cursor: default;
+}
+
+.btn svg {
+  width: var(--size-icon-sm);
+  height: var(--size-icon-sm);
+  flex-shrink: 0;
+}
+
+.btn--primary {
+  background: var(--color-rust);
+  border-color: var(--color-rust);
+  color: var(--color-void);
+}
+
+.btn--primary:hover {
+  background: var(--color-rust-light);
+  border-color: var(--color-rust-light);
+  color: var(--color-void);
+}
+
+.btn--secondary {
+  background: var(--color-steel);
+  border-color: var(--color-text-muted);
+  color: var(--color-text-main);
+}
+
+.btn--ghost {
+  background: transparent;
+  border-color: transparent;
+  color: var(--color-text-muted);
+}
+
+.btn--ghost:hover {
+  background: var(--color-steel);
+  border-color: transparent;
+  color: var(--color-text-main);
+}
+
+.btn--danger {
+  background: var(--color-danger);
+  border-color: var(--color-danger);
+  color: var(--color-text-main);
+}
+
+.btn--danger:hover {
+  border-color: var(--color-text-muted);
+}
+
+.btn--sm {
+  height: var(--h-control-sm);
+  padding: 0 var(--space-2);
+}
+
+.btn--icon {
+  width: var(--w-btn-icon);
+  height: var(--w-btn-icon);
+  padding: 0;
+  background: transparent;
+  border-color: transparent;
+  color: var(--color-text-muted);
+}
+
+.btn--icon:hover {
+  background: var(--color-steel);
+  border-color: transparent;
+  color: var(--color-text-main);
+}
+
+.btn--icon svg {
+  width: var(--size-icon);
+  height: var(--size-icon);
+}
+
+.btn--icon--sm {
+  width: var(--h-control-xs);
+  height: var(--h-control-xs);
+}
+
+.btn--icon--sm svg {
+  width: var(--size-icon-sm);
+  height: var(--size-icon-sm);
+}

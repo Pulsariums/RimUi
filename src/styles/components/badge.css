@@ -1,0 +1,99 @@
+/* components/badge.css — durum rozeti, ton noktaları ve kimlik çipi */
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  height: var(--h-badge);
+  padding: 0 var(--space-1);
+  background: transparent;
+  border: var(--border-width) solid var(--color-iron);
+  border-radius: var(--radius-industrial, 2px);
+  color: var(--color-text-main);
+  font-family: var(--font-mono);
+  font-size: var(--text-badge);
+  font-weight: var(--weight-bold);
+  letter-spacing: var(--tracking-label);
+  line-height: var(--leading-tight);
+  text-transform: uppercase;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.badge__dot {
+  width: var(--size-dot);
+  height: var(--size-dot);
+  border-radius: var(--radius-dot, 50%);
+  background: var(--color-text-muted);
+  flex-shrink: 0;
+}
+
+.badge--ok .badge__dot {
+  background: var(--color-success);
+}
+
+.badge--warn .badge__dot {
+  background: var(--color-rust-light);
+}
+
+.badge--error .badge__dot {
+  background: var(--color-danger);
+}
+
+.badge--neutral .badge__dot {
+  background: var(--color-text-muted);
+}
+
+.badge--accent {
+  border-left: var(--border-strip) solid var(--color-rust);
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  max-width: var(--w-chip-max);
+  height: var(--h-chip);
+  padding: 0 var(--space-2);
+  background: transparent;
+  border: var(--border-width) solid var(--color-text-muted);
+  border-radius: var(--radius-industrial, 2px);
+  color: var(--color-text-main);
+  font-family: var(--font-mono);
+  font-size: var(--text-label);
+  font-weight: var(--weight-medium);
+  letter-spacing: var(--tracking-label);
+  line-height: var(--leading-tight);
+  text-transform: uppercase;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex-shrink: 0;
+  transition:
+    background-color var(--dur-fast) var(--ease),
+    border-color var(--dur-fast) var(--ease);
+}
+
+.chip:hover {
+  border-color: var(--color-rust-light);
+}
+
+.chip__dot {
+  width: var(--size-dot);
+  height: var(--size-dot);
+  border-radius: var(--radius-dot, 50%);
+  background: var(--color-text-muted);
+  flex-shrink: 0;
+}
+
+.chip__label {
+  color: var(--color-text-muted);
+}
+
+.chip--method {
+  color: var(--color-text-muted);
+}
+
+.chip--action {
+  cursor: pointer;
+}

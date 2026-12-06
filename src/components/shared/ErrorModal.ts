@@ -1,6 +1,7 @@
 import { createElement } from "../../utils/dom";
 
 import { modStore } from "../../store/modStore";
+import { i18n } from "../../services/i18nService";
 
 export class ErrorModal {
   private element: HTMLElement;
@@ -13,13 +14,13 @@ export class ErrorModal {
     this.title = title;
     this.messageContent = message;
     this.cycle = cycle;
-    this.element = createElement("div", "fixed inset-0 bg-gray-900 bg-opacity-75 flex items-center justify-center p-4 z-[10001] opacity-0 transition-opacity duration-300");
+    this.element = createElement("div", "fixed top-8 inset-x-0 bottom-0 bg-slate-950/75 flex items-center justify-center p-4 z-[1200] opacity-0 transition-opacity duration-300");
     
     let cycleHtml = "";
     if (cycle && cycle.length > 0) {
       cycleHtml = `
         <div class="mt-4 p-3 bg-slate-800/60 rounded-md border border-slate-700">
-          <h3 class="text-rust-light font-semibold mb-2">Tespit Edilen Döngü:</h3>
+          <h3 class="text-rust-light font-semibold mb-2">${i18n.t('error_cycle_title')}</h3>
           <div class="flex flex-wrap items-center gap-2 text-slate-300 text-sm">
             ${cycle.map((id, i) => {
               const mod = modStore.findMod(id);
@@ -27,7 +28,7 @@ export class ErrorModal {
               return `
                 <div class="flex items-center bg-slate-900 p-2 rounded border border-slate-700 transition-opacity duration-200">
                   <span class="mr-2">${name}</span>
-                  <button data-action="disable-mod" data-mod-id="${id}" class="text-red-400 hover:text-red-300 focus:outline-none" title="Pasife Al">
+                  <button data-action="disable-mod" data-mod-id="${id}" class="text-red-400 hover:text-red-300 focus:outline-none" title="${i18n.t('mod_deactivate')}">
                     <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M18.364 5.636a9 9 0 11-12.728 0m12.728 0L5.636 18.364"/></svg>
                   </button>
                 </div>
@@ -36,7 +37,7 @@ export class ErrorModal {
             }).join('')}
           </div>
           <button data-action="disable-all-cycle" class="mt-3 w-full py-2 bg-rust text-white rounded-md hover:bg-rust-light text-xs font-medium transition-colors">
-            Tümünü Pasife Al
+            ${i18n.t('error_deactivate_all')}
           </button>
         </div>
       `;
@@ -58,7 +59,7 @@ export class ErrorModal {
           ${message.length > 300 ?
             `<button id="btn-toggle-expand" class="px-4 py-2 bg-slate-700 text-white rounded-md hover:bg-slate-600 border border-slate-600 focus:outline-none focus:ring-2 focus:ring-slate-500 transition-colors duration-200 text-sm">
               <svg id="expand-icon" class="w-3.5 h-3.5 inline-block mr-2 align-text-bottom" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 8V4m0 0h4M4 4l5 5m11-5h-4m4 0v4m0 0l-5-5M4 16v4m0 0h4m-4 0l5-5m11 5h-4m4 0v-4m0 0l-5 5"/></svg>
-              <span id="expand-label">Daha Fazla Göster</span>
+              <span id="expand-label">${i18n.t('error_expand')}</span>
             </button>` : ''
           }
           <button id="btn-send-report" class="px-4 py-2 bg-slate-800 text-rust-light rounded-md hover:bg-slate-700 border border-rust/40 focus:outline-none focus:ring-2 focus:ring-rust/50 transition-colors duration-200 text-sm">
@@ -107,7 +108,7 @@ export class ErrorModal {
   private copyError() {
     navigator.clipboard.writeText(this.messageContent);
     import("./Toast").then(({ Toast }) => {
-      Toast.show("Hata mesajı panoya kopyalandı.", "success");
+      Toast.show(i18n.t("toast_error_copied"), "success");
     });
   }
 
@@ -121,7 +122,7 @@ export class ErrorModal {
     };
     console.log("Sending error report:", report);
     import("./Toast").then(({ Toast }) => {
-      Toast.show("Hata raporu alındı (geliştirici konsoluna yazıldı).", "info");
+      Toast.show(i18n.t("toast_error_report"), "info");
     });
   }
 
@@ -134,7 +135,7 @@ export class ErrorModal {
     this.isExpanded = !this.isExpanded;
     messageElement.textContent = this.isExpanded ? this.messageContent : this.messageContent.substring(0, 300) + '...';
     if (expandLabel) {
-      expandLabel.textContent = this.isExpanded ? "Daha Az Göster" : "Daha Fazla Göster";
+      expandLabel.textContent = this.isExpanded ? i18n.t("error_collapse") : i18n.t("error_expand");
     }
 
     // Aç/kapa ikonunu 180° döndür (expand ↔ compress)
@@ -157,7 +158,8 @@ export class ErrorModal {
   }
 
   public open() {
-    document.getElementById("modal-container")?.appendChild(this.element);
+    const root = document.getElementById("modal-container") ?? document.body;
+    root.appendChild(this.element);
     setTimeout(() => {
       this.element.classList.remove("opacity-0");
       this.element.querySelector(".max-w-lg")?.classList.remove("scale-95");

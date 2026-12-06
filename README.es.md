@@ -1,87 +1,82 @@
-# RimWorld Forge
+# RimUI
 
-> Gestor de mods de escritorio para RimWorld — **Tauri 2 + TypeScript + Rust**.
-> Perfiles, ordenación inteligente, integración con SteamCMD, 6 idiomas.
+> Un gestor de mods de escritorio rápido, oscuro e industrial para RimWorld — **Tauri 2 + TypeScript + Rust**.
 
-**🌍 Idioma / Language:** [🇬🇧 English](README.md) · [🇹🇷 Türkçe](README.tr.md) · [🇩🇪 Deutsch](README.de.md) · [🇫🇷 Français](README.fr.md) · [🇪🇸 Español](README.es.md) · [🇷🇺 Русский](README.ru.md)
+RimUI gestiona más de 1300 mods en dos estantes, mantiene el orden de carga consciente de las dependencias y reúne perfiles, un navegador del Workshop de Steam y seis idiomas en una sola ventana nativa. Diseñado para listas grandes: el escaneo, la ordenación y el renderizado siguen siendo ágiles.
 
-> 💡 GitHub muestra automáticamente el README localizado según el idioma del navegador. ¿No encontró ninguno? Verás la versión en inglés — elige la tuya arriba.
+**Idioma:** [English](README.md) · [Türkçe](README.tr.md) · [Deutsch](README.de.md) · [Français](README.fr.md) · [Español](README.es.md) · [Русский](README.ru.md)
 
-## ✨ Funciones
+## Capturas de pantalla
 
-- **Interfaz de estantes** — Arrastrar y soltar entre Biblioteca ↔ mods activos
-- **Ordenación inteligente** — RimSort 4-Tier + algoritmo de Kahn (resolución de dependencias, detección de ciclos)
-- **Perfiles (Presets)** — Guardar / Aplicar / Duplicar, separación Default-Preset, menú contextual
-- **Importar / exportar presets** — RimSort (.rmod), RimPy (.json), ModsConfig.xml, texto plano (.txt)
-- **Detección de mods faltantes** — indicadores `roto` / `faltante` + "Limpiar faltantes" con un clic
-- **Deshacer / Rehacer** — historial persistente de 30 pasos (configurable)
-- **Integración SteamCMD** — Explorar el Workshop (scrape), cola de descarga masiva, actualizaciones
-- **Multilingüe** — Türkçe, English, Deutsch, Français, Español, Русский
-- **Ventanas separadas** — SteamCMD y Ajustes en ventanas propias
+![Pantalla principal — centro de comando, dos estantes, detalle del mod](docs/screenshots/main-en.png)
 
-## 📸 Capturas de pantalla
-
-| Descripción | Archivo |
+| Ajustes | Workshop de Steam |
 |---|---|
-| Pantalla principal (centro de comando + estantes + inspector) | `docs/screenshots/main.png` |
-| Modal de conflicto de consistencia | `docs/screenshots/consistency.png` |
-| Menú contextual de preset (Limpiar faltantes) | `docs/screenshots/preset-menu.png` |
-| SteamCMD — Explorar + galería de detalles | `docs/screenshots/steamcmd.png` |
-| Cola de descarga + progreso | `docs/screenshots/queue.png` |
-| Ventana de ajustes (idioma + rutas) | `docs/screenshots/settings.png` |
+| ![Ajustes — idioma, rutas, método de descarga](docs/screenshots/settings-en.png) | ![Workshop de Steam — navegador, detalle, cola de descarga](docs/screenshots/steamcmd-en.png) |
 
-<!-- 📸 Imágenes aún no añadidas: colócalas en docs/screenshots/. -->
+## Funciones
 
-## 🚀 Configuración (Desarrollador)
+- **Dos estantes** — Biblioteca (pasiva) ↔ orden de carga activo; arrastrar y soltar con marcador de inserción naranja.
+- **Búsqueda y filtros** — búsqueda de texto completo, filtro de origen (Todo / Workshop / Local / Externo / DLC / Muerto), filtro de versión de RimWorld y orden por orden de carga, nombre, autor, última modificación o número de dependencias.
+- **Perfiles (presets)** — crear, guardar, aplicar, duplicar, renombrar, eliminar; copia de trabajo separada de Default; importar/exportar RimSort `.rmod`, RimPy `.json`, `ModsConfig.xml` o `.txt`.
+- **Ordenación consciente de dependencias** — RimSort 4 niveles + orden topológico; resultado estable y determinista, detección de ciclos.
+- **Validar orden** — aviso de éxito; diálogo de dependencias faltantes que activa las presentes y descarga el resto del Workshop (incluye etiqueta DLC); errores de ciclo; violaciones de orden con sugerencia SORT.
+- **Deshacer / Rehacer** — historial persistente, 30 pasos por defecto.
+- **Workshop de Steam** — búsqueda (tendencias con búsqueda vacía), filtros, detalles en caché, lightbox de galería con zoom de rueda y arrastre, cola por lotes, 1–100 descargas simultáneas (3 por defecto), pestaña de actualizaciones.
+- **Métodos de descarga** — SteamCMD (bootstrap integrado, anónimo) o cliente de Steam (Steam abierto + licencia de RimWorld); sin licencia se muestra un error claro.
+- **Detección de rutas** — registro de Steam + `libraryfolders.vdf`, manifiestos de Epic, registro de GOG, Heroic, rutas estándar de Linux, escaneo limitado de programas; no se abre una carpeta "Documentos" equivocada.
+- **Rendimiento** — escaneo single-flight en Rust + caché de 10 s + caché de metadatos SQLite; renderizado por diferencias en la interfaz; se bloquean los escaneos duplicados.
+- **Seis idiomas** — el idioma elegido se aplica al instante en todas las ventanas; `document.lang` garantiza las mayúsculas correctas.
+- **Ventanas separadas** — Ajustes y SteamCMD tienen ventanas propias; al reabrir, la ventana existente pasa al frente.
+
+## Instalación (desarrollador)
 
 ```bash
-npm install          # dependencias
-npm run tauri dev    # modo desarrollo
-npm run build        # compilar solo frontend
-npm run tauri build  # paquete NSIS distribuible
+npm install
+npm run tauri dev
+npm run build
+npm run tauri build
 ```
 
-## ⚙️ Requisitos
+Requisitos: Node.js 18+, Rust stable, requisitos de Tauri v2 (Windows: WebView2 + MSVC) y acceso a Internet para el Workshop.
 
-- **Node.js 18+** y **Rust (stable)**
-- [Prerrequisitos de Tauri v2](https://v2.tauri.app/start/prerequisites/) (Windows: WebView2, MSVC)
-- **SteamCMD** (opcional) — `steamcmd.exe` para descargar/actualizar
-- Los datos del Workshop se obtienen **sin clave API** (scrape)
+## Uso
 
-## 🎮 Guía de uso
+1. En el primer inicio, deja que las rutas se detecten automáticamente o elígelas a mano.
+2. Arrastra mods de la biblioteca al estante activo o haz doble clic.
+3. SORT ordena por dependencias; VALIDATE revisa la lista.
+4. SAVE escribe el orden de carga en los archivos del juego; LAUNCH escribe el espacio de trabajo activo en `ModsConfig.xml` y Default, y luego inicia el juego.
+5. Crea un perfil, guárdalo y expórtalo si hace falta.
+6. `[STEAMCMD]` → Explorar → añadir a la cola → descargar.
 
-1. **Detección de rutas** — Al primer inicio, RimWorld y `ModsConfig.xml` se detectan automáticamente (Steam / Heroic / ruta personalizada)
-2. **Añadir mods** — Arrastra desde la biblioteca al estante activo o haz doble clic
-3. **Ordenar** — Botón `⤵ ORDENAR` del centro de comando, o `INICIAR` ordena automáticamente
-4. **Perfiles** — `+` crea un nuevo preset; clic derecho para gestionar / "Limpiar faltantes"
-5. **SteamCMD** — Centro de comando `[STEAMCMD]` → Explorar → clic en una tarjeta → "Añadir a la cola" → "Descargar selección"
+LAUNCH no ordena. La ordenación siempre es una acción SORT aparte.
 
-## 🧠 Arquitectura
+## Arquitectura
 
 ```
-src/                → TypeScript (frontend)
-  components/       → mod-list, shared
-  store/            → modStore, profileStore, settingsStore
-  services/         → modService, i18nService, windowManager
-  windows/          → steamcmd, settings (ventanas separadas)
-src-tauri/src/      → Rust (backend)
-  mod_engine/       → xml_parser, sorter, dependency, fs_watcher
-  data_store/       → cache (SQLite), profile (JSON)
-  steamcmd.rs       → descarga/actualización SteamCMD (force_install_dir)
-  workshop.rs       → scrape del Workshop de Steam (búsqueda + detalles)
+src/                 frontend TypeScript
+  components/        mod-list, shared
+  store/             modStore, profileStore, settingsStore
+  services/          modService, i18nService, windowManager
+  windows/           steamcmd, settings
+src-tauri/src/       Rust
+  mod_engine/        xml_parser, sorter, dependency, orchestrator, safe_path
+  data_store/        cache (SQLite), profile (JSON)
+  path_detect.rs     detección de rutas Steam/Epic/GOG/Heroic/Linux
+  steamcmd.rs        descarga/actualización de SteamCMD
+  steamworks_dl.rs   descarga con el cliente de Steam
+  workshop.rs        búsqueda/detalles/traducción del Workshop
+tools/               pequeñas herramientas Rust
 ```
 
-## 🛠 SteamCMD y Steam Workshop
+## SteamCMD y Workshop
 
-- **Explorar / vista previa / descripción** → se hace **scrape** de la página de la comunidad de Steam (sin clave)
-- **Descargar / actualizar** → `steamcmd +login anonymous +force_install_dir <Mods> +workshop_download_item 294100 <id>`
-  - Los mods se descargan **directamente** en la carpeta RimWorld `Mods` (sin copiar)
-- Añade la ruta de `steamcmd.exe` en **Ajustes → Rutas de carpetas**
+- El bootstrap está integrado en el binario; la primera descarga lo instala automáticamente (unos 775 KB comprimido, unos 158 MB en el primer inicio). Se puede elegir un `steamcmd.exe` existente en Ajustes.
+- Las descargas se ejecutan con `+login anonymous +workshop_download_item 294100 <id>`.
+- Los mods llegan directamente a la carpeta `Mods` de RimWorld.
+- El método del cliente de Steam solo funciona con Steam abierto y una licencia de RimWorld en la cuenta.
+- La búsqueda y los detalles no necesitan clave API: se hace scrape de la página de la comunidad de Steam y se lee un índice JSON integrado.
 
-## 🌍 Multilingüe
-
-`src/i18n/{tr,en,de,fr,es,ru}.json` — el idioma elegido se guarda de forma persistente; todas las ventanas se actualizan al instante.
-
-## 📄 Licencia
+## Licencia
 
 MIT

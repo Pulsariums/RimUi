@@ -11,7 +11,3 @@ export function createElement<K extends keyof HTMLElementTagNameMap>(
   if (id) element.id = id;
   return element;
 }
-
-export function clearContainer(container: HTMLElement | null) {
-  if (container) container.innerHTML = "";
-}

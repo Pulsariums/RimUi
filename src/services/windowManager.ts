@@ -10,20 +10,31 @@ class WindowManager {
       url: "/settings.html",
       width: 700,
       height: 550,
-      title: "RimWorld Forge - Ayarlar",
+      title: "RimUI - Ayarlar",
     },
     steamcmd: {
       url: "/steamcmd.html",
       width: 1100,
       height: 760,
-      title: "RimWorld Forge - SteamCMD",
+      title: "RimUI - SteamCMD",
     },
   };
 
   async open(label: WindowLabel): Promise<void> {
-    const existing = this.windows.get(label);
+    let existing = this.windows.get(label) ?? null;
+    if (!existing) {
+      try {
+        existing = await WebviewWindow.getByLabel(label);
+      } catch {
+        existing = null;
+      }
+      if (existing) this.windows.set(label, existing);
+    }
+
     if (existing) {
       try {
+        await existing.unminimize().catch(() => {});
+        await existing.show().catch(() => {});
         await existing.setFocus();
         return;
       } catch {
@@ -46,6 +57,7 @@ class WindowManager {
 
       webview.once("tauri://created", () => {
         this.windows.set(label, webview);
+        void webview.setFocus().catch(() => {});
       });
 
       webview.once("tauri://error", (e) => {

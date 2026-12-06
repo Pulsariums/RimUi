@@ -191,33 +191,42 @@ class DebugConsole {
     const container = document.getElementById("debug-log-container");
     if (!container) return;
 
-    container.innerHTML = this.entries.map(entry => {
-      const color = 
+    // Log içeriği kullanıcı/üçüncü taraf verisi olabilir: HTML olarak
+    // yorumlanmaz. Satırlar DOM API'si + textContent ile kurulur.
+    container.textContent = "";
+
+    const fragment = document.createDocumentFragment();
+    for (const entry of this.entries) {
+      const color =
         entry.level === "error" ? "#ff6b6b" :
         entry.level === "warn" ? "#ffd93d" :
         entry.level === "info" ? "#6bcbff" :
         "#c0c5ce";
-      
-      const badge = entry.level.toUpperCase();
-      const args = entry.args.join(" ");
 
-      return `<div style="color: ${color}; padding: 1px 0; word-break: break-all;">
-        <span style="color: #666; margin-right: 6px;">[${entry.timestamp}]</span>
-        <span style="color: ${color}; font-weight: bold; margin-right: 4px;">${badge}</span>
-        <span>${this.escapeHtml(args)}</span>
-      </div>`;
-    }).join("");
+      const row = document.createElement("div");
+      row.style.cssText = `color: ${color}; padding: 1px 0; word-break: break-all;`;
+
+      const time = document.createElement("span");
+      time.style.cssText = "color: #666; margin-right: 6px;";
+      time.textContent = `[${entry.timestamp}]`;
+
+      const badge = document.createElement("span");
+      badge.style.cssText = `color: ${color}; font-weight: bold; margin-right: 4px;`;
+      badge.textContent = entry.level.toUpperCase();
+
+      const message = document.createElement("span");
+      message.textContent = entry.args.join(" ");
+
+      row.appendChild(time);
+      row.appendChild(badge);
+      row.appendChild(message);
+      fragment.appendChild(row);
+    }
+
+    container.appendChild(fragment);
 
     // En alta scroll
     container.scrollTop = container.scrollHeight;
-  }
-
-  private escapeHtml(text: string): string {
-    return text
-      .replace(/&/g, "&")
-      .replace(/</g, "<")
-      .replace(/>/g, ">")
-      .replace(/"/g, "\"");
   }
 }
 

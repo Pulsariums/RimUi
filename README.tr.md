@@ -1,87 +1,82 @@
-# RimWorld Forge
+# RimUI
 
-> RimWorld için masaüstü mod yöneticisi — **Tauri 2 + TypeScript + Rust**.
-> Profiller, akıllı sıralama, SteamCMD atölye entegrasyonu, 6 dil.
+> RimWorld için hızlı, koyu ve endüstriyel bir masaüstü mod yöneticisi — **Tauri 2 + TypeScript + Rust**.
 
-**🌍 Dil / Language:** [🇬🇧 English](README.md) · [🇹🇷 Türkçe](README.tr.md) · [🇩🇪 Deutsch](README.de.md) · [🇫🇷 Français](README.fr.md) · [🇪🇸 Español](README.es.md) · [🇷🇺 Русский](README.ru.md)
+RimUI 1300'den fazla modu iki rafta yönetir, yükleme sırasını bağımlılıklara göre korur; profil, Steam Atölye tarayıcısı ve altı dili tek bir yerel pencerede birleştirir. Büyük listeler için tasarlandı: tarama, sıralama ve çizim akıcı kalır.
 
-> 💡 GitHub, tarayıcı diline göre yerelleştirilmiş README'yi otomatik gösterir. Eşleşen sürüm yoksa İngilizce görünür — yukarıdan kendi dilini seçebilirsin.
+**Dil:** [English](README.md) · [Türkçe](README.tr.md) · [Deutsch](README.de.md) · [Français](README.fr.md) · [Español](README.es.md) · [Русский](README.ru.md)
 
-## ✨ Özellikler
+## Ekran Görüntüleri
 
-- **Raf tabanlı arayüz** — Kütüphane ↔ Aktif modlar arasında sürükle-bırak
-- **Akıllı sıralama** — RimSort 4-Tier + Kahn algoritması (bağımlılık çözümü, döngü tespiti)
-- **Profiller (Preset)** — Kaydet / Uygula / Çoğalt, Default-Preset ayrımı, sağ tık menüsü
-- **Preset içe / dışa aktarma** — RimSort (.rmod), RimPy (.json), ModsConfig.xml, düz metin (.txt)
-- **Kayıp mod tespiti** — `bozuk` / `kayıp` sağlık göstergeleri + tek tıkla "Kayıpları Temizle"
-- **Geri Al / İleri Al** — 30 adımlık kalıcı geçmiş (ayarlanabilir)
-- **SteamCMD entegrasyonu** — Workshop'ta keşfet (scrape), toplu indirme kuyruğu, güncelleme
-- **Çok dillilik** — Türkçe, English, Deutsch, Français, Español, Русский
-- **Ayrı pencereler** — SteamCMD ve Ayarlar ayrı pencerelerde
+![Ana ekran — komut merkezi, iki raf, mod detayı](docs/screenshots/main-en.png)
 
-## 📸 Ekran Görüntüleri
-
-| Açıklama | Dosya |
+| Ayarlar | Steam Atölye |
 |---|---|
-| Ana ekran (komut merkezi + raflar + detay paneli) | `docs/screenshots/main.png` |
-| Tutarlılık çakışması modalı | `docs/screenshots/consistency.png` |
-| Preset sağ tık menüsü (Kayıpları Temizle) | `docs/screenshots/preset-menu.png` |
-| SteamCMD — Keşfet + detay galerisi | `docs/screenshots/steamcmd.png` |
-| İndirme kuyruğu + ilerleme | `docs/screenshots/queue.png` |
-| Ayarlar penceresi (dil + yollar) | `docs/screenshots/settings.png` |
+| ![Ayarlar — dil, yollar, indirme yöntemi](docs/screenshots/settings-en.png) | ![Steam Atölye — tarayıcı, detay, indirme kuyruğu](docs/screenshots/steamcmd-en.png) |
 
-<!-- 📸 Görseller henüz eklenmedi: docs/screenshots/ klasörüne koyun. -->
+## Özellikler
 
-## 🚀 Kurulum (Geliştirici)
+- **İki raf** — Kütüphane (pasif) ↔ aktif yükleme sırası; bırakma aralığını gösteren turuncu çizgiyle sürükle-bırak.
+- **Arama ve filtreler** — tam metin arama, kaynak filtresi (Tümü / Atölye / Yerel / Harici / DLC / Ölü), RimWorld sürüm filtresi; yükleme sırası, ad, yazar, son değişiklik veya bağımlılık sayısına göre sıralama.
+- **Profiller (presetler)** — oluştur, kaydet, uygula, çoğalt, yeniden adlandır, sil; çalışma kopyası Default'tan ayrı tutulur; RimSort `.rmod`, RimPy `.json`, `ModsConfig.xml` veya `.txt` içe/dışa aktarma.
+- **Bağımlılık bilinçli sıralama** — RimSort 4 aşamalı sıralama + topolojik sıralama; kararlı ve deterministik sonuç, döngü tespiti.
+- **Sıralamayı doğrula** — başarı toast'ı; eksik bağımlılık penceresi kütüphanedekileri aktifleştirir, kalanları Atölye'den indirir (DLC etiketi dahil); döngü hataları; sıra ihlallerinde SORT önerisi.
+- **Geri Al / İleri Al** — kalıcı geçmiş, varsayılan 30 adım.
+- **Steam Atölye** — arama (boş aramada trend), filtreler, önbelleklenmiş detaylar, tekerlek zoom ve sürüklemeli galeri lightbox'ı, toplu kuyruk, 1–100 eşzamanlı indirme (varsayılan 3), güncelleme sekmesi.
+- **İndirme yöntemleri** — SteamCMD (gömülü bootstrap, anonim) veya Steam istemcisi (Steam açık + RimWorld lisansı gerekir); lisans yoksa net hata.
+- **Yol tespiti** — Steam registry + `libraryfolders.vdf`, Epic manifest, GOG registry, Heroic, Linux standart yolları, sınırlı program taraması; seçici yanlış "Belgeler" klasörünü açmaz.
+- **Performans** — Rust'ta single-flight tarama + 10 sn önbellek + SQLite metadata önbelleği; arayüzde diff render; aynı anda çift tarama engellenir.
+- **Altı dil** — seçilen dil tüm pencerelere anında yayılır; `document.lang` doğru büyük/küçük harfi sağlar.
+- **Ayrı pencereler** — Ayarlar ve SteamCMD kendi penceresinde açılır; tekrar açma isteği mevcut pencereyi öne getirir.
+
+## Kurulum (geliştirici)
 
 ```bash
-npm install          # bağımlılıklar
-npm run tauri dev    # geliştirme modu
-npm run build        # yalnızca frontend derleme
-npm run tauri build  # dağıtılabilir NSIS paketi
+npm install
+npm run tauri dev
+npm run build
+npm run tauri build
 ```
 
-## ⚙️ Gereksinimler
+Gereksinimler: Node.js 18+, Rust stable, Tauri v2 ön koşulları (Windows: WebView2 + MSVC) ve Atölye için internet erişimi.
 
-- **Node.js 18+** ve **Rust (stable)**
-- [Tauri v2 ön koşulları](https://v2.tauri.app/start/prerequisites/) (Windows: WebView2, MSVC)
-- **SteamCMD** (opsiyonel) — indirme/güncelleme için `steamcmd.exe`
-- Steam Workshop verileri **API anahtarı gerektirmeden** (scrape) çekilir
+## Kullanım
 
-## 🎮 Kullanım Kılavuzu
+1. İlk açılışta yolları otomatik tespit et veya elle seç.
+2. Kütüphaneden aktif rafa sürükle ya da çift tıkla.
+3. Bağımlılıklara göre sıralamak için SORT; listeyi denetlemek için VALIDATE.
+4. Yükleme sırasını oyun dosyalarına yazmak için SAVE; aktif çalışma alanını `ModsConfig.xml` ve Default'a yazıp oyunu başlatmak için LAUNCH.
+5. Profil oluştur, kaydet, gerektiğinde dışa aktar.
+6. `[STEAMCMD]` → Keşfet → kuyruğa ekle → indir.
 
-1. **Yol tespiti** — İlk açılışta RimWorld ve `ModsConfig.xml` yolları otomatik bulunur (Steam / Heroic / özel yol)
-2. **Mod ekleme** — Kütüphaneden aktif rafa sürükle veya çift tıkla
-3. **Sıralama** — Komut merkezi `⤵ SIRALA` butonu veya `BAŞLAT` otomatik sıralar
-4. **Profil** — `+` ile yeni preset; sağ tık ile yönet / "Kayıpları Temizle"
-5. **SteamCMD** — Komut merkezi `[STEAMCMD]` → Keşfet → kart'a tıkla → "Kuyruğa Ekle" → "Seçilenleri İndir"
+LAUNCH sıralama yapmaz. Sıralama her zaman ayrı bir SORT işlemidir.
 
-## 🧠 Mimari
+## Mimari
 
 ```
-src/                → TypeScript (frontend)
-  components/       → mod-list, shared
-  store/            → modStore, profileStore, settingsStore
-  services/         → modService, i18nService, windowManager
-  windows/          → steamcmd, settings (ayrı pencereler)
-src-tauri/src/      → Rust (backend)
-  mod_engine/       → xml_parser, sorter, dependency, fs_watcher
-  data_store/       → cache (SQLite), profile (JSON)
-  steamcmd.rs       → SteamCMD indirme/güncelleme (force_install_dir)
-  workshop.rs       → Steam Workshop scrape (arama + detay)
+src/                 TypeScript arayüz
+  components/        mod-list, shared
+  store/             modStore, profileStore, settingsStore
+  services/          modService, i18nService, windowManager
+  windows/           steamcmd, settings
+src-tauri/src/       Rust
+  mod_engine/        xml_parser, sorter, dependency, orchestrator, safe_path
+  data_store/        cache (SQLite), profile (JSON)
+  path_detect.rs     Steam/Epic/GOG/Heroic/Linux yol tespiti
+  steamcmd.rs        SteamCMD indirme/güncelleme
+  steamworks_dl.rs   Steam istemcisi indirme
+  workshop.rs        Atölye arama/detay/çeviri
+tools/               yardımcı Rust araçları
 ```
 
-## 🛠 SteamCMD & Steam Workshop
+## SteamCMD ve Atölye notları
 
-- **Tarama / görsel / açıklama** → Steam topluluk sayfası **scrape** edilir (anahtar gerektirmez)
-- **İndirme / güncelleme** → `steamcmd +login anonymous +force_install_dir <Mods> +workshop_download_item 294100 <id>`
-  - Modlar **doğrudan** RimWorld `Mods` klasörüne iner (kopyalama adımı yok)
-- `steamcmd.exe` yolunu **Ayarlar → Klasör Yolları**'na ekleyin
+- Bootstrap ikiliye gömülüdür; ilk indirmede kendiliğinden kurulur (sıkıştırılmış yaklaşık 775 KB, ilk açılışta yaklaşık 158 MB). Ayarlar'dan mevcut bir `steamcmd.exe` seçilebilir.
+- İndirmeler `+login anonymous +workshop_download_item 294100 <id>` ile çalışır.
+- Modlar doğrudan RimWorld `Mods` klasörüne iner.
+- Steam istemcisi yöntemi yalnız Steam açıkken ve hesapta RimWorld lisansı varken çalışır.
+- Arama ve detay API anahtarı istemez: Steam topluluk sayfası scrape edilir, gömülü JSON dizini okunur.
 
-## 🌍 Çok Dillilik
-
-`src/i18n/{tr,en,de,fr,es,ru}.json` — seçilen dil kalıcı saklanır; tüm pencereler anlık güncellenir.
-
-## 📄 Lisans
+## Lisans
 
 MIT

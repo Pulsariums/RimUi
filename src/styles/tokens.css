@@ -1,0 +1,180 @@
+/* tokens.css — renk, tipografi, boşluk, yarıçap, kenarlık, gölge, katman, süre ve ölçü değişkenlerinin tek kaynağı */
+
+:root {
+  /* Renk — 9 token, değer değişmez */
+  --color-void: #0a0b0d;
+  --color-steel: #1c1e22;
+  --color-iron: #2d3139;
+  --color-rust: #b35d2d;
+  --color-rust-light: #d17a4d;
+  --color-text-main: #d1d5db;
+  --color-text-muted: #8a8f98;
+  --color-danger: #8b2e2e;
+  --color-success: #4a7a4a;
+
+  /* Türevler — yeni renk değil, mevcut token'ın alfa hâli */
+  --rust-08: rgb(179 93 45 / 0.08);
+  --rust-12: rgb(179 93 45 / 0.12);
+  --scrim: rgb(10 11 13 / 0.72);
+
+  /* Tipografi */
+  --font-sans: 'Inter', 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+  --font-mono: 'Courier New', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --text-badge: 8px;
+  --text-label: 9px;
+  --text-meta: 10px;
+  --text-title: 11px;
+  --text-body: 12px;
+  --weight-regular: 400;
+  --weight-medium: 500;
+  --weight-semibold: 600;
+  --weight-bold: 700;
+  --tracking-normal: 0;
+  --tracking-label: 0.08em;
+  --tracking-brand: 0.2em;
+  --leading-tight: 1.2;
+  --leading-body: 1.35;
+  --leading-prose: 1.5;
+
+  /* Boşluk */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --space-8: 32px;
+
+  /* Yarıçap ve kenarlık */
+  --radius-industrial: 2px;
+  --radius-dot: 50%;
+  --border-width: 1px;
+  --border-strip: 2px;
+  --border-focus: 1px;
+
+  /* Gölge — yalnız dialog/menu ve raf */
+  --shadow-modal: 0 24px 64px rgb(0 0 0 / 0.55);
+  --shadow-shelf: inset 0 1px 0 rgb(255 255 255 / 0.03), 0 2px 8px rgb(0 0 0 / 0.30);
+
+  /* Katman */
+  --z-menu: 1000;
+  --z-toast: 1100;
+  --z-modal: 1200;
+  --z-overlay: 1300;
+
+  /* Süre */
+  --dur-fast: 120ms;
+  --dur-slow: 180ms;
+  --ease: cubic-bezier(0.16, 1, 0.3, 1);
+
+  /* Saydamlık */
+  --opacity-disabled: 0.4;
+
+  /* Kabuk ölçüleri */
+  --h-titlebar: 32px;
+  --w-nav: 56px;
+  --h-navitem: 52px;
+  --w-navitem: 48px;
+  --h-statusbar: 24px;
+
+  /* Sayfa ölçüleri */
+  --h-pagehead: 48px;
+  --h-command: 40px;
+  --h-toolbar-ws: 44px;
+  --h-tabstrip: 36px;
+  --h-savebar: 44px;
+
+  /* Liste ölçüleri */
+  --h-row: 44px;
+  --h-row-queue: 56px;
+  --h-shelfhead: 48px;
+  --h-group: 28px;
+  --w-row-index: 20px;
+  --w-divider: 6px;
+  --w-divider-line: 3px;
+
+  /* Panel/sütun genişlikleri */
+  --w-inspector: 320px;
+  --w-detail: 380px;
+  --w-pack-detail: 360px;
+  --w-form: 760px;
+  --w-form-compact: 720px;
+  --w-label: 180px;
+  --w-label-narrow: 140px;
+
+  /* Kart ölçüleri */
+  --h-card-pack: 144px;
+  --h-card-ws: 224px;
+  --h-media-ws: 110px;
+  --w-gallery: 140px;
+  --h-gallery: 90px;
+  --w-card-pack-min: 260px;
+  --w-card-ws-min: 170px;
+
+  /* Kontrol ölçüleri */
+  --h-control: 30px;
+  --h-control-sm: 28px;
+  --h-control-xs: 24px;
+  --w-btn-icon: 30px;
+  --w-search-max: 480px;
+
+  /* Katman/kuyruk ölçüleri */
+  --h-queue: 32px;
+  --h-queue-open: 176px;
+  --h-field: 40px;
+  --h-field-error: 52px;
+
+  /* Dialog/şerit ölçüleri */
+  --w-dialog-sm: 400px;
+  --w-dialog-md: 560px;
+  --w-toast: 320px;
+  --w-wizard: 560px;
+  --h-banner: 32px;
+  --h-dialog-sm: 480px;
+  --h-dialog-md: 560px;
+  --h-dialog-head: 48px;
+  --h-dialog-foot: 56px;
+  --w-menu: 160px;
+
+  /* Bileşen ölçüleri */
+  --h-badge: 16px;
+  --h-chip: 24px;
+  --w-chip-max: 240px;
+  --h-segment: 26px;
+  --h-segment-item: 22px;
+  --w-segment-item: 88px;
+  --h-empty: 120px;
+  --h-empty-compact: 96px;
+  --w-empty: 240px;
+  --w-empty-grid: 280px;
+  --h-progress-xs: 2px;
+  --h-progress-sm: 3px;
+  --w-progress-step: 22px;
+  --h-progress-step: 3px;
+  --h-textarea: 64px;
+  --h-skeleton-text: 10px;
+  --w-statusbar-job: 320px;
+  --w-statusbar-counters: 260px;
+  --w-select-sm: 112px;
+  --w-select-md: 132px;
+  --w-queue-thumb: 40px;
+
+  /* İkon ve işaret ölçüleri */
+  --size-dot: 4px;
+  --size-radio-dot: 6px;
+  --size-checkbox: 14px;
+  --size-check-mark-w: 6px;
+  --size-check-mark-h: 3px;
+  --size-switch-w: 32px;
+  --size-switch-h: 18px;
+  --size-switch-knob: 12px;
+  --size-switch-inset: 3px;
+  --size-icon-sm: 14px;
+  --size-icon: 16px;
+  --size-icon-lg: 18px;
+  --size-icon-xl: 24px;
+  --size-spinner-xs: 12px;
+  --size-spinner: 16px;
+  --size-spinner-lg: 24px;
+  --size-spinner-xl: 46px;
+  --size-scrollbar: 8px;
+}

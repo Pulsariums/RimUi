@@ -1,8 +1,11 @@
 import { modStore, settingsStore } from "../../store";
-import { ModItem } from "./ModItem";
+import type { ShelfSort, ShelfSource } from "../../store";
+import { ModItem, closeCardMenu } from "./ModItem";
 import { ModDetailPanel } from "./ModDetailPanel";
 import { i18n } from "../../services/i18nService";
+import { normalizeModId } from "../../utils/modId";
 import type { ModMetadata, ModGroup } from "../../types";
+import { promptGroupName } from "../shared/GroupNameModal";
 
 interface DragState {
   type: "mod" | "group";
@@ -32,6 +35,8 @@ export class ModList {
   private pointerStartPos = { x: 0, y: 0 };
   private pointerTarget: HTMLElement | null = null;
   private isPointerDragging = false;
+  private pointerCaptureTarget: HTMLElement | null = null;
+  private activePointerId: number | null = null;
 
   /** Çoklu seçim — seçili mod ID'leri */
   private selectedMods: Set<string> = new Set();
@@ -42,9 +47,24 @@ export class ModList {
   /** Sürükleme bittiğinde bir sonraki click'i bloke et (H8 fix) */
   private blockNextClick = false;
 
+  /** Sıralı görünümde sürükleme bastırıldı — pointer hareketinde toast tekrarı olmasın */
+  private dragSuppressed = false;
+
+  /** Sürüm select'lerine yazılan seçenek imzası — her render'da DOM yeniden yazılmaz */
+  private versionSignature = "";
+
   /** AnimationService throttle */
   private animFrameId: number | null = null;
   private isRendering = false;
+
+  /** Arama debounce zamanlayıcıları — input anahtarı → timer */
+  private searchTimers: Map<string, number> = new Map();
+  /** Raf başına uygulanmış ham arama sorgusu (boş durum metni için) */
+  private activeQuery = "";
+  private libraryQuery = "";
+
+  /** Tüm kalıcı dinleyicileri tek noktadan kaldırmak için */
+  private listenerController = new AbortController();
 
   /** Sürükleme görsel güncellemeleri — pointermove frekansında değil, RAF'da */
   private dragRafId: number | null = null;
@@ -78,6 +98,9 @@ export class ModList {
     // Shelf search input'ları
     this.setupSearchInputs();
 
+    // Sıralama / kaynak / sürüm filtreleri
+    this.setupShelfFilters();
+
     // Klavye kısayolları (Delete/Space/Escape/Enter/ok tuşları)
     this.setupKeyboardShortcuts();
 
@@ -86,34 +109,177 @@ export class ModList {
     this.inactiveShelf.tabIndex = 0;
   }
 
-  /** Shelf search input'larına event listener bağla */
+  /** Bileşeni bırak — arama zamanlayıcıları, RAF, sürükleme ve dinleyiciler temizlenir. */
+  public destroy(): void {
+    this.clearSearchTimers();
+    this.listenerController.abort();
+    if (this.animFrameId !== null) {
+      cancelAnimationFrame(this.animFrameId);
+      this.animFrameId = null;
+    }
+    closeCardMenu();
+    this.finishDrag(true);
+    this.isRendering = false;
+  }
+
+  /** Shelf search input'larına event listener bağla — 150 ms debounce */
   private setupSearchInputs(): void {
     const activeSearch = document.getElementById('active-search') as HTMLInputElement;
     const librarySearch = document.getElementById('library-search') as HTMLInputElement;
     const globalSearch = document.getElementById('mod-search') as HTMLInputElement;
+    const signal = this.listenerController.signal;
 
     if (activeSearch) {
       activeSearch.addEventListener('input', () => {
-        modStore.setActiveFilter(activeSearch.value);
-      });
+        this.scheduleSearch('active', () => {
+          const raw = activeSearch.value;
+          this.activeQuery = raw;
+          modStore.setActiveFilter(normalizeModId(raw));
+        });
+      }, { signal });
     }
 
     if (librarySearch) {
       librarySearch.addEventListener('input', () => {
-        modStore.setLibraryFilter(librarySearch.value);
-      });
+        this.scheduleSearch('library', () => {
+          const raw = librarySearch.value;
+          this.libraryQuery = raw;
+          modStore.setLibraryFilter(normalizeModId(raw));
+        });
+      }, { signal });
     }
 
-    // Komut merkezindeki global arama — her iki raf filtresini de eşitler
+    // Komut merkezindeki global arama — tek normalize sorgu, iki raf aynı geçişte
     if (globalSearch) {
       globalSearch.addEventListener('input', () => {
-        const q = globalSearch.value;
-        modStore.setActiveFilter(q);
-        modStore.setLibraryFilter(q);
-        if (activeSearch) activeSearch.value = q;
-        if (librarySearch) librarySearch.value = q;
-      });
+        this.scheduleSearch('global', () => {
+          const raw = globalSearch.value;
+          this.activeQuery = raw;
+          this.libraryQuery = raw;
+          const q = normalizeModId(raw);
+          modStore.setActiveFilter(q);
+          modStore.setLibraryFilter(q);
+          if (activeSearch) activeSearch.value = raw;
+          if (librarySearch) librarySearch.value = raw;
+        });
+      }, { signal });
     }
+  }
+
+  /** Debounce'lu arama uygulaması — aynı anahtarın önceki zamanlayıcısı iptal edilir. */
+  private scheduleSearch(key: string, apply: () => void): void {
+    const prev = this.searchTimers.get(key);
+    if (prev !== undefined) window.clearTimeout(prev);
+    const timer = window.setTimeout(() => {
+      this.searchTimers.delete(key);
+      apply();
+    }, 150);
+    this.searchTimers.set(key, timer);
+  }
+
+  private clearSearchTimers(): void {
+    for (const timer of this.searchTimers.values()) {
+      window.clearTimeout(timer);
+    }
+    this.searchTimers.clear();
+  }
+
+  // ============================================================
+  // SIRALAMA / KAYNAK / SÜRÜM FİLTRELERİ
+  // ============================================================
+
+  /** Her rafın sort/source/version select'lerini store setter'larına bağlar. */
+  private setupShelfFilters(): void {
+    const signal = this.listenerController.signal;
+
+    const bindShelf = (key: "active" | "library", isActive: boolean) => {
+      const sort = document.getElementById(`${key}-sort`) as HTMLSelectElement | null;
+      const source = document.getElementById(`${key}-source`) as HTMLSelectElement | null;
+      const version = document.getElementById(`${key}-version`) as HTMLSelectElement | null;
+
+      sort?.addEventListener('change', () => {
+        modStore.setShelfSort(isActive, sort.value as ShelfSort);
+        this.updateActiveViewBadge();
+      }, { signal });
+
+      source?.addEventListener('change', () => {
+        modStore.setShelfSource(isActive, source.value as ShelfSource);
+      }, { signal });
+
+      version?.addEventListener('change', () => {
+        modStore.setShelfVersion(isActive, version.value);
+      }, { signal });
+    };
+
+    bindShelf("library", false);
+    bindShelf("active", true);
+
+    this.populateVersionOptions();
+    this.updateActiveViewBadge();
+  }
+
+  /**
+   * Tüm modların desteklediği sürümlerin birleşimini iki sürüm select'ine
+   * yazar. Seçenek kümesi değişmediyse DOM'a dokunmaz; seçili değeri korur.
+   */
+  private populateVersionOptions(): void {
+    const versions = new Set<string>();
+    for (const mod of modStore.getMods()) {
+      for (const v of mod.supported_versions || []) {
+        if (v) versions.add(v);
+      }
+    }
+    const sorted = Array.from(versions).sort((a, b) => {
+      const na = parseFloat(a);
+      const nb = parseFloat(b);
+      if (!isNaN(na) && !isNaN(nb) && na !== nb) return nb - na;
+      return a.localeCompare(b, "tr");
+    });
+
+    const signature = sorted.join("|");
+    if (signature === this.versionSignature) return;
+    this.versionSignature = signature;
+
+    (["library", "active"] as const).forEach(key => {
+      const select = document.getElementById(`${key}-version`) as HTMLSelectElement | null;
+      if (!select) return;
+      const isActive = key === "active";
+      const previous = select.value;
+
+      while (select.options.length > 1) select.remove(1);
+      for (const version of sorted) {
+        const option = document.createElement("option");
+        option.value = version;
+        option.textContent = version;
+        select.appendChild(option);
+      }
+
+      if (sorted.includes(previous)) {
+        select.value = previous;
+      } else {
+        select.value = "all";
+        if (previous !== "all") modStore.setShelfVersion(isActive, "all");
+      }
+    });
+  }
+
+  /** Aktif raf yükleme sırası dışında sıralanıyorsa rozeti göster, ipucunu yaz. */
+  private updateActiveViewBadge(): void {
+    const badge = document.getElementById("active-view-badge");
+    if (!badge) return;
+    const sorting = modStore.getShelfSort(true) !== "load";
+    badge.classList.toggle("hidden", !sorting);
+    const hint = i18n.t("shelf_view_badge_title");
+    badge.setAttribute("title", hint);
+    badge.setAttribute("aria-label", hint);
+  }
+
+  /** Rafta metin dışında kaynak/sürüm filtresi etkin mi? */
+  private hasShelfFilter(targetActive: boolean): boolean {
+    const prefix = targetActive ? "active" : "library";
+    const source = document.getElementById(`${prefix}-source`) as HTMLSelectElement | null;
+    const version = document.getElementById(`${prefix}-version`) as HTMLSelectElement | null;
+    return (source?.value || "all") !== "all" || (version?.value || "all") !== "all";
   }
 
   // ============================================================
@@ -127,10 +293,25 @@ export class ModList {
       cancelAnimationFrame(this.animFrameId);
     }
     this.animFrameId = requestAnimationFrame(() => {
-      this.render();
-      this.isRendering = false;
       this.animFrameId = null;
+      try {
+        this.render();
+      } catch (err) {
+        // render kendi içinde de yakalar; burada yalnız kilit sızmasını engelle
+        this.reportRenderError(err);
+      } finally {
+        this.isRendering = false;
+      }
     });
+  }
+
+  /** Render hatasını kullanıcıya ilet — kilit `finally` ile her durumda bırakılır. */
+  private reportRenderError(err: unknown): void {
+    console.error("[ModList] Render hatası:", err);
+    const message = err instanceof Error ? err.message : String(err);
+    import("../shared/Toast")
+      .then(({ Toast }) => Toast.show(i18n.t("toast_list_render_failed") + " " + message, "error"))
+      .catch(() => { /* Toast yüklenemezse konsol kaydı yeterli */ });
   }
 
   // ============================================================
@@ -188,29 +369,59 @@ export class ModList {
       if (card) { target = card; break; }
     }
 
-    if (!target) return;
+    // Doğrudan hedef yoksa (kart arası boşluk / listenin altı) imlecin içinde
+    // bulunduğu raftaki kartlardan Y'ye göre hedef seç — çizgi kaybolmasın.
+    if (!target) {
+      let shelf: HTMLElement | null = null;
+      for (const el of elementsUnder) {
+        const s = (el as HTMLElement).closest('.mod-shelf') as HTMLElement | null;
+        if (s) { shelf = s; break; }
+      }
+      if (!shelf) {
+        this.clearDropIndicator();
+        return;
+      }
+
+      const shelfChildren = Array.from(
+        shelf.querySelectorAll('.mod-card, .group-header')
+      ) as HTMLElement[];
+
+      // İlk orta noktası imlecin altında kalan kart hedef olur
+      for (const child of shelfChildren) {
+        const childRect = child.getBoundingClientRect();
+        if (clientY < childRect.top + childRect.height / 2) {
+          target = child;
+          break;
+        }
+      }
+      // Hiçbiri imlecin altında değilse son kart
+      if (!target && shelfChildren.length > 0) {
+        target = shelfChildren[shelfChildren.length - 1];
+      }
+      if (!target) {
+        this.clearDropIndicator();
+        return;
+      }
+    }
 
     const rect = target.getBoundingClientRect();
     const parent = target.parentElement;
-    if (!parent) return;
+    if (!parent) {
+      this.clearDropIndicator();
+      return;
+    }
 
     // Farklı parent'a taşınacaksa önce çıkar
     if (this.dropIndicator.parentNode && this.dropIndicator.parentNode !== parent) {
       this.dropIndicator.remove();
     }
 
-    // H4: Bölgeyi 3'e böl — üst %30 = üstüne, orta %40 = içine (sıralama), alt %30 = altına
-    const thirdH = rect.height / 3;
-    const relY = clientY - rect.top;
-
-    if (relY < thirdH) {
-      // Üst %30 → hedefin ÜSTÜNE
+    // Her zaman bir çizgi konumu var: hedefin dikey orta noktasına göre üst/alt
+    if (clientY < rect.top + rect.height / 2) {
       parent.insertBefore(this.dropIndicator, target);
-    } else if (relY > rect.height - thirdH) {
-      // Alt %30 → hedefin ALTINA
+    } else {
       parent.insertBefore(this.dropIndicator, target.nextSibling);
     }
-    // Orta %40 → indikatörü mevcut konumunda bırak (güncelleme yok)
   }
 
   // ============================================================
@@ -218,28 +429,32 @@ export class ModList {
   // ============================================================
 
   private setupPointerDrag(): void {
+    const signal = this.listenerController.signal;
     [this.activeShelf, this.inactiveShelf].forEach(shelf => {
       if (!shelf) return;
-      shelf.addEventListener('pointerdown', (e) => this.handlePointerDown(e as PointerEvent));
+      shelf.addEventListener('pointerdown', (e) => this.handlePointerDown(e as PointerEvent), { signal });
     });
 
-    // Ctrl+A — odaklı raftaki (ya da tüm görünür) modları seç (input odaktayken devre dışı)
+    // Ctrl+A — yalnız GÖRÜNÜR modları seç (input odaktayken devre dışı)
     document.addEventListener('keydown', (e) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') {
         const activeEl = document.activeElement as HTMLElement | null;
         if (activeEl && (activeEl.tagName === 'INPUT' || activeEl.tagName === 'TEXTAREA' || activeEl.tagName === 'SELECT')) return;
         e.preventDefault();
-        // Odak hangi raftaysa onu seç; hiçbiri odakta değilse tüm görünür modları seç
+        // Odak hangi raftaysa onu seç; hiçbiri odakta değilse iki rafın da görünürlerini seç
         const focusedShelf = (activeEl?.closest?.('.mod-shelf') as HTMLElement | null) ?? null;
         const targetMods =
           focusedShelf === this.activeShelf ? modStore.getModsForShelf(true) :
           focusedShelf === this.inactiveShelf ? modStore.getModsForShelf(false) :
-          modStore.getMods();
-        targetMods.forEach(m => this.selectedMods.add(m.package_id.toLowerCase()));
-        if (targetMods.length > 0) this.shiftSelectAnchor = targetMods[0].package_id.toLowerCase();
+          [...modStore.getModsForShelf(true), ...modStore.getModsForShelf(false)];
+
+        const visibleIds = new Set(targetMods.map(m => normalizeModId(m.package_id)));
+        this.selectedMods.clear();
+        visibleIds.forEach(id => this.selectedMods.add(id));
+        this.shiftSelectAnchor = targetMods.length > 0 ? normalizeModId(targetMods[0].package_id) : null;
         this.scheduleRender();
       }
-    });
+    }, { signal });
   }
 
   /** Klavye kısayolları — uygulama hissi (Escape/Delete/Space/Enter/ok tuşları) */
@@ -256,26 +471,29 @@ export class ModList {
           const elId = activeEl.id;
           if (elId === 'active-search' || elId === 'library-search' || elId === 'mod-search') {
             (activeEl as HTMLInputElement).value = '';
+            this.clearSearchTimers();
+            this.activeQuery = '';
+            this.libraryQuery = '';
             modStore.setActiveFilter('');
             modStore.setLibraryFilter('');
+            const activeSearch = document.getElementById('active-search') as HTMLInputElement | null;
+            const librarySearch = document.getElementById('library-search') as HTMLInputElement | null;
+            if (activeSearch) activeSearch.value = '';
+            if (librarySearch) librarySearch.value = '';
           }
           this.clearSelection();
           return;
         }
 
-        // Aktif sürüklemeyi iptal et
+        // Aktif sürüklemeyi iptal et — pointercancel ile aynı temizlik yolu
         if (this.isPointerDragging || this.dragState) {
-          this.isPointerDragging = false;
-          if (this.pointerTarget) this.pointerTarget.classList.remove('mod-being-dragged');
-          this.pointerTarget = null;
-          this.clearDragState();
-          document.removeEventListener('pointermove', this.handlePointerMove);
-          document.removeEventListener('pointerup', this.handlePointerUp);
+          this.finishDrag(true);
           return;
         }
 
         // Açık menüleri kapat + seçimi temizle
-        document.querySelectorAll<HTMLElement>('.mod-actions-dropdown, .group-context-menu, .industrial-context-menu').forEach(m => m.remove());
+        closeCardMenu();
+        document.querySelectorAll<HTMLElement>('.group-context-menu, .industrial-context-menu').forEach(m => m.remove());
         this.clearSelection();
         return;
       }
@@ -314,13 +532,13 @@ export class ModList {
         this.handleArrowSelection(e.key === 'ArrowDown' ? 1 : -1, e.shiftKey);
         return;
       }
-    });
+    }, { signal: this.listenerController.signal });
   }
 
   /** Delete: seçili aktif modları pasifleştir, kütüphane modlarını onay sorarak sil */
   private handleDeleteSelected(): void {
     const selected = Array.from(this.selectedMods);
-    const activeSet = new Set(modStore.getActiveProfileMods().map(id => id.toLowerCase()));
+    const activeSet = new Set(modStore.getActiveProfileMods().map(id => normalizeModId(id)));
     const toDeactivate = selected.filter(id => activeSet.has(id));
     const toDelete = selected.filter(id => !activeSet.has(id));
 
@@ -328,7 +546,7 @@ export class ModList {
       modStore.moveModsBetweenShelves(toDeactivate, false);
       this.detailPanel.clear();
       import("../shared/Toast").then(({ Toast }) => {
-        Toast.show(`${toDeactivate.length} mod pasifleştirildi.`, "info");
+        Toast.show(i18n.t("toast_mods_deactivated").replace("{n}", String(toDeactivate.length)), "info");
       });
     }
 
@@ -343,12 +561,12 @@ export class ModList {
               modStore.removeMod(id);
               ok++;
             } catch (err) {
-              Toast.show(`"${id}" silinemedi: ${err}`, "error");
+              Toast.show(i18n.t("toast_mod_delete_failed").replace("{id}", id) + " " + err, "error");
             }
           }
-          if (ok > 0) Toast.show(`${ok} mod silindi.`, "success");
+          if (ok > 0) Toast.show(i18n.t("toast_mods_deleted").replace("{n}", String(ok)), "success");
         } else {
-          Toast.show("Silme iptal edildi.", "info");
+          Toast.show(i18n.t("toast_delete_cancelled"), "info");
         }
       });
     }
@@ -363,7 +581,7 @@ export class ModList {
     modStore.toggleMods(selected);
     this.detailPanel.clear();
     import("../shared/Toast").then(({ Toast }) => {
-      Toast.show(`${selected.length} mod çevrildi.`, "info");
+      Toast.show(i18n.t("toast_mods_toggled").replace("{n}", String(selected.length)), "info");
     });
   }
 
@@ -374,7 +592,7 @@ export class ModList {
     const isActive = shelf === this.activeShelf;
     const shelfMods = modStore.getModsForShelf(isActive);
     if (shelfMods.length === 0) return;
-    const ids = shelfMods.map(m => m.package_id.toLowerCase());
+    const ids = shelfMods.map(m => normalizeModId(m.package_id));
 
     // Mevcut konum: anchor veya son seçili
     let currentIdx = this.shiftSelectAnchor ? ids.indexOf(this.shiftSelectAnchor) : -1;
@@ -421,68 +639,89 @@ export class ModList {
   private handlePointerDown(e: PointerEvent): void {
     // Sadece sol tık (mouse) veya dokunma (touch)
     if (e.button !== 0) return;
+    this.dragSuppressed = false;
 
     // ⋮ menü gibi elementlerde sürükleme başlatma
     if ((e.target as HTMLElement).closest('.mod-actions-dropdown, .mod-actions-trigger, .group-context-menu')) return;
 
     const target = (e.target as HTMLElement).closest('.mod-card, .group-header') as HTMLElement;
-    if (!target) return;
+    if (!target) {
+      // Boş raf alanı tıklaması → seçimi temizle (toolbar düğmeleri hariç)
+      const inToolbar = !!(e.target as HTMLElement).closest('.shelf-toolbar');
+      if (!inToolbar) this.clearSelection();
+      return;
+    }
+
+    const isGroupTarget = target.classList.contains('group-header');
+    const targetGroupId = isGroupTarget ? (target.dataset.groupId ?? '') : '';
+
+    // Sistem grupları (__dead__, __dlc__ …) hiç sürüklenemez
+    if (isGroupTarget && (targetGroupId.startsWith('__') || modStore.getSystemGroups().some(g => g.id === targetGroupId))) {
+      return;
+    }
+
+    const targetModId = isGroupTarget ? null : normalizeModId(target.dataset.packageId ?? '');
 
     // Ctrl+Click: seçime ekle/çıkar
-    if (e.ctrlKey || e.metaKey) {
-      const modId = target.dataset.packageId?.toLowerCase();
-      if (modId) {
-        e.preventDefault();
-        if (this.selectedMods.has(modId)) {
-          this.selectedMods.delete(modId);
-        } else {
-          this.selectedMods.add(modId);
-        }
-        this.shiftSelectAnchor = modId;
-        this.scheduleRender();
-        return; // sürükleme başlatma
+    if ((e.ctrlKey || e.metaKey) && targetModId) {
+      e.preventDefault();
+      if (this.selectedMods.has(targetModId)) {
+        this.selectedMods.delete(targetModId);
+      } else {
+        this.selectedMods.add(targetModId);
       }
+      this.shiftSelectAnchor = targetModId;
+      this.scheduleRender();
+      return; // sürükleme başlatma
     }
 
     // Shift+Click: aralık seç — hem aktif hem pasif rafta çalışır
-    if (e.shiftKey && this.shiftSelectAnchor) {
-      const modId = target.dataset.packageId?.toLowerCase();
-      if (modId) {
-        e.preventDefault();
-        // İçinde bulunulan raftaki sırayı al
-        const shelf = target.closest('.mod-shelf');
-        const isActiveShelf = shelf === this.activeShelf;
-        const shelfMods = modStore.getModsForShelf(isActiveShelf);
-        const shelfIds = shelfMods.map(m => m.package_id.toLowerCase());
-        const anchorIdx = shelfIds.indexOf(this.shiftSelectAnchor);
-        const targetIdx = shelfIds.indexOf(modId);
-        if (anchorIdx > -1 && targetIdx > -1) {
-          const start = Math.min(anchorIdx, targetIdx);
-          const end = Math.max(anchorIdx, targetIdx);
-          this.selectedMods.clear();
-          for (let i = start; i <= end; i++) {
-            this.selectedMods.add(shelfIds[i]);
-          }
-          this.scheduleRender();
+    if (e.shiftKey && this.shiftSelectAnchor && targetModId) {
+      e.preventDefault();
+      // İçinde bulunulan raftaki sırayı al
+      const shelf = target.closest('.mod-shelf');
+      const isActiveShelf = shelf === this.activeShelf;
+      const shelfMods = modStore.getModsForShelf(isActiveShelf);
+      const shelfIds = shelfMods.map(m => normalizeModId(m.package_id));
+      const anchorIdx = shelfIds.indexOf(this.shiftSelectAnchor);
+      const targetIdx = shelfIds.indexOf(targetModId);
+      if (anchorIdx > -1 && targetIdx > -1) {
+        const start = Math.min(anchorIdx, targetIdx);
+        const end = Math.max(anchorIdx, targetIdx);
+        this.selectedMods.clear();
+        for (let i = start; i <= end; i++) {
+          this.selectedMods.add(shelfIds[i]);
         }
-        return;
+        this.scheduleRender();
       }
+      return;
     }
 
-    // Normal tık: seçili olmayan bir moda tıklandıysa seçimi temizle
-    // (seçili modlardan birine tıklayıp sürüklemek çoklu taşımayı korur)
-    if (!e.ctrlKey && !e.shiftKey) {
-      const modId = target.dataset.packageId?.toLowerCase();
-      if (!modId || !this.selectedMods.has(modId)) {
+    // Normal tık: seçili olmayan moda tıklandıysa seçimi temizle,
+    // her normal tıkta Shift anchor'ını o moda sabitle
+    if (!e.ctrlKey && !e.shiftKey && targetModId) {
+      if (!this.selectedMods.has(targetModId)) {
         this.clearSelection();
       }
+      this.shiftSelectAnchor = targetModId;
     }
 
     this.pointerStartPos = { x: e.clientX, y: e.clientY };
     this.pointerTarget = target;
 
+    // Pointer capture — pencere dışına çıkılsa bile bitiş olayı yakalanır
+    this.pointerCaptureTarget = target;
+    this.activePointerId = e.pointerId;
+    try {
+      target.setPointerCapture(e.pointerId);
+    } catch {
+      // Sentetik olaylarda capture desteklenmeyebilir; document dinleyicileri yedek
+    }
+
     document.addEventListener('pointermove', this.handlePointerMove);
     document.addEventListener('pointerup', this.handlePointerUp);
+    document.addEventListener('pointercancel', this.handlePointerCancel);
+    document.addEventListener('lostpointercapture', this.handleLostPointerCapture);
   }
 
   private handlePointerMove = (e: PointerEvent): void => {
@@ -493,7 +732,7 @@ export class ModList {
     const distance = Math.sqrt(dx * dx + dy * dy);
 
     // 10px'den fazla hareket = sürükleme başladı (anında, RAF'sız — gecikme hissi olmaz)
-    if (distance > 10 && !this.isPointerDragging) {
+    if (distance > 10 && !this.isPointerDragging && !this.dragSuppressed) {
       this.beginDrag();
     }
 
@@ -510,6 +749,31 @@ export class ModList {
   /** Sürükleme başlangıcı — ghost + dragState + drop indicator kurulumu */
   private beginDrag(): void {
     if (!this.pointerTarget) return;
+
+    // Kaynak rafın görünüm sıralaması yükleme sırası değilse taşıma kapalıdır.
+    const sourceShelf = this.pointerTarget.closest('.mod-shelf') as HTMLElement | null;
+    const onActiveShelf = sourceShelf === this.activeShelf;
+    if (modStore.getShelfSort(onActiveShelf) !== "load") {
+      if (!this.dragSuppressed) {
+        this.dragSuppressed = true;
+        import("../shared/Toast").then(({ Toast }) => {
+          Toast.show(i18n.t("toast_reorder_disabled"), "info");
+        });
+      }
+      return;
+    }
+
+    const isGroup = this.pointerTarget.classList.contains('group-header');
+    const groupId = this.pointerTarget.dataset.groupId ?? '';
+    const packageId = this.pointerTarget.dataset.packageId ?? '';
+
+    // Sistem grupları ve kimliksiz hedefler sürüklenmez
+    if (isGroup) {
+      if (!groupId || groupId.startsWith('__') || modStore.getSystemGroups().some(g => g.id === groupId)) return;
+    } else if (!packageId) {
+      return;
+    }
+
     this.isPointerDragging = true;
     this.pointerTarget.classList.add('mod-being-dragged');
 
@@ -517,18 +781,17 @@ export class ModList {
     this.createGhostElement(this.pointerTarget);
 
     // DragState'i ayarla — closest('.mod-shelf') ile güvenilir shelf tespiti
-    const isGroup = this.pointerTarget.classList.contains('group-header');
-    const id = (this.pointerTarget.dataset.groupId || this.pointerTarget.dataset.packageId || '').toLowerCase();
-    const sourceShelf = this.pointerTarget.closest('.mod-shelf') as HTMLElement;
     this.dragState = {
       type: isGroup ? 'group' : 'mod',
-      id,
+      id: isGroup ? groupId : normalizeModId(packageId),
       sourceContainer: sourceShelf || this.activeShelf
     };
 
-    // Drop indicator oluştur
+    // Drop indicator oluştur — hemen DOM'a ekle ki ilk pointermove'u beklemesin
     this.dropIndicator = document.createElement('div');
     this.dropIndicator.className = 'drop-indicator';
+    const initialParent = this.pointerTarget.parentElement;
+    if (initialParent) initialParent.insertBefore(this.dropIndicator, this.pointerTarget);
   }
 
   /** RAF'ta çalışan sürükleme görsel güncellemesi — frame başına TEK elementsFromPoint */
@@ -574,20 +837,53 @@ export class ModList {
   }
 
   private handlePointerUp = (e: PointerEvent): void => {
-    // Yerel referans — forEach closure'ında this.dragState null-daraltması kaybolur (TS2531)
+    // 🔥 H8 FIX: Sürükleme gerçekten başlamışsa (distance > 10px) bir sonraki click'i bloke et
+    if (this.pointerTarget) {
+      const dx = e.clientX - this.pointerStartPos.x;
+      const dy = e.clientY - this.pointerStartPos.y;
+      if (Math.sqrt(dx * dx + dy * dy) > 10) {
+        this.blockNextClick = true;
+        // 200ms sonra kilidi kaldır (click event'i bu sürede gelir)
+        window.setTimeout(() => { this.blockNextClick = false; }, 200);
+      }
+    }
+    this.finishDrag(false, e);
+  };
+
+  /** Dokunmatik iptal / sistem kesintisi → bırakma uygulanmaz. */
+  private handlePointerCancel = (): void => {
+    this.finishDrag(true);
+  };
+
+  /** Capture kaybı sürükleme açıkken iptal sayılır. */
+  private handleLostPointerCapture = (): void => {
+    if (this.pointerTarget || this.isPointerDragging || this.dragState) {
+      this.finishDrag(true);
+    }
+  };
+
+  /**
+   * Sürüklemeyi tek yoldan bitirir: pointerup, pointercancel, lostpointercapture
+   * ve Escape aynı temizlikten geçer. `cancelled` true ise bırakma uygulanmaz.
+   */
+  private finishDrag(cancelled: boolean, e?: PointerEvent): void {
     const dragState = this.dragState;
-    if (this.isPointerDragging && dragState) {
+
+    if (!cancelled && this.isPointerDragging && dragState && e) {
       // Drop işlemini gerçekleştir — pointer'ın gerçek konumundan hedef tespiti
       const elementsUnder = document.elementsFromPoint(e.clientX, e.clientY);
 
       let targetShelf: HTMLElement | null = null;
       let targetMod: HTMLElement | null = null;
+      let targetGroupHeader: HTMLElement | null = null;
 
       for (const el of elementsUnder) {
-        const shelf = (el as HTMLElement).closest('.mod-shelf') as HTMLElement;
+        const shelf = (el as HTMLElement).closest('.mod-shelf') as HTMLElement | null;
         if (shelf && !targetShelf) targetShelf = shelf;
-        const modCard = (el as HTMLElement).closest('.mod-card') as HTMLElement;
+        const modCard = (el as HTMLElement).closest('.mod-card') as HTMLElement | null;
         if (modCard && !targetMod) targetMod = modCard;
+        const groupHeader = (el as HTMLElement).closest('.group-header') as HTMLElement | null;
+        if (groupHeader && !targetGroupHeader) targetGroupHeader = groupHeader;
       }
 
       // Hedef shelf bulunamazsa, görünürdeki tüm shelf'leri dene (fallback)
@@ -609,36 +905,51 @@ export class ModList {
         const targetShelfIsActive = targetShelf === this.activeShelf;
         const sourceShelfIsActive = dragState.sourceContainer === this.activeShelf;
         const sameShelf = targetShelfIsActive === sourceShelfIsActive;
-        const targetModId = targetMod?.dataset?.packageId;
+        const targetModId = targetMod?.dataset.packageId ? normalizeModId(targetMod.dataset.packageId) : null;
+        const isGroupDrag = dragState.type === 'group';
 
-        // 🔥 ÇOKLU SÜRÜKLEME: selectedMods > 1 ise tüm seçili modları taşı
-        const idsToMove = this.selectedMods.size > 1
-          ? Array.from(this.selectedMods)
-          : [dragState.id];
+        const targetGroupId = targetGroupHeader?.dataset.groupId ?? '';
+        const isSystemTargetGroup =
+          !!targetGroupId &&
+          (targetGroupId.startsWith('__') || modStore.getSystemGroups().some(g => g.id === targetGroupId));
 
-        if (sameShelf && targetModId && targetModId !== dragState.id) {
-          // Aynı rafta sürükleme — çoklu seçim TEK history adımı
-          if (targetShelfIsActive) {
-            if (idsToMove.length > 1) {
-              modStore.reorderActiveVisualBatch(idsToMove, targetModId);
+        // Grup sürüklemesi yalnız grup kimliğini taşır; mod sürüklemesi seçimi taşır.
+        const idsToMove = isGroupDrag
+          ? [dragState.id]
+          : (this.selectedMods.size > 1 ? Array.from(this.selectedMods) : [dragState.id]);
+
+        if (isGroupDrag) {
+          // Aynı raf içinde grup sırası modelde tutulmaz; yalnız raf değişimi uygulanır.
+          if (!sameShelf) {
+            modStore.moveGroupBetweenShelves(dragState.id, targetShelfIsActive);
+          }
+        } else if (targetGroupId && !isSystemTargetGroup) {
+          // Grup başlığına bırakma = modu gruba üye yap (raf sonuna taşıma değil)
+          idsToMove.forEach(id => modStore.addModToGroup(targetGroupId, id));
+          if (!sameShelf) {
+            modStore.moveModsBetweenShelves(idsToMove, targetShelfIsActive);
+          }
+        } else if (sameShelf) {
+          // Aynı rafın boş alanına bırakma "farklı raf" dalına düşmez; sıra değişmez.
+          if (targetModId && targetModId !== dragState.id) {
+            if (targetShelfIsActive) {
+              if (idsToMove.length > 1) {
+                modStore.reorderActiveVisualBatch(idsToMove, targetModId);
+              } else {
+                modStore.reorderActiveVisual(idsToMove[0], targetModId);
+              }
             } else {
-              modStore.reorderActiveVisual(idsToMove[0], targetModId);
+              // Kütüphane sırası: her mod hedef kartın önüne yerleştirilir
+              idsToMove.forEach(id => modStore.reorderLibraryMods(id, targetModId));
             }
-          } else {
-            // Kütüphane sıralama: reorderLibraryMods çağrılsın (visual + kalıcı)
-            idsToMove.forEach(id => modStore.reorderLibraryMods(id, targetModId));
           }
         } else {
-          // Farklı rafa sürükleme — çoklu seçim TEK history adımı
-          if (dragState.type === 'group') {
-            modStore.moveGroupBetweenShelves(dragState.id, targetShelfIsActive);
-          } else {
-            modStore.moveModsBetweenShelves(idsToMove, targetShelfIsActive, targetModId);
-          }
+          // Farklı raf — çoklu seçim TEK history adımı
+          modStore.moveModsBetweenShelves(idsToMove, targetShelfIsActive, targetModId ?? undefined);
         }
 
         // Detay panelini güncelle (sadece tek mod için)
-        if (idsToMove.length === 1) {
+        if (!isGroupDrag && idsToMove.length === 1) {
           const targetMeta = modStore.findMod(dragState.id);
           if (targetMeta) this.detailPanel.showMod(targetMeta);
         }
@@ -647,27 +958,39 @@ export class ModList {
 
     // Pointer state'i temizle
     this.isPointerDragging = false;
+    this.dragSuppressed = false;
     if (this.pointerTarget) {
       this.pointerTarget.classList.remove('mod-being-dragged');
     }
-
-    // 🔥 H8 FIX: Sürükleme gerçekten başlamışsa (distance > 10px) bir sonraki click'i bloke et
-    if (this.pointerTarget) {
-      const dx = e.clientX - this.pointerStartPos.x;
-      const dy = e.clientY - this.pointerStartPos.y;
-      const distance = Math.sqrt(dx * dx + dy * dy);
-      if (distance > 10) {
-        this.blockNextClick = true;
-        // 200ms sonra kilidi kaldır (click event'i bu sürede gelir)
-        setTimeout(() => { this.blockNextClick = false; }, 200);
-      }
-    }
-
     this.pointerTarget = null;
+
+    // Dinleyicileri önce kaldır, sonra capture'ı bırak (lostpointercapture tekrar işlenmesin)
+    this.detachPointerListeners();
+    this.releasePointerCapture();
     this.clearDragState();
+  }
+
+  private detachPointerListeners(): void {
     document.removeEventListener('pointermove', this.handlePointerMove);
     document.removeEventListener('pointerup', this.handlePointerUp);
-  };
+    document.removeEventListener('pointercancel', this.handlePointerCancel);
+    document.removeEventListener('lostpointercapture', this.handleLostPointerCapture);
+  }
+
+  private releasePointerCapture(): void {
+    const target = this.pointerCaptureTarget;
+    const pointerId = this.activePointerId;
+    this.pointerCaptureTarget = null;
+    this.activePointerId = null;
+    if (!target || pointerId === null) return;
+    try {
+      if (target.hasPointerCapture(pointerId)) {
+        target.releasePointerCapture(pointerId);
+      }
+    } catch {
+      // Capture zaten bırakılmış olabilir
+    }
+  }
 
   // ============================================================
   // DRAG STATE CLEANUP
@@ -700,39 +1023,62 @@ export class ModList {
   // ============================================================
 
   public render(): void {
-    const allMods = modStore.getMods(); // tüm modlar (önbellek temizliği için)
-    const activeIds = modStore.getActiveProfileMods();
-    const userGroups = modStore.getGroups();
-    const systemGroups = modStore.getSystemGroups();
+    try {
+      this.populateVersionOptions();
+      this.updateActiveViewBadge();
 
-    // Per-shelf filtrelenmiş+sıralanmış mod listeleri
-    const activeMods = modStore.getModsForShelf(true);
-    const libraryMods = modStore.getModsForShelf(false);
+      const allMods = modStore.getMods(); // tüm modlar (önbellek temizliği ve toplam için)
+      const activeIds = modStore.getActiveProfileMods();
+      const userGroups = modStore.getGroups();
+      const systemGroups = modStore.getSystemGroups();
 
-    // Sistem grupları + kullanıcı grupları birleştir (sistem grupları önce)
-    const allGroups = [...systemGroups, ...userGroups];
+      // Per-shelf filtrelenmiş+sıralanmış mod listeleri
+      const activeMods = modStore.getModsForShelf(true);
+      const libraryMods = modStore.getModsForShelf(false);
 
-    // Önbellek temizliği
-    this.cleanupCache(allMods, allGroups);
+      // Sistem grupları + kullanıcı grupları birleştir (sistem grupları önce)
+      const allGroups = [...systemGroups, ...userGroups];
 
-    // Incremental render — her shelf kendi filtrelenmiş+sıralanmış listesini kullanır
-    this.renderShelf(this.activeShelf, true, activeMods, activeIds, allGroups, false);
-    this.renderShelf(this.inactiveShelf, false, libraryMods, activeIds, allGroups, true);
+      // Önbellek temizliği
+      this.cleanupCache(allMods, allGroups);
 
-    // Sayıları güncelle
-    const selCount = this.selectedMods.size;
-    const selSuffix = selCount > 0 ? ` · ${selCount} SEÇİLİ` : '';
-    const libEl = document.getElementById('library-count');
-    if (libEl) {
-      libEl.innerText = `${libraryMods.length} MOD${selSuffix}`;
+      // Seçimi görünür kimliklerle kesiştir — tek Set, iki raf birlikte
+      const visibleIds = new Set<string>();
+      for (const m of activeMods) visibleIds.add(normalizeModId(m.package_id));
+      for (const m of libraryMods) visibleIds.add(normalizeModId(m.package_id));
+      for (const id of Array.from(this.selectedMods)) {
+        if (!visibleIds.has(id)) this.selectedMods.delete(id);
+      }
+      if (this.shiftSelectAnchor && !visibleIds.has(this.shiftSelectAnchor)) {
+        this.shiftSelectAnchor = null;
+      }
+
+      // Incremental render — her shelf kendi filtrelenmiş+sıralanmış listesini kullanır
+      this.renderShelf(this.activeShelf, true, activeMods, allGroups, this.activeQuery);
+      this.renderShelf(this.inactiveShelf, false, libraryMods, allGroups, this.libraryQuery);
+
+      // Sayıları güncelle — "görünür / toplam"
+      const selCount = this.selectedMods.size;
+      const selSuffix = selCount > 0 ? ` · ${selCount} SEÇİLİ` : '';
+      const activeIdSet = new Set(activeIds.map(id => normalizeModId(id)));
+      const libraryTotal = allMods.filter(m => !activeIdSet.has(normalizeModId(m.package_id))).length;
+      const libEl = document.getElementById('library-count');
+      if (libEl) {
+        libEl.innerText = `${libraryMods.length} / ${libraryTotal} MOD${selSuffix}`;
+      }
+      const actEl = document.getElementById('active-count');
+      if (actEl) {
+        actEl.innerText = `${activeMods.length} / ${activeIds.length} MOD${selSuffix}`;
+      }
+
+      // Seçim durum çubuğu (aktif raf toolbar'ı) — toplu işlem butonları
+      this.renderSelectionToolbar();
+    } catch (err) {
+      this.reportRenderError(err);
+    } finally {
+      // Hata olsa da kilit bırakılır; sonraki render çalışabilir.
+      this.isRendering = false;
     }
-    const actEl = document.getElementById('active-count');
-    if (actEl) {
-      actEl.innerText = `${activeMods.length} MOD${selSuffix}`;
-    }
-
-    // Seçim durum çubuğu (aktif raf toolbar'ı) — toplu işlem butonları
-    this.renderSelectionToolbar();
   }
 
   /** Seçili modlar için toplu işlem butonlarını raf toolbar'ına çizer */
@@ -740,6 +1086,8 @@ export class ModList {
     const selCount = this.selectedMods.size;
     document.querySelectorAll('.shelf-toolbar').forEach(tb => {
       tb.innerHTML = '';
+      // Seçim yokken boş toolbar satırı görünmesin (turuncu sol çizgi dahil)
+      (tb as HTMLElement).style.display = selCount === 0 ? "none" : "";
       if (selCount === 0) return;
 
       const hint = document.createElement('span');
@@ -791,13 +1139,9 @@ export class ModList {
 
   /** Seçili modları yeni/belirtilen bir gruba ekler */
   private async batchAddToGroup(ids: string[]): Promise<void> {
-    const { Toast } = await import("../shared/Toast");
-    const name = prompt(i18n.t('batch_add_group_prompt'));
-    if (!name || !name.trim()) {
-      Toast.show(i18n.t('toast_no_group_name'), "error");
-      return;
-    }
-    const groupId = modStore.createGroup(name.trim());
+    const name = await promptGroupName(i18n.t('batch_add_group_prompt'));
+    if (!name) return;
+    const groupId = modStore.createGroup(name);
     ids.forEach(id => modStore.addModToGroup(groupId, id));
     this.clearSelection();
   }
@@ -814,7 +1158,15 @@ export class ModList {
         removed++;
       } catch (err: any) {
         // Dosya zaten yoksa (dead mod) sadece kayıtlardan kaldır
-        if (String(err).toLowerCase().includes('bulunamadi') || String(err).toLowerCase().includes('not found')) {
+        const msg = String(err)
+          .toLowerCase()
+          .replace(/ı/g, "i")
+          .replace(/ş/g, "s")
+          .replace(/ğ/g, "g")
+          .replace(/ü/g, "u")
+          .replace(/ö/g, "o")
+          .replace(/ç/g, "c");
+        if (msg.includes('bulunamad') || msg.includes('not found')) {
           removed++;
         } else {
           console.warn("Mod silinemedi:", id, err);
@@ -828,8 +1180,13 @@ export class ModList {
 
   /** Store'da artık olmayan modları ve grupları cache'ten temizle */
   private cleanupCache(mods: ModMetadata[], groups: ModGroup[]): void {
-    const validModIds = new Set(mods.map(m => m.package_id.toLowerCase()));
-    const validGroupIds = new Set(groups.map(g => g.id));
+    const validModIds = new Set(mods.map(m => normalizeModId(m.package_id)));
+    const validGroupKeys = new Set<string>();
+    for (const group of groups) {
+      // Grup başlığı önbelleği raf + grup kimliği ile anahtarlanır
+      validGroupKeys.add(`active:${group.id}`);
+      validGroupKeys.add(`library:${group.id}`);
+    }
 
     for (const [modId] of this.modElements) {
       if (!validModIds.has(modId)) {
@@ -838,9 +1195,9 @@ export class ModList {
       }
     }
 
-    for (const [groupId] of this.groupHeaderElements) {
-      if (!validGroupIds.has(groupId)) {
-        this.groupHeaderElements.delete(groupId);
+    for (const [groupKey] of this.groupHeaderElements) {
+      if (!validGroupKeys.has(groupKey)) {
+        this.groupHeaderElements.delete(groupKey);
       }
     }
   }
@@ -849,13 +1206,12 @@ export class ModList {
     container: HTMLElement,
     targetActive: boolean,
     shelfMods: ModMetadata[],  // zaten filtrelenmiş+sıralanmış (getModsForShelf ile)
-    activeIds: string[],
     groups: ModGroup[],
-    _isLibShelf: boolean
+    query: string
   ): void {
-    // Empty state kontrol
-    if (shelfMods.length === 0 && groups.length === 0) {
-      this.renderEmptyState(container, targetActive);
+    // Empty state kontrol — filtreden kalan mod yoksa "Sonuç yok" gösterilir
+    if (shelfMods.length === 0) {
+      this.renderEmptyState(container, targetActive, query);
       return;
     }
 
@@ -874,23 +1230,27 @@ export class ModList {
     }
 
     // Grupları işle — modId → grup eşlemesini ve raftaki mod map'ini BİR KEZ kur.
-    // Eski kod her grup için shelfMods.filter(group.modIds.includes(...)) yapıyordu
-    // (O(grup × mod × includes)). Yeni: O(mod + toplam grup üyeliği).
     const groupedIds = new Set<string>();
     const modToGroup = new Map<string, ModGroup>();
+    const groupNameById = new Map<string, string>();
     for (const group of groups) {
-      for (const id of group.modIds) {
+      for (const rawId of group.modIds) {
+        const id = normalizeModId(rawId);
         if (!modToGroup.has(id)) modToGroup.set(id, group);
+        // Grup rozeti yalnız kullanıcı gruplarını gösterir (sistem grupları hariç)
+        if (group.isSystem !== true && !groupNameById.has(id)) groupNameById.set(id, group.name);
         groupedIds.add(id);
       }
     }
     const shelfModById = new Map<string, ModMetadata>();
-    for (const m of shelfMods) shelfModById.set(m.package_id.toLowerCase(), m);
+    for (const m of shelfMods) shelfModById.set(normalizeModId(m.package_id), m);
 
+    let renderedGroupCount = 0;
     groups.forEach(group => {
       // Bu gruba ait VE bu rafta görünen modlar
       const groupMods: ModMetadata[] = [];
-      for (const id of group.modIds) {
+      for (const rawId of group.modIds) {
+        const id = normalizeModId(rawId);
         if (modToGroup.get(id) !== group) continue; // bir mod birden çok gruba yazılamaz
         const mod = shelfModById.get(id);
         if (mod) groupMods.push(mod);
@@ -898,35 +1258,57 @@ export class ModList {
       if (groupMods.length === 0) {
         return;
       }
+      renderedGroupCount++;
 
-      // Grup header elementi
-      let groupEl = this.groupHeaderElements.get(group.id);
+      // Sistem gruplarında aç-kapa durumu raf başınadır (aktif/kütüphane ayrı)
+      const expanded = group.isSystem === true
+        ? modStore.isGroupExpanded(group.id, targetActive)
+        : group.expanded;
+
+      // Grup header elementi — önbellek anahtarı raf + grup kimliği.
+      // Aynı grup iki rafta iki ayrı başlık öğesi üretir.
+      const headerKey = `${targetActive ? 'active' : 'library'}:${group.id}`;
+      let groupEl = this.groupHeaderElements.get(headerKey);
       if (!groupEl) {
-        groupEl = this.createGroupHeaderElement(group, targetActive, container);
-        this.groupHeaderElements.set(group.id, groupEl);
+        groupEl = this.createGroupHeaderElement(group, targetActive, expanded);
+        this.groupHeaderElements.set(headerKey, groupEl);
       } else {
-        // Cache'ten alınan header'ın arrow rotation'ını güncelle
-        const arrow = groupEl.querySelector('span') as HTMLElement;
+        // Cache'ten alınan header'ın chevron yönünü güncelle
+        const arrow = groupEl.querySelector(".group-arrow") as SVGElement | null;
         if (arrow) {
-          arrow.className = `text-[10px] font-mono text-slate-500 transition-transform duration-150 ${group.expanded ? 'rotate-90' : ''}`;
+          arrow.classList.toggle("group-arrow-open", expanded);
         }
       }
+      // Sayaç raf başına görünen mod sayısını gösterir (kütüphanede 3, aktif rafta 1)
+      const countEl = groupEl.querySelector(".group-count") as HTMLElement | null;
+      if (countEl) countEl.textContent = String(groupMods.length);
       orderedElements.push({ type: 'group', id: group.id, el: groupEl });
 
       // Grup içi modlar (genişletilmişse) — sıra içeride korunur (zaten getModsForShelf ile sıralı)
-      if (group.expanded) {
+      if (expanded) {
+        // Görünüm sıralaması açıkken grup içi modlar shelf sonuç sırasını izler;
+        // grup başlıklarının sırası değişmez.
+        if (modStore.getShelfSort(targetActive) !== "load" && groupMods.length > 1) {
+          const shelfOrder = new Map<string, number>();
+          shelfMods.forEach((m, i) => shelfOrder.set(normalizeModId(m.package_id), i));
+          groupMods.sort((a, b) =>
+            (shelfOrder.get(normalizeModId(a.package_id)) ?? 0) -
+            (shelfOrder.get(normalizeModId(b.package_id)) ?? 0)
+          );
+        }
         groupMods.forEach(m => {
-          const modEl = this.getOrCreateModElement(m, targetActive, activeIds);
-          orderedElements.push({ type: 'mod', id: m.package_id.toLowerCase(), el: modEl });
-          groupedIds.add(m.package_id.toLowerCase());
+          const modId = normalizeModId(m.package_id);
+          const modEl = this.getOrCreateModElement(m, targetActive, groupNameById);
+          orderedElements.push({ type: 'mod', id: modId, el: modEl });
+          groupedIds.add(modId);
         });
       }
     });
 
     // Grup dışı modlar — sıra zaten korunuyor
-    const ungroupedMods = shelfMods.filter(m => !groupedIds.has(m.package_id.toLowerCase()));
+    const ungroupedMods = shelfMods.filter(m => !groupedIds.has(normalizeModId(m.package_id)));
 
-    if (groups.length > 0 && ungroupedMods.length > 0) {
+    if (renderedGroupCount > 0 && ungroupedMods.length > 0) {
       // "Diğer Modlar" başlığı
       const existingOtherHeader = container.querySelector('.other-header') as HTMLElement;
       if (existingOtherHeader) {
@@ -940,21 +1322,21 @@ export class ModList {
     }
 
     ungroupedMods.forEach(m => {
-      const modEl = this.getOrCreateModElement(m, targetActive, activeIds);
-      orderedElements.push({ type: 'mod', id: m.package_id.toLowerCase(), el: modEl });
+      const modEl = this.getOrCreateModElement(m, targetActive, groupNameById);
+      orderedElements.push({ type: 'mod', id: normalizeModId(m.package_id), el: modEl });
     });
 
-    // 3. Mevcut DOM child'larını al
-    const currentChildren = Array.from(container.children);
-
-    // 4. DOM'u güncelle — sadece farklılıkları uygula
-    this.syncDOM(container, currentChildren, orderedElements);
+    // 3. DOM'u sıraya göre senkronize et — yalnız farklılıklar uygulanır
+    this.syncDOM(container, orderedElements);
   }
 
-  /** DOM ile olması gereken element listesini senkronize et — ters sırada insertBefore ile index kayması yok */
+  /**
+   * DOM'u olması gereken sıraya getirir. Silme turundan sonra sıra turu
+   * soldan sağa yürür; öğe zaten doğru indekste değilse tek `insertBefore`
+   * ile taşınır. Grup başlığı ve toolbar da aynı sıraya dahildir.
+   */
   private syncDOM(
     container: HTMLElement,
-    _currentChildren: Element[],
     orderedElements: Array<{ type: string; id: string; el: HTMLElement }>
   ): void {
     // Olması gereken key'lerin Set'i
@@ -964,41 +1346,38 @@ export class ModList {
     const existing = Array.from(container.children);
     for (let i = existing.length - 1; i >= 0; i--) {
       const child = existing[i] as HTMLElement;
+      // Drop indicator'ı sürükleme sırasında silme (key'i yok, açık koruma)
+      if (child.classList.contains('drop-indicator')) continue;
       const key =
-        child.dataset.packageId ? `mod:${child.dataset.packageId}` :
+        child.dataset.packageId ? `mod:${normalizeModId(child.dataset.packageId)}` :
         child.dataset.groupId ? `group:${child.dataset.groupId}` :
         child.classList.contains('shelf-toolbar') ? 'toolbar:__toolbar__' :
         child.classList.contains('other-header') ? 'other-header:__other__' :
         child.classList.contains('shelf-empty-state') ? '__empty__' :
         null;
-      
+
       if (key && !requiredKeySet.has(key)) {
         container.removeChild(child);
       }
     }
 
-    // Ters sırada yerleştir (index kayması olmaz)
-    let reference: Node | null = null;
-    for (let i = orderedElements.length - 1; i >= 0; i--) {
-      const { el } = orderedElements[i];
-      if (el.parentNode !== container) {
-        container.insertBefore(el, reference);
-      }
-      reference = el;
+    // Sıra turu — doğru yerdeyse dokunma, değilse insertBefore ile taşı
+    for (let i = 0; i < orderedElements.length; i++) {
+      const el = orderedElements[i].el;
+      const current = container.children[i] as HTMLElement | undefined;
+      if (current === el) continue;
+      container.insertBefore(el, current ?? null);
     }
   }
 
-  /** Cache'ten mod elementi al, yoksa oluştur */
-  private getOrCreateModElement(mod: ModMetadata, isActive: boolean, _activeIds: string[]): HTMLElement {
-    const modId = mod.package_id.toLowerCase();
+  /** Cache'ten mod elementi al, yoksa oluştur; varsa yalnız değişen düğümleri güncelle */
+  private getOrCreateModElement(mod: ModMetadata, isActive: boolean, groupNameById: Map<string, string>): HTMLElement {
+    const modId = normalizeModId(mod.package_id);
     let el = this.modElements.get(modId);
 
     if (!el) {
       // Yeni ModItem oluştur
-      const group = modStore.getGroups().find(g => g.modIds.includes(modId));
-      const groupName = group ? group.name : undefined;
-
-      const modItem = new ModItem(mod, isActive, (id) => this.handleToggle(id), groupName);
+      const modItem = new ModItem(mod, isActive, (id) => this.handleToggle(id), groupNameById.get(modId));
       const modElement = modItem.getElement();
       modElement.dataset.packageId = mod.package_id;
 
@@ -1021,63 +1400,41 @@ export class ModList {
       this.modItemCache.set(modId, modItem);
       el = modElement;
     } else {
-      // Mevcut elementi güncelle (isActive değişmiş olabilir)
-      this.updateModElementVisuals(el, mod, isActive);
+      // Mevcut kart: diff güncellemesi — className regex yok, referans düğümler kullanılır
+      const modItem = this.modItemCache.get(modId);
+      if (modItem) {
+        modItem.update(mod, isActive, groupNameById.get(modId));
+      } else {
+        this.updateModElementVisuals(el, mod, isActive);
+      }
     }
 
     // Seçili durum göstergesi
-    if (this.selectedMods.has(modId)) {
-      el.classList.add('mod-is-selected');
-    } else {
-      el.classList.remove('mod-is-selected');
-    }
+    el.classList.toggle('mod-is-selected', this.selectedMods.has(modId));
 
     return el;
   }
 
-  /** Mod elementinin görsel durumunu güncelle (isActive) */
+  /**
+   * Yalnız ModItem örneği bulunamazsa kullanılan yedek görünüm güncellemesi.
+   * Kartın className'i regex ile yeniden yazılmaz; tek tek `classList.toggle`.
+   */
   private updateModElementVisuals(el: HTMLElement, _mod: ModMetadata, isActive: boolean): void {
-    // Border/Link rengi
-    if (isActive) {
-      el.className = el.className
-        .replace(/border-slate-\d+/g, 'border-rust')
-        .replace(/hover:border-slate-\d+/g, 'hover:border-rust');
-      if (!el.className.includes('border-rust')) {
-        el.className += ' border-rust hover:border-rust';
-      }
-    } else {
-      el.className = el.className
-        .replace(/border-rust/g, 'border-slate-700')
-        .replace(/hover:border-rust/g, 'hover:border-slate-600');
-      if (!el.className.includes('border-slate')) {
-        el.className += ' border-slate-700 hover:border-slate-600';
-      }
-    }
+    el.classList.toggle('border-rust', isActive);
+    el.classList.toggle('hover:border-rust', isActive);
+    el.classList.toggle('border-slate-700', !isActive);
+    el.classList.toggle('hover:border-slate-600', !isActive);
 
-    // Status indicator (nokta)
-    const indicator = el.querySelector('span:first-child') as HTMLElement;
-    if (indicator) {
-      indicator.className = `shrink-0 w-2 h-2 rounded-full ${
-        isActive ? 'bg-rust shadow-[0_0_6px_rgba(179,93,45,0.5)]' : 'bg-slate-600'
-      }`;
-    }
-
-    // Status badge
-    const badge = el.querySelector('.mod-status-badge') as HTMLElement;
+    const badge = el.querySelector('.mod-status-badge') as HTMLElement | null;
     if (badge) {
-      badge.className = `mod-status-badge text-[8px] font-mono uppercase tracking-wider px-1 py-px rounded-sm shrink-0 ${
-        isActive
-          ? 'bg-rust text-white border border-rust'
-          : 'bg-slate-700 text-slate-300 border border-slate-600'
-      }`;
       badge.textContent = isActive ? i18n.t('badge_active') : i18n.t('badge_inactive');
       badge.setAttribute('data-i18n', isActive ? 'badge_active' : 'badge_inactive');
-    }
-    
-    // Çoklu seçim göstergesini koru
-    const modId = _mod.package_id.toLowerCase();
-    if (this.selectedMods.has(modId)) {
-      el.classList.add('mod-is-selected');
+      badge.classList.toggle('bg-rust', isActive);
+      badge.classList.toggle('text-white', isActive);
+      badge.classList.toggle('border-rust', isActive);
+      badge.classList.toggle('bg-slate-700', !isActive);
+      badge.classList.toggle('text-slate-300', !isActive);
+      badge.classList.toggle('border-slate-600', !isActive);
     }
   }
 
@@ -1085,26 +1442,41 @@ export class ModList {
   // STATIC ELEMENT CREATORS
   // ============================================================
 
-  private renderEmptyState(container: HTMLElement, targetActive: boolean): void {
-    // Önce container'da empty state var mı kontrol et
-    const existingEmpty = container.querySelector('.shelf-empty-state');
-    if (existingEmpty) return; // Zaten varsa hiçbir şey yapma
+  private renderEmptyState(container: HTMLElement, targetActive: boolean, query: string): void {
+    const trimmedQuery = query.trim();
+    const message = trimmedQuery
+      ? `Sonuç yok: ${trimmedQuery}`
+      : this.hasShelfFilter(targetActive)
+        ? i18n.t('shelf_filter_no_results')
+        : targetActive
+          ? i18n.t('drag_hint')
+          : i18n.t('empty_library');
+
+    // Önce container'da empty state var mı kontrol et — varsa yalnız metni tazele
+    const existingEmpty = container.querySelector('.shelf-empty-state') as HTMLElement | null;
+    if (existingEmpty) {
+      const text = existingEmpty.querySelector('p');
+      if (text) text.textContent = message;
+      return;
+    }
+
+    // Toolbar'ı koru (aktif rafta seçim butonları kaybolmasın)
+    const toolbar = container.querySelector('.shelf-toolbar') as HTMLElement | null;
 
     // Tüm mevcut child'ları temizle (sadece ilk empty state oluşumunda)
     while (container.firstChild) {
       container.removeChild(container.firstChild);
     }
+    if (toolbar) container.appendChild(toolbar);
 
     const emptyEl = document.createElement('div');
     emptyEl.className = 'shelf-empty-state flex flex-col items-center justify-center p-12 text-gray-500 h-full border-2 border-dashed border-slate-700 rounded-sm bg-slate-900';
-    emptyEl.innerHTML = `
-      <p class="text-[10px] font-mono tracking-wider text-center uppercase">${
-        targetActive
-          ? i18n.t('drag_hint')
-          : i18n.t('empty_library')
-      }</p>
-    `;
 
+    const text = document.createElement('p');
+    text.className = 'text-[10px] font-mono tracking-wider text-center uppercase';
+    text.textContent = message;
+
+    emptyEl.appendChild(text);
     container.appendChild(emptyEl);
   }
 
@@ -1115,7 +1487,7 @@ export class ModList {
     return toolbarDiv;
   }
 
-  private createGroupHeaderElement(group: ModGroup, targetActive: boolean, _container: HTMLElement): HTMLElement {
+  private createGroupHeaderElement(group: ModGroup, targetActive: boolean, expanded: boolean): HTMLElement {
     const isSystem = group.isSystem === true;
     const borderColor = targetActive ? 'border-rust/60' : 'border-blue-500/40';
     
@@ -1134,10 +1506,11 @@ export class ModList {
       groupHeader.style.cursor = 'default';
     }
 
-    // Aç/kapa oku
-    const arrow = document.createElement('span');
-    arrow.className = `text-[10px] font-mono text-slate-500 transition-transform duration-150 ${group.expanded ? 'rotate-90' : ''}`;
-    arrow.innerText = '▶';
+    // Aç/kapa oku — metin glifi yerine net ölçeklenen SVG chevron
+    const ICON_CHEVRON = `<svg class="h-3 w-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></svg>`;
+    const arrow = document.createElement("span");
+    arrow.className = `group-arrow shrink-0 inline-flex text-slate-500 ${expanded ? "group-arrow-open" : ""}`;
+    arrow.innerHTML = ICON_CHEVRON;
 
     // Grup adı
     const nameSpan = document.createElement('span');
@@ -1147,14 +1520,14 @@ export class ModList {
     // Sistem grubu badge
     if (isSystem) {
       const badge = document.createElement('span');
-      badge.className = 'text-[7px] font-mono uppercase px-1 py-px rounded-sm bg-slate-700/50 text-slate-500 border border-slate-600/20';
-      badge.textContent = 'SISTEM';
+      badge.className = 'text-[8px] font-mono uppercase px-1 py-px rounded-sm bg-slate-700/50 text-slate-500 border border-slate-600/20';
+      badge.textContent = i18n.t("system_badge");
       nameSpan.appendChild(badge);
     }
 
     // Sayı
     const countSpan = document.createElement('span');
-    countSpan.className = 'text-[9px] font-mono text-slate-500';
+    countSpan.className = 'group-count text-[9px] font-mono text-slate-500';
     countSpan.innerText = `${group.modIds.length}`;
 
     groupHeader.appendChild(arrow);
@@ -1164,9 +1537,14 @@ export class ModList {
     // Tıkla — genişlet/daralt
     groupHeader.addEventListener('click', (e) => {
       if ((e as MouseEvent).button !== 0) return; // Sağ tık click'ini yok say
+      if (this.blockNextClick) {
+        // Sürükleme sonrası click — genişlet/daralt yapma
+        this.blockNextClick = false;
+        return;
+      }
       if (this.dragState && this.dragState.id === group.id) return;
       e.stopPropagation();
-      modStore.toggleGroupExpand(group.id);
+      modStore.toggleGroupExpand(group.id, targetActive);
     });
 
     // Sağ tık — menü (sadece kullanıcı grupları için)
@@ -1183,11 +1561,19 @@ export class ModList {
 
   private createOtherHeader(count: number): HTMLElement {
     const otherHeader = document.createElement('div');
-    otherHeader.className = 'other-header flex items-center gap-2 px-3 py-1.5 mt-2 mb-1 bg-slate-800 border-l-2 border-slate-600 cursor-default select-none';
-    otherHeader.innerHTML = `
-      <span data-i18n="other_mods" class="text-[9px] font-mono font-bold uppercase tracking-widest text-slate-500">${i18n.t('other_mods')}</span>
-      <span class="text-[9px] font-mono text-slate-600">(${count})</span>
-    `;
+    otherHeader.className = 'other-header flex items-center gap-2 px-3 py-2 mb-px bg-slate-800 border-l-2 border-slate-600 cursor-default select-none';
+
+    const label = document.createElement('span');
+    label.className = 'text-[9px] font-mono font-bold uppercase tracking-widest text-slate-500';
+    label.setAttribute('data-i18n', 'other_mods');
+    label.textContent = i18n.t('other_mods');
+
+    const countSpan = document.createElement('span');
+    countSpan.className = 'text-[9px] font-mono text-slate-600';
+    countSpan.textContent = `(${count})`;
+
+    otherHeader.appendChild(label);
+    otherHeader.appendChild(countSpan);
     return otherHeader;
   }
 
@@ -1206,19 +1592,19 @@ export class ModList {
     // Yeniden adlandır
     const renameItem = document.createElement('div');
     renameItem.className = 'px-3 py-2 text-[10px] font-mono text-slate-300 hover:bg-rust hover:text-white cursor-pointer transition-colors flex items-center gap-2';
-    renameItem.innerHTML = `<svg class="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" stroke-linecap="round" stroke-linejoin="round"/></svg> Yeniden Adlandır`;
-    renameItem.addEventListener('click', () => {
+    renameItem.innerHTML = `<svg class="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" stroke-linecap="round" stroke-linejoin="round"/></svg> ${i18n.t('menu_rename_group')}`;
+    renameItem.addEventListener('click', async () => {
       menu.remove();
-      const name = prompt(i18n.t('group_rename_prompt'), group.name);
-      if (name && name.trim() !== '') {
-        modStore.updateGroupName(group.id, name.trim());
+      const name = await promptGroupName(i18n.t('group_rename_prompt'), group.name);
+      if (name) {
+        modStore.updateGroupName(group.id, name);
       }
     });
 
     // Sil
     const deleteItem = document.createElement('div');
     deleteItem.className = 'px-3 py-2 text-[10px] font-mono text-red-400 hover:bg-red-900 hover:text-red-300 cursor-pointer transition-colors flex items-center gap-2';
-    deleteItem.innerHTML = `<svg class="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" stroke-linecap="round" stroke-linejoin="round"/></svg> Grubu Sil`;
+    deleteItem.innerHTML = `<svg class="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" stroke-linecap="round" stroke-linejoin="round"/></svg> ${i18n.t('menu_delete_group')}`;
     deleteItem.addEventListener('click', () => {
       menu.remove();
       if (confirm(i18n.t('group_delete_confirm').replace('{name}', group.name))) {
@@ -1248,7 +1634,7 @@ export class ModList {
     
     // Harici mod aktifleştiriliyor → dosyayı RimWorld/Mods klasörüne taşı
     if (mod?.isExternal) {
-      const isCurrentlyActive = modStore.getActiveProfileMods().includes(packageId.toLowerCase());
+      const isCurrentlyActive = modStore.getActiveProfileMods().some(id => normalizeModId(id) === normalizeModId(packageId));
       
       // Sadece pasifken aktifleştiriliyorsa (library → active) taşı
       if (!isCurrentlyActive) {
@@ -1256,7 +1642,7 @@ export class ModList {
           const { ModService } = await import("../../services/modService");
           const rimworldModsPath = settingsStore.getSettings().rimworld_mods_path;
           if (!rimworldModsPath) {
-            throw new Error("RimWorld Mods yolu ayarlı değil.");
+            throw new Error(i18n.t("toast_mods_path_missing"));
           }
 
           // Modun geçerli bir path'i var mı kontrol et
@@ -1272,12 +1658,12 @@ export class ModList {
           
           // Toast göster
           const { Toast } = await import("../shared/Toast");
-          Toast.show(`"${mod.name}" RimWorld/Mods klasörüne taşındı.`, "success");
+          Toast.show(i18n.t("toast_mod_moved").replace("{name}", mod.name), "success");
         } catch (err) {
           console.error("[ModList] Harici mod taşınamadı:", err);
           const { Toast } = await import("../shared/Toast");
           const errMsg = err instanceof Error ? err.message : String(err);
-          Toast.show(`"${mod.name}" taşınamadı: ${errMsg}`, "error");
+          Toast.show(i18n.t("toast_mod_move_failed").replace("{name}", mod.name) + " " + errMsg, "error");
           return; // Taşıma başarısız → toggle'ı iptal et
         }
       }

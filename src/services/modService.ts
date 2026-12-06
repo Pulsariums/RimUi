@@ -1,11 +1,23 @@
 import { ModMetadata, ModsConfig, CommunityRules } from "../types";
 import { safeInvoke } from "./tauriBridge";
 import { settingsStore } from "../store/settingsStore";
+import { normalizeModId, normalizeModIdList } from "../utils/modId";
+import { localDataDir, join } from "@tauri-apps/api/path";
 
 export interface DetectedPaths {
   mods_path: string | null;
   config_path: string | null;
   executable_path: string | null;
+  game_path?: string;
+  exe_path?: string;
+  workshop_path?: string;
+  steamcmd_path?: string;
+}
+
+export interface SteamNativeStatus {
+  running: boolean;
+  rimworld: boolean;
+  available: boolean;
 }
 
 export interface WorkshopItem {
@@ -36,6 +48,28 @@ export interface WorkshopDetails {
 }
 
 export class ModService {
+  /** Aynı pencere içinde eşzamanlı taramaları tek uçuşa indirir. */
+  private static scanInFlight: { key: string; promise: Promise<ModMetadata[]> } | null = null;
+
+  /**
+   * Göreli `db_path` değerini Rust `cache.rs` ile AYNI konuma çözer:
+   * `%LOCALAPPDATA%\RimWorldModHelper\<dosya>`. Mutlak yol olduğu gibi kalır.
+   *
+   * `clear_mods_cache` yalnız uygulama veri dizinindeki mutlak yolu kabul
+   * ettiği için bu çözüm zorunludur.
+   */
+  private static async resolveDbPath(dbPath: string): Promise<string> {
+    const trimmed = (dbPath || "").trim();
+    if (
+      trimmed &&
+      (/^[a-zA-Z]:[\\/]/.test(trimmed) || trimmed.startsWith("\\\\") || trimmed.startsWith("/"))
+    ) {
+      return trimmed;
+    }
+    const base = await localDataDir();
+    return join(base, "RimWorldModHelper", trimmed || "mods_cache.db");
+  }
+
   /**
    * Detects typical RimWorld and ModsConfig.xml paths on Windows.
    */
@@ -45,9 +79,21 @@ export class ModService {
 
   /**
    * Scans a directory for RimWorld mods.
+   *
+   * Aynı anda gelen istekler tek `scan_mods` çağrısında birleşir; Rust tarafı
+   * da (tek uçuş kilidi + 10 sn önbellek) pencereler arası tekrarları keser.
    */
   static async scanMods(modsDir: string, dbPath: string): Promise<ModMetadata[]> {
-    return safeInvoke<ModMetadata[]>("scan_mods", { modsDir, dbPath });
+    const resolvedDb = await ModService.resolveDbPath(dbPath);
+    const key = `${modsDir}\u0000${resolvedDb}`;
+    if (ModService.scanInFlight?.key === key) return ModService.scanInFlight.promise;
+    const promise = safeInvoke<ModMetadata[]>("scan_mods", { modsDir, dbPath: resolvedDb });
+    ModService.scanInFlight = { key, promise };
+    try {
+      return await promise;
+    } finally {
+      if (ModService.scanInFlight?.promise === promise) ModService.scanInFlight = null;
+    }
   }
 
   /**
@@ -110,6 +156,11 @@ export class ModService {
     return safeInvoke<boolean>("steam_client_available");
   }
 
+  /** Steam client durumu + hesapta RimWorld lisansı var mı? */
+  static async steamNativeStatus(): Promise<SteamNativeStatus> {
+    return safeInvoke<SteamNativeStatus>("steam_native_status");
+  }
+
   /** Steam client üzerinden workshop indirme (kullanıcının açık oturumuyla). */
   static async steamDownloadMod(modId: string): Promise<void> {
     const { rimworld_mods_path } = settingsStore.getSettings();
@@ -117,18 +168,23 @@ export class ModService {
     return safeInvoke<void>("steam_download_mod", { installDir: rimworld_mods_path, modId });
   }
 
-  static async downloadMod(modId: string): Promise<void> {
+  static async downloadMod(modId: string): Promise<string> {
     const { steamcmd_path, rimworld_mods_path } = settingsStore.getSettings();
     // steamcmd_path boş olabilir: backend (ensure_steamcmd) yönetilen klasörden
     // bulur, cihazda arar veya tek tıkla kurar — burada ENGELLEME.
     if (!rimworld_mods_path) throw new Error("RimWorld Mods yolu ayarlı değil.");
-    return safeInvoke<void>("download_mod", { steamcmdPath: steamcmd_path || "", installDir: rimworld_mods_path, modId });
+    return safeInvoke<string>("download_mod", { steamcmdPath: steamcmd_path || "", installDir: rimworld_mods_path, modId });
   }
 
-  static async updateMods(modIds: string[]): Promise<void> {
+  static async updateMods(modIds: string[]): Promise<Array<[string, boolean]>> {
     const { steamcmd_path, rimworld_mods_path } = settingsStore.getSettings();
     if (!rimworld_mods_path) throw new Error("RimWorld Mods yolu ayarlı değil.");
-    return safeInvoke<void>("update_mods", { steamcmdPath: steamcmd_path || "", installDir: rimworld_mods_path, modIds });
+    return safeInvoke<Array<[string, boolean]>>("update_mods", { steamcmdPath: steamcmd_path || "", installDir: rimworld_mods_path, modIds });
+  }
+
+  /** SteamCMD eşzamanlı indirme sayısını backend'e bildirir (1-100). */
+  static async setDownloadConcurrency(max: number): Promise<void> {
+    await safeInvoke<void>("set_download_concurrency", { max });
   }
 
   /** Steam Workshop'ta arama (topluluk sayfası scrape, anahtar gerektirmez) */
@@ -141,6 +197,11 @@ export class ModService {
     return safeInvoke<WorkshopDetails>("workshop_details", { id });
   }
 
+  /** Birden çok workshop ID'sinin en yüksek RimWorld sürüm etiketini toplu çeker. */
+  static async workshopVersions(ids: string[]): Promise<Record<string, string>> {
+    return safeInvoke<Record<string, string>>("workshop_versions", { ids });
+  }
+
   /** Kurulu bir modun package_id / adı → nümerik workshop ID'sini bulur (güncelleme akışı) */
   static async workshopResolve(packageId: string, name: string): Promise<string> {
     return safeInvoke<string>("workshop_resolve", { packageId, name });
@@ -148,7 +209,7 @@ export class ModService {
 
   /** Google Translate (dili otomatik algılar). Erişilemezse hata fırlatır. */
   static async translateText(text: string, targetLang: string): Promise<string> {
-    return safeInvoke<string>("translate_text", { text, targetLang });
+    return safeInvoke<string>("translate_text", { text, target: targetLang });
   }
 
   static async validateSorting(mods: ModMetadata[]): Promise<boolean> {
@@ -179,15 +240,15 @@ export class ModService {
     const revDepsGraph: Record<string, string[]> = {};
 
     for (const mod of activeMods) {
-      const id = mod.package_id.toLowerCase();
-      depsGraph[id] = mod.dependencies.map(d => d.toLowerCase());
+      const id = normalizeModId(mod.package_id);
+      depsGraph[id] = normalizeModIdList(mod.dependencies || []);
     }
 
     // Ters graf: bir moda bağımlı olan modları topla
     for (const mod of activeMods) {
-      const id = mod.package_id.toLowerCase();
+      const id = normalizeModId(mod.package_id);
       for (const dep of (mod.dependencies || [])) {
-        const depId = dep.toLowerCase();
+        const depId = normalizeModId(dep);
         if (!revDepsGraph[depId]) revDepsGraph[depId] = [];
         if (!revDepsGraph[depId].includes(id)) revDepsGraph[depId].push(id);
       }
@@ -204,7 +265,9 @@ export class ModService {
    * SQLite mod önbelleğini siler (bir sonraki taramada yeniden oluşturulur).
    */
   static async clearModsCache(dbPath: string): Promise<void> {
-    return safeInvoke<void>("clear_mods_cache", { dbPath });
+    return safeInvoke<void>("clear_mods_cache", {
+      dbPath: await ModService.resolveDbPath(dbPath)
+    });
   }
 
   static async deleteMod(modId: string): Promise<void> {

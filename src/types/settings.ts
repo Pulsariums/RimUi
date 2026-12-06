@@ -10,6 +10,8 @@ export interface AppSettings {
   extraModSources?: ExtraModSource[];
   /** Her profil için tutulacak geçmiş (snapshot) adım sayısı — varsayılan 30 */
   historyLimit?: number;
+  /** Arayüz yazı tipi: inter | system | mono */
+  font?: string;
 }
 
 export interface ExtraModSource {
