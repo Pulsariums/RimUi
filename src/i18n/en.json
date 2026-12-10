@@ -13,7 +13,7 @@
   "detect_paths_error": "Auto-detection failed.",
   "extra_mod_sources_title": "External Mod Sources",
   "extra_mod_sources_desc": "Add sources to use mods from other folders like Downloads. External mods are moved to RimWorld/Mods when activated.",
-  "app_brand_main": "RIMUI // v1.0.4",
+  "app_brand_main": "RIMUI // v1.0.5",
   "app_brand_settings": "RIMUI // SETTINGS",
   "app_brand_steamcmd": "RIMUI // STEAMCMD",
   "active_profile": "ACTIVE PROFILE",

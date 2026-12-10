@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="star" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#d17a4d"/>
+      <stop offset="0.5" stop-color="#c06a38"/>
+      <stop offset="1" stop-color="#b35d2d"/>
+    </linearGradient>
+    <radialGradient id="ball" cx="0.35" cy="0.28" r="0.75">
+      <stop offset="0" stop-color="#d17a4d"/>
+      <stop offset="0.55" stop-color="#c06a38"/>
+      <stop offset="1" stop-color="#8f4a24"/>
+    </radialGradient>
+  </defs>
+
+  <g opacity="0.92">
+    <circle cx="512" cy="512" r="332" fill="none" stroke="#2d3139" stroke-width="20"/>
+    <circle cx="512" cy="512" r="321" fill="none" stroke="#1c1e22" stroke-width="6"/>
+    <circle cx="512" cy="512" r="303" fill="none" stroke="#8a8f98" stroke-width="3" opacity="0.35"/>
+  </g>
+
+  <g transform="rotate(45 512 512)" opacity="0.92">
+    <circle cx="512" cy="512" r="291" fill="none" stroke="#b35d2d" stroke-width="12" stroke-dasharray="270 190"/>
+    <circle cx="512" cy="512" r="269" fill="none" stroke="#d17a4d" stroke-width="5" stroke-dasharray="220 220" opacity="0.8"/>
+  </g>
+
+  <g stroke="#0a0b0d" stroke-width="6" stroke-linejoin="round">
+    <polygon points="512,252 575.5,424.6 759.3,431.7 614.7,545.4 664.8,722.3 512,620 359.2,722.3 409.3,545.4 264.7,431.7 448.5,424.6" fill="url(#star)"/>
+    <polygon points="512,620 575.5,424.6 614.7,545.4 512,620 409.3,545.4 448.5,424.6" fill="#b35d2d" opacity="0.5" stroke="none"/>
+  </g>
+
+  <g stroke="#0a0b0d" stroke-width="2.5" opacity="0.22">
+    <path d="M512 620L512 252M512 620L759.3 431.7M512 620L664.8 722.3M512 620L359.2 722.3M512 620L264.7 431.7"/>
+  </g>
+
+  <g fill="url(#ball)" stroke="#0a0b0d" stroke-width="5">
+    <circle cx="512" cy="252" r="42"/>
+    <circle cx="759.3" cy="431.7" r="42"/>
+    <circle cx="664.8" cy="722.3" r="42"/>
+    <circle cx="359.2" cy="722.3" r="42"/>
+    <circle cx="264.7" cy="431.7" r="42"/>
+  </g>
+</svg>

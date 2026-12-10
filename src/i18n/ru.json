@@ -13,7 +13,7 @@
   "detect_paths_error": "Не удалось выполнить автоопределение.",
   "extra_mod_sources_title": "Внешние источники",
   "extra_mod_sources_desc": "Добавьте источники для использования модов из других папок, например «Загрузки». Внешние моды перемещаются в RimWorld/Mods при активации.",
-  "app_brand_main": "RIMUI // v1.0.4",
+  "app_brand_main": "RIMUI // v1.0.5",
   "app_brand_settings": "RIMUI // НАСТРОЙКИ",
   "app_brand_steamcmd": "RIMUI // STEAMCMD",
   "active_profile": "АКТИВНЫЙ ПРОФИЛЬ",

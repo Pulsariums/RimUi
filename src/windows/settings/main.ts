@@ -486,7 +486,7 @@ class SettingsApp {
           <p class="text-[10px] text-slate-600 mb-4 leading-relaxed">${i18n.t("settings_about_desc")}</p>
           <div class="space-y-3 text-xs font-mono text-slate-500">
             <p><span class="text-slate-400">${i18n.t("settings_about_app")}:</span> RimUI</p>
-            <p><span class="text-slate-400">${i18n.t("settings_about_version")}:</span> v1.0.4</p>
+            <p><span class="text-slate-400">${i18n.t("settings_about_version")}:</span> v1.0.5</p>
             <p><span class="text-slate-400">${i18n.t("settings_about_infra")}:</span> Tauri v2 + Vite 6 + Tailwind v4</p>
             <p><span class="text-slate-400">${i18n.t("settings_about_dev")}:</span> Pulsar</p>
             <p><span class="text-slate-400">GitHub:</span> <a id="btn-open-github" href="https://github.com/Pulsariums/RimUi" target="_blank" rel="noopener noreferrer" class="text-rust-light hover:underline">Pulsariums/RimUi</a></p>

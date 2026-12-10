@@ -13,7 +13,7 @@
   "detect_paths_error": "Échec de la détection automatique.",
   "extra_mod_sources_title": "Sources externes",
   "extra_mod_sources_desc": "Ajoutez des sources pour utiliser des mods depuis d'autres dossiers comme Téléchargements. Les mods externes sont déplacés vers RimWorld/Mods lors de l'activation.",
-  "app_brand_main": "RIMUI // v1.0.4",
+  "app_brand_main": "RIMUI // v1.0.5",
   "app_brand_settings": "RIMUI // PARAMÈTRES",
   "app_brand_steamcmd": "RIMUI // STEAMCMD",
   "active_profile": "PROFIL ACTIF",
