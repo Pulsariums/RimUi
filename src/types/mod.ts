@@ -13,6 +13,8 @@ export interface ModMetadata {
   load_before: string[];
   load_after: string[];
   dir_path: string;
+  /** Steam Workshop ID (varsa) — silinen modu yeniden indirmek için saklanır. */
+  workshop_id?: string;
   mtime?: number;
   isDlc?: boolean;      // Bu mod bir DLC mi? (ludeon.royalty, ludeon.biotech vs.)
   isExternal?: boolean;  // Harici kaynaktan mı geldi? (FAZ 4 için)

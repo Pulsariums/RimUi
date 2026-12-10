@@ -4,6 +4,7 @@ use std::sync::mpsc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
+use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter};
 use crate::mod_engine::xml_parser::parse_mods_config_xml;
 
@@ -43,15 +44,18 @@ pub fn start_mods_config_watcher(app_handle: AppHandle, config_path: String) -> 
             return;
         }
 
-        // İlk başta bir kere oku ve event fırlat
-        let _ = notify_mods_config_changed(&app_handle, &config_path);
+        // Değişiklikleri dinle. Atomic write (tmp + rename) tek bir yazmada
+        // birden fazla notify olayı üretir; bunları 250 ms sessizlik sonrası
+        // tek bir evente indir.
+        let debounce = Duration::from_millis(250);
+        let mut pending = false;
+        let mut last_relevant = Instant::now();
 
-        // Değişiklikleri dinle
         while watching_clone.load(Ordering::Relaxed) {
-            match rx.recv() {
+            match rx.recv_timeout(Duration::from_millis(200)) {
                 Ok(Ok(event)) => {
                     // Sadece ModsConfig.xml ile ilgili değişikliklere tepki ver
-                    let is_relevant = matches!(&event.kind, 
+                    let is_relevant = matches!(&event.kind,
                         EventKind::Modify(_) | EventKind::Create(_)
                     ) && event.paths.iter().any(|p| {
                         p.file_name()
@@ -61,15 +65,20 @@ pub fn start_mods_config_watcher(app_handle: AppHandle, config_path: String) -> 
                     });
 
                     if is_relevant {
-                        // Kısa bir bekleme (RimWorld'ün atomic write'ı tamamlaması için)
-                        thread::sleep(std::time::Duration::from_millis(200));
-                        let _ = notify_mods_config_changed(&app_handle, &config_path);
+                        pending = true;
+                        last_relevant = Instant::now();
                     }
                 }
                 Ok(Err(e)) => {
                     eprintln!("fs_watcher hatası: {}", e);
                 }
-                Err(mpsc::RecvError) => {
+                Err(mpsc::RecvTimeoutError::Timeout) => {
+                    if pending && last_relevant.elapsed() >= debounce {
+                        let _ = notify_mods_config_changed(&app_handle, &config_path);
+                        pending = false;
+                    }
+                }
+                Err(mpsc::RecvTimeoutError::Disconnected) => {
                     eprintln!("fs_watcher: kanal kapandı");
                     break;
                 }

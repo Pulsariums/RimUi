@@ -3,6 +3,7 @@ import { settingsStore } from "./store/settingsStore";
 import { profileStore } from "./store/profileStore";
 import { modStore } from "./store/modStore";
 import { ModService } from "./services/modService";
+import { modRefStore } from "./services/modRefStore";
 import { isDlcModId, normalizeModId } from "./utils/modId";
 import { ModList } from "./components/mod-list/ModList";
 import { ModDetailPanel } from "./components/mod-list/ModDetailPanel";
@@ -27,6 +28,10 @@ class App {
   private exportConfig: ModsConfig | null = null;
   /** UYGULA çift tıklama kilidi (IS-27) */
   private applying = false;
+  /** Oyun açılışında RimWorld'ün ModsConfig'i sıfırlamasını kısa süre yok say. */
+  private launchGuardUntil = 0;
+  /** İlk tarama bitmeden aktif ID'leri hayalete çevirme. */
+  private libraryReady = false;
   /** Pencere kapatma akışı bir kez çalışsın (IS-26) */
   private closing = false;
   /** IS-57: son yol tespitinin "bulunan/toplam" özeti */
@@ -176,6 +181,11 @@ class App {
               });
             }
 
+            // Aktif listede olup diskte bulunmayan her mod için hayalet kart.
+            this.libraryReady = true;
+            this.ensureActiveGhosts();
+            this.persistActiveRefs();
+
             // Gerçek yükleme bitti — per-panel göstergeleri kapat
             this.updateLoadingProgress(mods.length, mods.length);
             this.hideShelfLoading();
@@ -271,6 +281,8 @@ class App {
 
     // Workspace değişince preset ışıklarını ve aksiyon butonlarını güncelle (senkron durumu)
     modStore.subscribeActiveMods(() => {
+      this.persistActiveRefs();
+      this.ensureActiveGhosts();
       this.renderPresets(profileStore.getProfileNames());
       this.updatePresetActionButtons();
       this.updateUndoRedoButtons();
@@ -281,6 +293,13 @@ class App {
 
     await this.setupUIListeners();
     this.setupSplitters();
+
+    // Varsayılan klasörün o anki hâli: pencere öne gelince ve dakikada bir tara.
+    window.addEventListener("focus", () => { void this.refreshLibraryQuiet(); });
+    window.setInterval(() => {
+      if (!document.hidden) void this.refreshLibraryQuiet();
+    }, 60000);
+    window.addEventListener("rimui:refresh-library", () => { void this.refreshLibraryQuiet(); });
   }
 
   // ============================================================
@@ -534,6 +553,8 @@ class App {
     try {
       const mods = await ModService.scanMods(s.rimworld_mods_path, s.db_path);
       const res = modStore.syncMods(mods);
+      this.ensureActiveGhosts();
+      this.persistActiveRefs();
       if (res.added > 0 || res.removed > 0) {
         Toast.show(i18n.t("toast_library_sync_added").replace("{n}", String(res.added)), "success");
       }
@@ -546,29 +567,86 @@ class App {
     }
   }
 
+  /** Aktif modların ad + workshop ID eşlemesini sakla (silinince yeniden indirmek için). */
+  private persistActiveRefs(): void {
+    if (!this.libraryReady) return;
+    const refs = modStore
+      .getActiveProfileMods()
+      .map(id => modStore.findMod(id))
+      .filter((m): m is ModMetadata => !!m && m.isDead !== true);
+    if (refs.length > 0) modRefStore.saveMany(refs);
+  }
+
+  /** Aktif listede olup diskte bulunmayan modlar için hayalet kayıt üret. */
+  private ensureActiveGhosts(): void {
+    if (!this.libraryReady) return;
+    const live = new Set(
+      modStore
+        .getMods()
+        .filter(m => m.isDead !== true)
+        .map(m => normalizeModId(m.package_id))
+    );
+    for (const rawId of modStore.getActiveProfileMods()) {
+      const id = normalizeModId(rawId);
+      if (live.has(id)) continue;
+      const ref = modRefStore.get(id);
+      modStore.markModAsDead(id, ref?.name, ref?.workshop_id);
+    }
+  }
+
   // RimSort Watchdog: ModsConfig.xml değişikliklerini dinle
   private setupModsConfigWatcher() {
+    let debounceTimer: number | undefined;
+    let latestConfig: ModsConfig | null = null;
+
     listen<ModsConfig>("mods-config-changed", (event) => {
-      const config = event.payload;
-      console.log("ModsConfig.xml degisti (watchdog), aktif modlar:", config.active_mods.length);
+      latestConfig = event.payload;
+      if (debounceTimer !== undefined) window.clearTimeout(debounceTimer);
 
-      const allMods = modStore.getMods();
-      const validActiveMods = config.active_mods.filter(id =>
-        allMods.some(m => m.package_id.toLowerCase() === id.toLowerCase())
-      );
-      
-      modStore.setActiveProfileMods(validActiveMods);
+      // Atomic write tek yazmada birden fazla event üretir; sonuncuyu uygula.
+      debounceTimer = window.setTimeout(() => {
+        debounceTimer = undefined;
+        const config = latestConfig;
+        latestConfig = null;
+        if (!config) return;
 
-      // Aktif profili de güncelle — tutarlılık zinciri (profil eski kalmamalı)
-      const activeProfile = profileStore.getActiveProfile();
-      if (activeProfile) {
-        profileStore.saveActiveToProfile(activeProfile.name, validActiveMods);
-      }
+        // RimWorld, mod yükleme hatasında ModsConfig.xml'i yalnız Core'a
+        // sıfırlayıp yeniden başlıyor. Bu sırada kullanıcının aktif listesini
+        // silme; önceki workspace/profile korunur.
+        const rawActive = config.active_mods;
+        const coreOnly = rawActive.length === 1 &&
+          rawActive[0].toLowerCase() === "ludeon.rimworld";
+        if (coreOnly && Date.now() < this.launchGuardUntil) {
+          console.warn("RimWorld, mod yükleme hatası nedeniyle ModsConfig.xml'i sıfırladı; mevcut liste korundu.");
+          Toast.show(i18n.t("toast_game_reset_config"), "warning");
+          return;
+        }
 
-      Toast.show(
-        i18n.t("toast_config_changed").replace("{count}", String(validActiveMods.length)),
-        "info"
-      );
+        const allMods = modStore.getMods();
+        const validActiveMods = config.active_mods.filter(id =>
+          allMods.some(m => m.package_id.toLowerCase() === id.toLowerCase())
+        );
+
+        // Aynı liste zaten yüklüyse toast/profil yazımı üretme.
+        const current = modStore.getActiveProfileMods();
+        const sameList = current.length === validActiveMods.length &&
+          current.every((id, i) => id === validActiveMods[i]);
+        if (sameList) return;
+
+        console.log("ModsConfig.xml degisti (watchdog), aktif modlar:", validActiveMods.length);
+        modStore.setActiveProfileMods(validActiveMods);
+
+        // Aktif profili de güncelle — tutarlılık zinciri (profil eski kalmamalı)
+        const activeProfile = profileStore.getActiveProfile();
+        if (activeProfile) {
+          profileStore.saveActiveToProfile(activeProfile.name, validActiveMods);
+        }
+
+        Toast.show(
+          i18n.t("toast_config_changed").replace("{count}", String(validActiveMods.length)),
+          "info"
+        );
+      }, 250);
     }).catch(err => {
       console.warn("mods-config-changed event listener kurulamadi:", err);
     });
@@ -2360,6 +2438,9 @@ class App {
         // 1. Workspace'i ModsConfig.xml'e yaz + Default'a işle
         const saved = await this.handleApplyToGame();
         if (!saved) return;
+
+        // Oyun açılışında config'i sıfırlarsa watchdog'un listeyi silmesini engelle.
+        this.launchGuardUntil = Date.now() + 20000;
 
         // 2. Oyunu başlat
         const settings = settingsStore.getSettings();

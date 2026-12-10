@@ -308,15 +308,17 @@ class ModStore {
   }
 
   /** Bir modu ölü olarak işaretle (fiziksel dosyası yok) ve kalıcılaştır */
-  public markModAsDead(packageId: string) {
+  public markModAsDead(packageId: string, displayName?: string, workshopId?: string) {
     const id = normalizeModId(packageId);
     const existing = this.mods.find(m => normalizeModId(m.package_id) === id);
     if (existing) {
       existing.isDead = true;
+      if (displayName?.trim()) existing.name = displayName.trim();
+      if (workshopId?.trim()) existing.workshop_id = workshopId.trim();
     } else {
       this.mods.push({
         package_id: id,
-        name: id,
+        name: displayName?.trim() || id,
         author: "Bilinmiyor",
         version: "",
         description: "Bu mod fiziksel olarak silinmiş.",
@@ -327,6 +329,7 @@ class ModStore {
         load_before: [],
         load_after: [],
         dir_path: "",
+        workshop_id: workshopId?.trim() || undefined,
         isDead: true
       });
     }
@@ -852,8 +855,8 @@ class ModStore {
       });
     }
 
-    // Silinen modlar grubu
-    const deadMods = this.mods.filter(m => m.isDead);
+    // Silinen modlar grubu — aktif rafta hayaleti gösterilenler buraya tekrar düşmez.
+    const deadMods = this.mods.filter(m => m.isDead && !this.activeIdSet.has(normalizeModId(m.package_id)));
     if (deadMods.length > 0) {
       systemGroups.push({
         id: '__dead__',

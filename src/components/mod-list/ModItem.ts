@@ -22,9 +22,26 @@ function createMenuIcon(svg: string): HTMLSpanElement {
 }
 
 function createDivider(): HTMLDivElement {
-  const divider = document.createElement("div");
-  divider.className = "border-t border-slate-700 my-1";
-  return divider;
+  const div = document.createElement("div");
+  div.className = "border-t border-slate-700 my-1";
+  return div;
+}
+
+/** Silinmiş modu workshop ID'siyle (yoksa paket kimliğiyle çözerek) yeniden indirir. */
+async function downloadModByReference(mod: ModMetadata): Promise<void> {
+  const { ModService } = await import("../../services/modService");
+  const { Toast } = await import("../shared/Toast");
+  const { ErrorModal } = await import("../shared/ErrorModal");
+  try {
+    Toast.show(i18n.t("toast_mod_downloading").replace("{name}", mod.name), "info");
+    const workshopId = mod.workshop_id ||
+      await ModService.workshopResolve(mod.package_id, mod.name);
+    if (!workshopId) throw new Error("Workshop ID bulunamadı");
+    await ModService.downloadMod(workshopId);
+    window.dispatchEvent(new CustomEvent("rimui:refresh-library"));
+  } catch (err) {
+    new ErrorModal(i18n.t("error_title"), i18n.t("error_download_failed") + " " + err).open();
+  }
 }
 
 interface CardMenuContext {
@@ -139,17 +156,7 @@ class ModCardMenu {
       const ctx = this.context;
       this.close();
       if (!ctx) return;
-      const mod = ctx.mod;
-      import("../../services/modService").then(({ ModService }) => {
-        import("../../components/shared/Toast").then(({ Toast }) => {
-          Toast.show(i18n.t("toast_mod_downloading").replace("{name}", mod.name), "info");
-        });
-        ModService.downloadMod(mod.package_id).catch(err => {
-          import("../../components/shared/ErrorModal").then(({ ErrorModal }) => {
-            new ErrorModal(i18n.t("error_title"), i18n.t("error_download_failed") + " " + err).open();
-          });
-        });
-      });
+      void downloadModByReference(ctx.mod);
     });
     menu.appendChild(downloadItem);
     menu.appendChild(createDivider());
@@ -392,6 +399,7 @@ export class ModItem {
   private metaPackage: HTMLSpanElement;
   private metaVersion: HTMLSpanElement;
   private metaAuthor: HTMLSpanElement;
+  private downloadBtn: HTMLButtonElement;
   private actionsTrigger: HTMLElement;
 
   private mod: ModMetadata;
@@ -481,6 +489,19 @@ export class ModItem {
     mainContent.appendChild(this.statusIndicator);
     mainContent.appendChild(info);
 
+    // Silinmiş mod için görünür yeniden indirme düğmesi (yalnız dead modda).
+    this.downloadBtn = document.createElement("button");
+    this.downloadBtn.type = "button";
+    this.downloadBtn.className = "mod-actions-trigger shrink-0 flex items-center justify-center w-6 h-6 text-rust hover:text-white rounded-sm hover:bg-slate-700/60 transition-colors duration-100 cursor-pointer";
+    this.downloadBtn.innerHTML = ICON_DOWNLOAD;
+    this.downloadBtn.title = i18n.t("mod_download");
+    this.downloadBtn.setAttribute("aria-label", i18n.t("mod_download"));
+    this.downloadBtn.style.display = "none";
+    this.downloadBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      void downloadModByReference(this.mod);
+    });
+
     // Actions trigger (⋮) — menünün kendisi kartta taşınmaz
     this.actionsTrigger = document.createElement("div");
     this.actionsTrigger.className = "mod-actions-trigger shrink-0 flex items-center justify-center w-6 h-6 text-slate-500 hover:text-slate-200 rounded-sm hover:bg-slate-700/60 transition-colors duration-100 cursor-pointer";
@@ -511,6 +532,7 @@ export class ModItem {
     });
 
     this.element.appendChild(mainContent);
+    this.element.appendChild(this.downloadBtn);
     this.element.appendChild(this.actionsTrigger);
 
     this.update(mod, isActive, groupName);
@@ -538,6 +560,7 @@ export class ModItem {
     this.nameEl.classList.toggle("line-through", mod.isDead === true);
 
     this.deadBadge.style.display = mod.isDead === true ? "" : "none";
+    this.downloadBtn.style.display = mod.isDead === true ? "" : "none";
     this.externalBadge.style.display = mod.isExternal === true ? "" : "none";
     this.dlcBadge.style.display = mod.isDlc === true ? "" : "none";
     const activeDependentCount = modStore.getActiveDependentCount(mod.package_id);
