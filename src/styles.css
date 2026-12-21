@@ -347,8 +347,6 @@ body {
   justify-content: center;
   /* Mikro karartma + arka plan blur — tamamen opak DEĞİL */
   background: rgba(2, 6, 23, 0.55);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
 }
 
 .industrial-popup {
@@ -945,7 +943,6 @@ body {
 }
 
 #mod-search:focus {
-  box-shadow: 0 0 10px rgba(179, 93, 45, 0.2);
 }
 
 /* --- MOD LİSTESİ RAF PANELLERİ — Fiziksel Derinlik ve Doku --- */
@@ -996,7 +993,6 @@ body {
   border-top-color: #b35d2d;
   border-right-color: rgba(179, 93, 45, 0.5);
   animation: app-spin 0.75s linear infinite;
-  box-shadow: 0 0 18px rgba(179, 93, 45, 0.25);
 }
 @keyframes app-spin {
   to { transform: rotate(360deg); }
@@ -1053,7 +1049,6 @@ body {
 }
 .skeleton-step-dot.active {
   background: #b35d2d;
-  box-shadow: 0 0 6px rgba(179, 93, 45, 0.7);
 }
 /* Raf başlığındaki elle yenileme düğmesi */
 .shelf-refresh-btn {
@@ -1170,7 +1165,7 @@ body {
   border-radius: 1px;
   margin: 2px 6px;
   pointer-events: none;
-  box-shadow: 0 0 0 1px rgba(209, 122, 77, 0.35), 0 0 10px rgba(209, 122, 77, 0.55);
+  box-shadow: 0 0 0 1px rgba(209, 122, 77, 0.35);
 }
 
 /* --- GRUP HEADER — Akordiyon Stili --- */

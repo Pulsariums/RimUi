@@ -1530,7 +1530,7 @@ class App {
           const sep = document.createElement("span");
           sep.textContent = " · ";
           const missingSpan = document.createElement("span");
-          missingSpan.className = "text-amber-400";
+          missingSpan.className = "text-rust-light";
           missingSpan.textContent = `✗ ${missing.length} ${i18n.t('preset_import_missing')}`;
           const fileSpan = document.createElement("span");
           fileSpan.className = "block text-slate-400 mt-1";
@@ -2569,7 +2569,7 @@ class App {
         <div class="industrial-popup w-[430px] max-w-[calc(100vw-48px)]" role="dialog" aria-modal="true">
           <h3>${i18n.t('popup_unsaved_title')}</h3>
           <p id="close-desc" class="text-xs text-slate-400 leading-relaxed mb-2"></p>
-          <p id="close-downloads" class="hidden text-[11px] font-mono text-amber-400 mb-2"></p>
+          <p id="close-downloads" class="hidden text-[11px] font-mono text-rust-light mb-2"></p>
           <p class="text-[10px] font-mono text-slate-400 mb-0">${i18n.t('popup_esc_cancel')}</p>
           <div class="industrial-popup-actions">
             <button type="button" class="btn-confirm" id="close-save">${i18n.t('btn_save_exit')}</button>

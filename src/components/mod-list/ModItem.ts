@@ -1,3 +1,4 @@
+import { confirmDelete } from "../shared/ConfirmModal";
 import { ModMetadata } from "../../types";
 import { modStore } from "../../store";
 import { i18n } from "../../services/i18nService";
@@ -229,13 +230,13 @@ class ModCardMenu {
     deleteLabel.setAttribute("data-i18n", "mod_delete");
     deleteLabel.textContent = i18n.t("mod_delete");
     deleteItem.appendChild(deleteLabel);
-    deleteItem.addEventListener("click", (e) => {
+    deleteItem.addEventListener("click", async (e) => {
       e.stopPropagation();
       const ctx = this.context;
       this.close();
       if (!ctx) return;
       const mod = ctx.mod;
-      if (confirm(i18n.t("mod_delete_confirm").replace("{name}", mod.name))) {
+      if (await confirmDelete(i18n.t("mod_delete_confirm").replace("{name}", mod.name))) {
         import("../../services/modService").then(async ({ ModService }) => {
           try {
             await ModService.deleteMod(mod.package_id);

@@ -383,7 +383,7 @@ class SettingsApp {
             </div>
             <div class="flex space-x-2">
               <button id="btn-detect-paths" class="px-4 py-2 bg-slate-800 border border-slate-700/50 text-[10px] font-mono hover:bg-slate-700 rounded transition-colors text-slate-400 hover:text-slate-100">${i18n.t("settings_auto_detect")}</button>
-              <button id="btn-save-paths" class="px-4 py-2 bg-amber-600/80 border border-amber-700/50 text-[10px] font-mono font-bold hover:bg-amber-600 rounded transition-colors text-slate-100">${i18n.t("settings_save")}</button>
+              <button id="btn-save-paths" class="px-4 py-2 bg-rust/80 border border-rust/50 text-[10px] font-mono font-bold hover:bg-rust rounded transition-colors text-slate-100">${i18n.t("settings_save")}</button>
             </div>
           </div>
         `;
@@ -452,7 +452,7 @@ class SettingsApp {
             <div>
               <label class="block text-xs font-mono text-slate-500 mb-2">${i18n.t("settings_history_limit_label")}</label>
               <p class="text-[10px] text-slate-600 mb-3">${i18n.t("settings_history_limit_hint")}</p>
-              <select id="select-history-limit" class="w-full max-w-xs bg-slate-900 border border-slate-700/40 px-3 py-2 text-xs font-mono text-slate-300 rounded focus:outline-none focus:border-amber-500">
+              <select id="select-history-limit" class="w-full max-w-xs bg-slate-900 border border-slate-700/40 px-3 py-2 text-xs font-mono text-slate-300 rounded focus:outline-none focus:border-rust">
                 <option value="10">${i18n.t("settings_history_step_option").replace("{n}", "10")}</option>
                 <option value="20">${i18n.t("settings_history_step_option").replace("{n}", "20")}</option>
                 <option value="30">${i18n.t("settings_history_step_option").replace("{n}", "30")}</option>
@@ -830,7 +830,7 @@ class SettingsApp {
         msg.textContent = text;
         msg.classList.toggle("hidden", !text);
         msg.classList.toggle("text-red-400", !!error);
-        msg.classList.toggle("text-amber-400", !error && !!warning);
+        msg.classList.toggle("text-rust-light", !error && !!warning);
       }
     });
   }
@@ -1109,7 +1109,7 @@ class SettingsApp {
         spec.variant === "danger"
           ? "bg-red-900/30 border-red-800/50 text-red-400 hover:bg-red-900/60 hover:text-red-300"
           : spec.variant === "primary"
-            ? "bg-amber-600/80 border-amber-700/50 text-slate-100 hover:bg-amber-600"
+            ? "bg-rust/80 border-rust/50 text-slate-100 hover:bg-rust"
             : "bg-slate-800 border-slate-700/50 text-slate-400 hover:bg-slate-700 hover:text-slate-100"
       }`;
       btn.addEventListener("click", () => this.closeDialog(spec.value));
