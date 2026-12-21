@@ -9,6 +9,7 @@ import { ModList } from "./components/mod-list/ModList";
 import { ModDetailPanel } from "./components/mod-list/ModDetailPanel";
 import { Toast } from "./components/shared/Toast";
 import { i18n } from "./services/i18nService";
+import { findUpdate } from "./services/updater";
 import { windowManager } from "./services/windowManager";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { listen } from "@tauri-apps/api/event";
@@ -3005,4 +3006,8 @@ class App {
 
 window.addEventListener("DOMContentLoaded", () => {
   new App();
+  // Açılışta sessiz sürüm kontrolü: hata (ağ yok, sürüm yok) kullanıcıya gösterilmez
+  findUpdate()
+    .then((u) => u && Toast.show(i18n.t("update_available").replace("{v}", u.version), "info"))
+    .catch(() => {});
 });

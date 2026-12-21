@@ -505,5 +505,12 @@
   "toast_mods_path_missing": "The RimWorld Mods path is not set.",
   "dlc_group": "DLCs",
   "dead_group": "DELETED MODS",
-  "deps_auto_activated": "{n} dependencies were activated automatically."
+  "deps_auto_activated": "{n} dependencies were activated automatically.",
+  "update_check": "CHECK FOR UPDATES",
+  "update_checking": "Checking…",
+  "update_latest": "You are up to date.",
+  "update_available": "New version available: v{v}",
+  "update_install": "INSTALL AND RESTART",
+  "update_installing": "Downloading and installing…",
+  "update_failed": "Update failed"
 }

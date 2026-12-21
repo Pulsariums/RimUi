@@ -505,5 +505,12 @@
   "toast_mods_path_missing": "Der RimWorld-Mods-Pfad ist nicht festgelegt.",
   "dlc_group": "DLCs",
   "dead_group": "GELÖSCHTE MODS",
-  "deps_auto_activated": "{n} Abhängigkeiten wurden automatisch aktiviert."
+  "deps_auto_activated": "{n} Abhängigkeiten wurden automatisch aktiviert.",
+  "update_check": "NACH UPDATES SUCHEN",
+  "update_checking": "Wird geprüft…",
+  "update_latest": "Die App ist aktuell.",
+  "update_available": "Neue Version verfügbar: v{v}",
+  "update_install": "INSTALLIEREN UND NEU STARTEN",
+  "update_installing": "Wird heruntergeladen und installiert…",
+  "update_failed": "Update fehlgeschlagen"
 }

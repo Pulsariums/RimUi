@@ -6,6 +6,8 @@
   "permissions": [
     "core:default",
     "dialog:default",
+    "updater:default",
+    "process:allow-restart",
     "opener:default",
     "core:window:default",
     "core:window:allow-create",

@@ -505,5 +505,12 @@
   "toast_mods_path_missing": "RimWorld Mods yolu ayarlı değil.",
   "dlc_group": "DLC'LER",
   "dead_group": "SİLİNEN MODLAR",
-  "deps_auto_activated": "{n} bağımlılık otomatik aktifleştirildi."
+  "deps_auto_activated": "{n} bağımlılık otomatik aktifleştirildi.",
+  "update_check": "GÜNCELLEME DENETLE",
+  "update_checking": "Denetleniyor…",
+  "update_latest": "Uygulama güncel.",
+  "update_available": "Yeni sürüm hazır: v{v}",
+  "update_install": "KUR VE YENİDEN BAŞLAT",
+  "update_installing": "İndiriliyor ve kuruluyor…",
+  "update_failed": "Güncelleme başarısız"
 }

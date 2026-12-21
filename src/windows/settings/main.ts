@@ -7,6 +7,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { ModService } from "../../services/modService";
 import { settingsStore, applyFontPreference } from "../../store/settingsStore";
 import { profileStore } from "../../store/profileStore";
+import { getVersion } from "@tauri-apps/api/app";
+import { findUpdate, installUpdate } from "../../services/updater";
 import { Toast } from "../../components/shared/Toast";
 import { i18n } from "../../services/i18nService";
 
@@ -486,16 +488,21 @@ class SettingsApp {
           <p class="text-[10px] text-slate-600 mb-4 leading-relaxed">${i18n.t("settings_about_desc")}</p>
           <div class="space-y-3 text-xs font-mono text-slate-500">
             <p><span class="text-slate-400">${i18n.t("settings_about_app")}:</span> RimUI</p>
-            <p><span class="text-slate-400">${i18n.t("settings_about_version")}:</span> v1.0.6</p>
+            <p><span class="text-slate-400">${i18n.t("settings_about_version")}:</span> <span id="app-version"></span></p>
             <p><span class="text-slate-400">${i18n.t("settings_about_infra")}:</span> Tauri v2 + Vite 6 + Tailwind v4</p>
             <p><span class="text-slate-400">${i18n.t("settings_about_dev")}:</span> Pulsar</p>
             <p><span class="text-slate-400">GitHub:</span> <a id="btn-open-github" href="https://github.com/Pulsariums/RimUi" target="_blank" rel="noopener noreferrer" class="text-rust-light hover:underline">Pulsariums/RimUi</a></p>
+          </div>
+          <div class="flex items-center gap-3 mt-4">
+            <button id="btn-check-update" class="px-4 py-2 bg-slate-800 border border-slate-700/50 text-[10px] font-mono hover:bg-slate-700 rounded transition-colors text-slate-400 hover:text-slate-100">${i18n.t("update_check")}</button>
+            <span id="update-status" class="text-[10px] font-mono text-slate-400" role="status"></span>
           </div>
         `;
         content.querySelector("#btn-open-github")?.addEventListener("click", (e) => {
           e.preventDefault();
           void openUrl("https://github.com/Pulsariums/RimUi");
         });
+        this.bindUpdater();
         break;
     }
   }
@@ -521,6 +528,37 @@ class SettingsApp {
     } catch {
       return undefined;
     }
+  }
+
+  private bindUpdater() {
+    void getVersion().then((v) => {
+      const el = document.getElementById("app-version");
+      if (el) el.textContent = `v${v}`;
+    });
+    const btn = document.getElementById("btn-check-update") as HTMLButtonElement | null;
+    const status = document.getElementById("update-status");
+    if (!btn || !status) return;
+    let pending: Awaited<ReturnType<typeof findUpdate>> = null;
+    btn.addEventListener("click", async () => {
+      btn.disabled = true;
+      try {
+        if (pending) {
+          status.textContent = i18n.t("update_installing");
+          await installUpdate(pending);
+          return;
+        }
+        status.textContent = i18n.t("update_checking");
+        pending = await findUpdate();
+        status.textContent = pending
+          ? i18n.t("update_available").replace("{v}", pending.version)
+          : i18n.t("update_latest");
+        if (pending) btn.textContent = i18n.t("update_install");
+      } catch (e) {
+        status.textContent = `${i18n.t("update_failed")}: ${e}`;
+      } finally {
+        btn.disabled = false;
+      }
+    });
   }
 
   private bindPathControls() {

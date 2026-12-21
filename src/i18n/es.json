@@ -505,5 +505,12 @@
   "toast_mods_path_missing": "La ruta de RimWorld Mods no está configurada.",
   "dlc_group": "DLCs",
   "dead_group": "MODS ELIMINADOS",
-  "deps_auto_activated": "{n} dependencias se activaron automáticamente."
+  "deps_auto_activated": "{n} dependencias se activaron automáticamente.",
+  "update_check": "BUSCAR ACTUALIZACIONES",
+  "update_checking": "Comprobando…",
+  "update_latest": "La aplicación está actualizada.",
+  "update_available": "Nueva versión disponible: v{v}",
+  "update_install": "INSTALAR Y REINICIAR",
+  "update_installing": "Descargando e instalando…",
+  "update_failed": "Error al actualizar"
 }

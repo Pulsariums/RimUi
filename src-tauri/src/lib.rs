@@ -344,6 +344,8 @@ pub fn run() {
         .plugin(tauri_plugin_single_instance::init(|_app, _args, _cwd| {}))
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init())
         .setup(|app| {
             // RimSort Watchdog: ModsConfig.xml değişikliklerini izle
             // Config yolunu detect_rimworld_paths mantığıyla bul

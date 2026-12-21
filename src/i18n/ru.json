@@ -505,5 +505,12 @@
   "toast_mods_path_missing": "Путь RimWorld Mods не задан.",
   "dlc_group": "DLC",
   "dead_group": "УДАЛЁННЫЕ МОДЫ",
-  "deps_auto_activated": "{n} зависимостей активированы автоматически."
+  "deps_auto_activated": "{n} зависимостей активированы автоматически.",
+  "update_check": "ПРОВЕРИТЬ ОБНОВЛЕНИЯ",
+  "update_checking": "Проверка…",
+  "update_latest": "Установлена последняя версия.",
+  "update_available": "Доступна новая версия: v{v}",
+  "update_install": "УСТАНОВИТЬ И ПЕРЕЗАПУСТИТЬ",
+  "update_installing": "Загрузка и установка…",
+  "update_failed": "Не удалось обновить"
 }

@@ -505,5 +505,12 @@
   "toast_mods_path_missing": "Le chemin RimWorld Mods n'est pas défini.",
   "dlc_group": "DLC",
   "dead_group": "MODS SUPPRIMÉS",
-  "deps_auto_activated": "{n} dépendances ont été activées automatiquement."
+  "deps_auto_activated": "{n} dépendances ont été activées automatiquement.",
+  "update_check": "VÉRIFIER LES MISES À JOUR",
+  "update_checking": "Vérification…",
+  "update_latest": "L’application est à jour.",
+  "update_available": "Nouvelle version disponible : v{v}",
+  "update_install": "INSTALLER ET REDÉMARRER",
+  "update_installing": "Téléchargement et installation…",
+  "update_failed": "Échec de la mise à jour"
 }
