@@ -4,7 +4,7 @@
 
 RimUI 1300'den fazla modu iki rafta yönetir, yükleme sırasını bağımlılıklara göre korur; profil, Steam Atölye tarayıcısı ve altı dili tek bir yerel pencerede birleştirir. Büyük listeler için tasarlandı: tarama, sıralama ve çizim akıcı kalır.
 
-**Dil:** [English](https://github.com/Pulsariums/RimUi#readme) · [Türkçe](https://github.com/Pulsariums/RimUi/tree/tr#readme) · [Deutsch](https://github.com/Pulsariums/RimUi/tree/de#readme) · [Français](https://github.com/Pulsariums/RimUi/tree/fr#readme) · [Español](https://github.com/Pulsariums/RimUi/tree/es#readme) · [Русский](https://github.com/Pulsariums/RimUi/tree/ru#readme)
+**Dil:** [English](README.md) · [Türkçe](README.tr.md) · [Deutsch](README.de.md) · [Français](README.fr.md) · [Español](README.es.md) · [Русский](README.ru.md)
 
 ## İndirme
 

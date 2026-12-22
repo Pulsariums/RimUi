@@ -4,7 +4,7 @@
 
 RimUI manages 1,300+ mods on two shelves, keeps the load order dependency-aware, and combines profiles, a Steam Workshop browser and six languages in one native window. Built for large lists: scanning, sorting and rendering stay responsive.
 
-**Language:** [English](https://github.com/Pulsariums/RimUi#readme) · [Türkçe](https://github.com/Pulsariums/RimUi/tree/tr#readme) · [Deutsch](https://github.com/Pulsariums/RimUi/tree/de#readme) · [Français](https://github.com/Pulsariums/RimUi/tree/fr#readme) · [Español](https://github.com/Pulsariums/RimUi/tree/es#readme) · [Русский](https://github.com/Pulsariums/RimUi/tree/ru#readme)
+**Language:** [English](README.md) · [Türkçe](README.tr.md) · [Deutsch](README.de.md) · [Français](README.fr.md) · [Español](README.es.md) · [Русский](README.ru.md)
 
 ## Download
 
