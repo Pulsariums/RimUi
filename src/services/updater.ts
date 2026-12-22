@@ -7,6 +7,8 @@ const RELEASES_PAGE = "https://github.com/Pulsariums/RimUi/releases/latest";
 
 export interface AvailableUpdate {
   version: string;
+  /** Sürüm notundaki maddeler (İngilizce). */
+  notes: string[];
 }
 
 export function isNewer(candidate: string, current: string): boolean {
@@ -22,9 +24,9 @@ export function isNewer(candidate: string, current: string): boolean {
 export async function findUpdate(): Promise<AvailableUpdate | null> {
   const res = await fetch(LATEST_API, { headers: { Accept: "application/vnd.github+json" } });
   if (!res.ok) throw new Error(`GitHub HTTP ${res.status}`);
-  const { tag_name } = (await res.json()) as { tag_name: string };
+  const { tag_name, body } = (await res.json()) as { tag_name: string; body?: string };
   const version = tag_name.replace(/^v/, "");
-  return isNewer(version, await getVersion()) ? { version } : null;
+  return isNewer(version, await getVersion()) ? { version, notes: [...(body ?? "").matchAll(/^- (.+)$/gm)].map(m => m[1].replace(/[*`]/g, "")) } : null;
 }
 
 /**

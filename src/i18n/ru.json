@@ -650,5 +650,10 @@
   "export_size": "Размер файла: {size}",
   "export_size_most": "Размер файла: не более {size}; после сжатия меньше.",
   "export_size_working": "Вычисляется размер…",
-  "export_unpackable": "Не установлено: {n}; их файлы не войдут."
+  "export_unpackable": "Не установлено: {n}; их файлы не войдут.",
+  "update_mute": "Больше не показывать (до следующего обновления)",
+  "update_later": "ПОЗЖЕ",
+  "reports_no_version": "версия не указана",
+  "reports_copy_date": "установлен:",
+  "reports_copy_gone": "Этой папки больше нет; проблема решена."
 }

@@ -20,6 +20,8 @@ pub struct LibraryItem {
     pub package_id: String,
     pub name: String,
     pub author: String,
+    /// Modun kendi sürüm numarası; çoğu mod yazmaz.
+    pub version: String,
     pub supported_versions: Vec<String>,
     pub modified_ms: u64,
     pub workshop_id: String,
@@ -127,6 +129,7 @@ fn describe(path: &Path) -> LibraryItem {
         path: path.to_string_lossy().into_owned(),
         package_id: String::new(),
         author: String::new(),
+        version: String::new(),
         supported_versions: Vec::new(),
         modified_ms: modified_ms(path),
         workshop_id: workshop_id_of(path),
@@ -137,6 +140,7 @@ fn describe(path: &Path) -> LibraryItem {
             item.package_id = m.package_id;
             item.name = m.name;
             item.author = m.author;
+            item.version = m.version;
             item.supported_versions = m.supported_versions;
         }
         Err(e) => item.problem = e,

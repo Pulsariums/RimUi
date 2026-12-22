@@ -650,5 +650,10 @@
   "export_size": "Dateigröße: {size}",
   "export_size_most": "Dateigröße: höchstens {size}; durch Komprimierung kleiner.",
   "export_size_working": "Dateigröße wird berechnet…",
-  "export_unpackable": "{n} Mods sind nicht installiert; ihre Dateien fehlen."
+  "export_unpackable": "{n} Mods sind nicht installiert; ihre Dateien fehlen.",
+  "update_mute": "Nicht mehr anzeigen (bis zum nächsten Update)",
+  "update_later": "SPÄTER",
+  "reports_no_version": "keine Version angegeben",
+  "reports_copy_date": "installiert:",
+  "reports_copy_gone": "Dieser Ordner existiert nicht mehr; Problem gelöst."
 }

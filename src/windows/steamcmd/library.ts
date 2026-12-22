@@ -238,7 +238,7 @@ export class LibraryView {
     meta.className = "lib-meta";
     // Kopyaları ayırt eden çoğu zaman Atölyedeki başlıktır ("[Deprecated] …" gibi).
     const steamTitle = record?.title && record.title !== item.name ? `Steam: ${record.title}` : "";
-    meta.textContent = [steamTitle, item.author, item.package_id, item.folder !== item.package_id ? item.folder : "", item.supported_versions.join(", ")]
+    meta.textContent = [steamTitle, item.version && `v${item.version}`, item.author, item.package_id, item.folder !== item.package_id ? item.folder : "", item.supported_versions.join(", ")]
       .filter(Boolean)
       .join(" · ");
     info.append(name, meta);

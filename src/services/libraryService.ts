@@ -12,6 +12,7 @@ export interface LibraryItem {
   package_id: string;
   name: string;
   author: string;
+  version: string;
   supported_versions: string[];
   modified_ms: number;
   /** Klasör adından veya PublishedFileId.txt dosyasından; Atölye modu değilse boş. */

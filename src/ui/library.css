@@ -166,22 +166,6 @@ select[data-ui-select] { display: none; }
 .report-card-note { font-size: 11px; color: var(--color-red-400); }
 .report-card-count { margin-left: auto; font-size: 11px; color: var(--color-slate-500); }
 .report-card-text { margin: 7px 0 0; font-size: 12px; line-height: 1.55; color: var(--color-slate-300); }
-.report-folder {
-  display: block;
-  max-width: 100%;
-  margin-top: 6px;
-  padding: 5px 10px;
-  border: 1px solid var(--color-slate-700);
-  border-radius: 6px;
-  background: var(--color-slate-950);
-  color: var(--color-slate-300);
-  font-family: var(--font-mono);
-  font-size: 11px;
-  text-align: left;
-  overflow-wrap: anywhere;
-  cursor: pointer;
-}
-.report-folder:hover { border-color: var(--color-rust-light); color: var(--color-rust-light); }
 .report-raw { margin-top: 9px; font-size: 11px; color: var(--color-slate-500); }
 .report-raw summary { cursor: pointer; }
 .report-raw pre {
@@ -411,9 +395,6 @@ select[data-ui-select] { display: none; }
 .detail-btn-update:disabled { opacity: 0.6; cursor: default; }
 .detail-btn-update svg { width: 14px; height: 14px; }
 
-/* Oyun sırasında art arda duran grup: üyeler içeriden başlar, sonraki modla karışmaz. */
-.mod-card.is-in-run { margin-left: 14px; }
-
 /* Dışa aktarma penceresi */
 .export-format, .export-option { display: flex; gap: 10px; align-items: flex-start; padding: 9px 12px; border: 1px solid var(--color-slate-700); border-radius: 8px; cursor: pointer; }
 .export-formats { display: flex; flex-direction: column; gap: 6px; }
@@ -426,3 +407,14 @@ select[data-ui-select] { display: none; }
 .export-option { padding: 7px 12px; font-size: 12px; color: var(--color-slate-200); }
 .export-option.is-off { opacity: 0.5; cursor: default; }
 .export-size { margin: 12px 0 0; font-size: 12px; color: var(--color-slate-300); }
+
+/* Güncelleme penceresi */
+.update-notes { max-height: 38vh; margin: 0 0 12px; padding: 0 0 0 18px; overflow: hidden auto; list-style: disc; font-size: 12px; line-height: 1.55; color: var(--color-slate-300); }
+.update-notes li { margin-bottom: 4px; }
+.update-status { margin: 0 0 12px; font-size: 12px; color: var(--color-rust-light); overflow-wrap: anywhere; }
+
+/* Hata sayfasında modun kopyaları */
+.report-copy { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 6px; padding: 8px 10px; border: 1px solid var(--color-slate-700); border-radius: 8px; background: var(--color-slate-950); }
+.report-copy-info { flex: 1 1 260px; min-width: 0; font-size: 12px; color: var(--color-slate-100); overflow-wrap: anywhere; }
+.report-copy-info small { display: block; margin-top: 2px; font-family: var(--font-mono); font-size: 10px; color: var(--color-slate-500); }
+.report-copy.is-gone { opacity: 0.55; }

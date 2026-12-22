@@ -3,6 +3,10 @@ import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { Toast } from "../../components/shared/Toast";
 import { i18n } from "../../services/i18nService";
 import { ModService } from "../../services/modService";
+import { emit } from "@tauri-apps/api/event";
+import { confirmDelete } from "../../components/shared/ConfirmModal";
+import { LibraryService, type LibraryItem } from "../../services/libraryService";
+import { fetchWorkshopRecords, formatDate as formatDay, type WorkshopRecord } from "../../services/workshopRecords";
 import { windowManager } from "../../services/windowManager";
 import { settingsStore } from "../../store/settingsStore";
 import { normalizeModId } from "../../utils/modId";
@@ -168,6 +172,61 @@ async function showAnalysis(page: HTMLElement, report: Report): Promise<void> {
   }
 }
 
+/** Modun kopyaları: hangisinin kalacağına karar vermek için sürüm, tarih ve Atölye başlığı; yanında silme. */
+async function showCopies(host: HTMLElement, folders: string[]): Promise<void> {
+  const same = (a: string, b: string) => a.replace(/\\/g, "/").toLowerCase() === b.replace(/\\/g, "/").toLowerCase();
+  let items: LibraryItem[] = [];
+  let records: Record<string, WorkshopRecord> = {};
+  try {
+    items = (await LibraryService.list()).filter(i => folders.some(f => same(f, i.path)));
+    records = await fetchWorkshopRecords(items.map(i => i.workshop_id));
+  } catch (err) {
+    console.warn("Kopya bilgisi eksik:", err);
+  }
+  const lang = i18n.getCurrentLang();
+  for (const folder of folders) {
+    const item = items.find(i => same(folder, i.path));
+    const row = el("div", "report-copy");
+    const info = el("div", "report-copy-info");
+    const record = item && records[item.workshop_id];
+    const newest = item && [...item.supported_versions].pop();
+    info.append(
+      item
+        ? [
+            record?.title || item.name,
+            item.version ? `v${item.version}` : i18n.t("reports_no_version"),
+            newest ? `RimWorld ${newest}` : "",
+            `${i18n.t("reports_copy_date")} ${formatDay(record?.installed_version || item.modified_ms / 1000, lang)}`
+          ].filter(Boolean).join(" · ")
+        : i18n.t("reports_copy_gone"),
+      el("small", "", folder)
+    );
+    row.append(info);
+    row.classList.toggle("is-gone", !item);
+    if (item) {
+      const show = el("button", "lib-act", i18n.t("reports_open_folder"));
+      show.type = "button";
+      show.addEventListener("click", () => void revealItemInDir(item.path).catch(err => Toast.show(String(err), "error")));
+      const remove = el("button", "lib-act is-danger", i18n.t("lib_delete"));
+      remove.type = "button";
+      remove.addEventListener("click", async () => {
+        if (!(await confirmDelete(i18n.t("lib_delete_confirm").replace("{n}", "1")))) return;
+        try {
+          const [failed] = await LibraryService.remove([item.path]);
+          if (failed) throw new Error(failed[1]);
+          await emit("mods-library-changed", {});
+          host.replaceChildren();
+          await showCopies(host, folders);
+        } catch (err) {
+          Toast.show(err instanceof Error ? err.message : String(err), "error");
+        }
+      });
+      row.append(show, remove);
+    }
+    host.append(row);
+  }
+}
+
 /** Kütüphanede çözülebilen türler ve orada açılacak süzgeç. */
 const LIBRARY_FILTER: Record<string, string> = { duplicate: "duplicate", bad_about: "broken", newer_game: "newer" };
 
@@ -189,16 +248,13 @@ function card(title: string, note: string, kinds: string[], issues: Issue[]): HT
     box.append(line);
   }
 
-  // Kopyanın hangi klasörlerde olduğu doğrudan gösterilir ve açılır.
   const folders = issues
     .filter(i => i.kind === "duplicate")
     .flatMap(i => i.detail.split("\n").map(l => l.trim()).filter(l => /^([A-Za-z]:[\\/]|\/)/.test(l)));
-  for (const folder of new Set(folders)) {
-    const open = el("button", "report-folder", folder);
-    open.type = "button";
-    open.title = i18n.t("reports_open_folder");
-    open.addEventListener("click", () => void revealItemInDir(folder).catch(err => Toast.show(String(err), "error")));
-    box.append(open);
+  if (folders.length > 0) {
+    const copies = el("div", "");
+    box.append(copies);
+    void showCopies(copies, [...new Set(folders)]);
   }
 
   const filter = Object.entries(LIBRARY_FILTER).find(([kind]) => kinds.includes(kind))?.[1];

@@ -1170,7 +1170,6 @@ export class ModList {
         const run = runs.get(id);
         if (run && !this.isExpanded(run, targetActive)) return;
         const el = this.getOrCreateModElement(m, targetActive, groupNameById);
-        el.classList.toggle('is-in-run', !!run);
         orderedElements.push({ type: 'mod', id, el });
       });
       this.syncDOM(container, orderedElements);
@@ -1210,7 +1209,6 @@ export class ModList {
         groupMods.forEach(m => {
           const modId = normalizeModId(m.package_id);
           const modEl = this.getOrCreateModElement(m, targetActive, groupNameById);
-          modEl.classList.remove('is-in-run');
           orderedElements.push({ type: 'mod', id: modId, el: modEl });
           groupedIds.add(modId);
         });
@@ -1235,7 +1233,6 @@ export class ModList {
 
     ungroupedMods.forEach(m => {
       const modEl = this.getOrCreateModElement(m, targetActive, groupNameById);
-      modEl.classList.remove('is-in-run');
       orderedElements.push({ type: 'mod', id: normalizeModId(m.package_id), el: modEl });
     });
 

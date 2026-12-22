@@ -10,13 +10,13 @@ import { ModDetailPanel } from "./components/mod-list/ModDetailPanel";
 import { Toast } from "./components/shared/Toast";
 import { i18n } from "./services/i18nService";
 import { getVersion } from "@tauri-apps/api/app";
-import { findUpdate } from "./services/updater";
 import { LINK_ICON } from "./ui/sourceIcons";
 import { gameVersion, needsNewerGame, newestVersion } from "./services/gameVersion";
 import { approveDownloads } from "./ui/downloadGuard";
 import { toggleHistoryMenu } from "./ui/historyMenu";
 import { workshopStatus } from "./components/mod-list/workshopStatus";
 import { showExportDialog } from "./ui/exportDialog";
+import { offerUpdate } from "./ui/updateDialog";
 import { importMods, setupModDrop } from "./ui/importMods";
 import { openModPage, type PackPreset } from "./services/libraryService";
 import { confirmAction } from "./components/shared/ConfirmModal";
@@ -2658,8 +2658,5 @@ window.addEventListener("DOMContentLoaded", () => {
     const brand = document.getElementById("app-brand");
     if (brand) brand.textContent = `RIMUI // v${v}`;
   });
-  // Açılışta sessiz sürüm kontrolü: hata (ağ yok, sürüm yok) kullanıcıya gösterilmez
-  findUpdate()
-    .then((u) => u && Toast.show(i18n.t("update_available").replace("{v}", u.version), "info"))
-    .catch(() => {});
+  void offerUpdate();
 });

@@ -527,7 +527,7 @@
   "launch_with_deps": "EKLE VE BAŞLAT",
   "launch_without_deps": "EKLEMEDEN BAŞLAT",
   "issue_duplicate": "İki kez kurulu",
-  "issue_duplicate_help": "Aynı mod iki klasörde var; oyun birini yok sayar; hangisini kullandığı belli olmaz. Klasörlerden birini sil.",
+  "issue_duplicate_help": "Aynı mod iki klasörde var; oyun birini yok sayar. Eski veya kullanılmayan kopyayı sil.",
   "issue_bad_about": "Tanıtım dosyası bozuk",
   "issue_bad_about_help": "Modun About.xml dosyasında kimlik eksik veya geçersiz; oyun onu düzgün tanıyamaz. Çoğu zaman çok eski bir moddur. Güncelle veya sil.",
   "issue_dlc_files": "DLC dosyaları eksik veya eski",
@@ -650,5 +650,10 @@
   "export_size": "Dosya boyutu: {size}",
   "export_size_most": "Dosya boyutu: en çok {size}; sıkıştırıldığı için daha küçük çıkar.",
   "export_size_working": "Dosya boyutu hesaplanıyor…",
-  "export_unpackable": "{n} mod yüklü olmadığı için dosyası eklenemez."
+  "export_unpackable": "{n} mod yüklü olmadığı için dosyası eklenemez.",
+  "update_mute": "Bunu bir daha gösterme (sonraki güncellemeye kadar)",
+  "update_later": "SONRA",
+  "reports_no_version": "sürüm yazılmamış",
+  "reports_copy_date": "kurulan:",
+  "reports_copy_gone": "Bu klasör artık yok; sorun çözülmüş."
 }
