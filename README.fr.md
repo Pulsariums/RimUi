@@ -6,6 +6,14 @@ RimUI gère plus de 1 300 mods sur deux étagères, maintient l'ordre de chargem
 
 **Langue :** [English](README.md) · [Türkçe](README.tr.md) · [Deutsch](README.de.md) · [Français](README.fr.md) · [Español](README.es.md) · [Русский](README.ru.md)
 
+## Téléchargement
+
+Téléchargez le ZIP portable Windows x64 depuis la [dernière version](https://github.com/Pulsariums/RimUi/releases/latest), extrayez-le et lancez `RimUI.exe`. Aucun installateur. Nécessite Microsoft Edge WebView2 Runtime (généralement préinstallé sur Windows 10/11).
+
+## Mises à jour
+
+Les versions postérieures à la 1.0.6 recherchent une nouvelle version au démarrage et dans Paramètres → À propos. L’installation en un clic n’est pas encore active ; d’ici là, téléchargez le nouveau ZIP depuis la page des versions.
+
 ## Captures d'écran
 
 ![Écran principal — centre de commande, deux étagères, détail du mod](docs/screenshots/main-en.png)

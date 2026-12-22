@@ -6,6 +6,14 @@ RimUI manages 1,300+ mods on two shelves, keeps the load order dependency-aware,
 
 **Language:** [English](README.md) · [Türkçe](README.tr.md) · [Deutsch](README.de.md) · [Français](README.fr.md) · [Español](README.es.md) · [Русский](README.ru.md)
 
+## Download
+
+Get the portable Windows x64 ZIP from the [latest release](https://github.com/Pulsariums/RimUi/releases/latest), extract it and run `RimUI.exe`. No installer. Requires Microsoft Edge WebView2 Runtime (usually preinstalled on Windows 10/11).
+
+## Updates
+
+Versions after 1.0.6 check for a new release on startup and under Settings → About. One-click installation is not active yet; until then, download the new ZIP from the releases page.
+
 ## Screenshots
 
 ![Main screen — command center, both shelves, mod detail](docs/screenshots/main-en.png)

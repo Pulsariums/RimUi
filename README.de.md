@@ -6,6 +6,14 @@ RimUI verwaltet über 1.300 Mods auf zwei Regalen, hält die Ladereihenfolge abh
 
 **Sprache:** [English](README.md) · [Türkçe](README.tr.md) · [Deutsch](README.de.md) · [Français](README.fr.md) · [Español](README.es.md) · [Русский](README.ru.md)
 
+## Download
+
+Lade das portable Windows-x64-ZIP aus dem [neuesten Release](https://github.com/Pulsariums/RimUi/releases/latest), entpacke es und starte `RimUI.exe`. Kein Installer. Benötigt die Microsoft Edge WebView2 Runtime (unter Windows 10/11 meist vorinstalliert).
+
+## Updates
+
+Versionen nach 1.0.6 suchen beim Start und unter Einstellungen → Über nach einem neuen Release. Die Installation per Klick ist noch nicht aktiv; lade bis dahin das neue ZIP von der Release-Seite.
+
 ## Screenshots
 
 ![Hauptbildschirm — Kommandozentrale, beide Regale, Mod-Details](docs/screenshots/main-en.png)

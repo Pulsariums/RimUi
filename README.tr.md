@@ -6,6 +6,14 @@ RimUI 1300'den fazla modu iki rafta yönetir, yükleme sırasını bağımlılı
 
 **Dil:** [English](README.md) · [Türkçe](README.tr.md) · [Deutsch](README.de.md) · [Français](README.fr.md) · [Español](README.es.md) · [Русский](README.ru.md)
 
+## İndirme
+
+[Son sürümden](https://github.com/Pulsariums/RimUi/releases/latest) Windows x64 portable ZIP'i indir, aç ve `RimUI.exe` dosyasını çalıştır. Kurulum yok. Microsoft Edge WebView2 Runtime gerekir (Windows 10/11'de genellikle kurulu gelir).
+
+## Güncellemeler
+
+1.0.6'dan sonraki sürümler açılışta ve Ayarlar → Hakkında bölümünde yeni sürümü denetler. Tek tıkla kurulum henüz etkin değil; o zamana kadar yeni ZIP'i sürümler sayfasından indir.
+
 ## Ekran Görüntüleri
 
 ![Ana ekran — komut merkezi, iki raf, mod detayı](docs/screenshots/main-en.png)

@@ -6,6 +6,8 @@ permissions:
 jobs:
   release:
     runs-on: windows-latest
+    env:
+      HAS_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -18,6 +20,7 @@ jobs:
           workspaces: src-tauri
       - run: npm ci
       - uses: tauri-apps/tauri-action@v0
+        id: tauri
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
@@ -26,4 +29,13 @@ jobs:
           tagName: v__VERSION__
           releaseName: RimUI v__VERSION__
           includeUpdaterJson: true
-          args: --config '{"bundle":{"createUpdaterArtifacts":true}}'
+          args: ${{ env.HAS_KEY == 'true' && '--config {"bundle":{"createUpdaterArtifacts":true}}' || '' }}
+      - name: Portable ZIP
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.tauri.outputs.appVersion }}
+        run: |
+          Copy-Item src-tauri/target/release/tauri-app.exe RimUI.exe
+          Compress-Archive RimUI.exe "RimUI-$env:VERSION-windows-x64-portable.zip"
+          gh release upload "v$env:VERSION" "RimUI-$env:VERSION-windows-x64-portable.zip" --clobber

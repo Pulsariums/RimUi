@@ -6,6 +6,14 @@ RimUI управляет 1300+ модами на двух полках, след
 
 **Язык:** [English](README.md) · [Türkçe](README.tr.md) · [Deutsch](README.de.md) · [Français](README.fr.md) · [Español](README.es.md) · [Русский](README.ru.md)
 
+## Загрузка
+
+Скачайте портативный ZIP для Windows x64 из [последнего релиза](https://github.com/Pulsariums/RimUi/releases/latest), распакуйте и запустите `RimUI.exe`. Установщик не нужен. Требуется Microsoft Edge WebView2 Runtime (обычно уже есть в Windows 10/11).
+
+## Обновления
+
+Версии после 1.0.6 проверяют наличие нового релиза при запуске и в разделе «Настройки → О программе». Установка в один клик пока не включена; скачивайте новый ZIP со страницы релизов.
+
 ## Скриншоты
 
 ![Главный экран — командный центр, две полки, детали мода](docs/screenshots/main-en.png)
