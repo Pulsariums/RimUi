@@ -29,12 +29,8 @@ jobs:
           tagName: v__VERSION__
           releaseName: RimUI v__VERSION__
           releaseBody: |
-            **English:** Windows: download the portable ZIP, extract it and run `RimUI.exe`. Linux: `.AppImage` or `.deb`.
-            **Türkçe:** Windows: portable ZIP'i indir, aç ve `RimUI.exe` dosyasını çalıştır. Linux: `.AppImage` veya `.deb`.
-            **Русский:** Windows: скачайте портативный ZIP, распакуйте и запустите `RimUI.exe`. Linux: `.AppImage` или `.deb`.
-            **Deutsch:** Windows: portables ZIP laden, entpacken und `RimUI.exe` starten. Linux: `.AppImage` oder `.deb`.
-            **Français:** Windows : téléchargez le ZIP portable, extrayez-le et lancez `RimUI.exe`. Linux : `.AppImage` ou `.deb`.
-            **Español:** Windows: descarga el ZIP portátil, extráelo y ejecuta `RimUI.exe`. Linux: `.AppImage` o `.deb`.
+            **Windows:** download the portable ZIP, extract it and run `RimUI.exe`, or use the setup file.
+            **Linux:** download the `.AppImage`, make it executable and run it, or install the `.deb`.
           includeUpdaterJson: false
       - name: Portable ZIP
         shell: pwsh
