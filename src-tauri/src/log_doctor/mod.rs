@@ -36,7 +36,13 @@ pub enum Kind {
     /// Mod bu oyun sürümünün kodunu bulamıyor.
     Outdated,
     MissingLibrary,
+    /// Aynı mod iki klasörde kurulu; oyun birini yok sayar.
+    Duplicate,
+    /// About.xml bozuk: oyun modu yüklemez.
+    BadAbout,
     Startup,
+    /// Resmî DLC'nin dosyaları eksik veya oyunun sürümüne uymuyor.
+    DlcFiles,
     Patch,
     Xml,
     MissingContent,
@@ -44,16 +50,18 @@ pub enum Kind {
     /// Kayıt dosyası artık olmayan içeriği istiyor.
     Save,
     Texture,
+    /// Oyunu etkilemeyen, modun yapımcısını ilgilendiren About.xml uyarıları.
+    AboutNote,
 }
 
 impl Kind {
     fn weight(self) -> u32 {
         match self {
             Kind::ModsReset | Kind::Memory | Kind::Disk | Kind::Graphics | Kind::NativeCrash => 100,
-            Kind::Outdated | Kind::MissingLibrary | Kind::Startup => 40,
+            Kind::Outdated | Kind::MissingLibrary | Kind::Startup | Kind::Duplicate | Kind::BadAbout | Kind::DlcFiles => 40,
             Kind::Runtime | Kind::Patch | Kind::Xml => 12,
             Kind::MissingContent => 6,
-            Kind::Save | Kind::Texture => 1,
+            Kind::Save | Kind::Texture | Kind::AboutNote => 1,
         }
     }
 }
@@ -99,6 +107,20 @@ fn classify(line: &str) -> Option<Kind> {
     if line.starts_with(char::is_whitespace) || line.starts_with("at ") || line.starts_with("- ") || line.starts_with("---") {
         return None;
     }
+    if line.starts_with("Tried loading mod with the same packageId multiple times") {
+        return Some(Kind::Duplicate);
+    }
+    if line.starts_with("Mod ") {
+        if has(&["is missing packageId in About.xml", "> (", "is not in valid format"]) && has(&["packageId"]) {
+            return Some(Kind::BadAbout);
+        }
+        if has(&[
+            "is missing supported versions list", "with empty display name", "targetVersion field is obsolete",
+            "needs to have <downloadUrl>", "contains word \"Ludeon\"",
+        ]) {
+            return Some(Kind::AboutNote);
+        }
+    }
     if has(&["Resetting mods config"]) {
         return Some(Kind::ModsReset);
     }
@@ -129,7 +151,7 @@ fn classify(line: &str) -> Option<Kind> {
     if line.starts_with("Could not load reference to ") || line.starts_with("SaveableFromNode exception") {
         return Some(Kind::Save);
     }
-    if line.contains("Could not load UnityEngine.") || line.starts_with("Failed to find any textures at") {
+    if line.contains("Could not load UnityEngine.") || line.starts_with("Could not load Texture2D at ") || line.starts_with("Failed to find any textures at") {
         return Some(Kind::Texture);
     }
     if has(&["Could not resolve cross-reference", "Could not find type named", "Could not find a type named", "Could not find parent node named"])
@@ -150,6 +172,11 @@ fn classify(line: &str) -> Option<Kind> {
         after.is_empty() || after.starts_with([':', ' ']) || line.starts_with("Exception")
     });
     (exception || line.starts_with("Error ")).then_some(Kind::Runtime)
+}
+
+/// Hata olmayan, her açılışta yazılan satırlar; bir hatanın devamı da değildir.
+fn is_noise(line: &str) -> bool {
+    line.starts_with("Knowledge data was missing key") || line.starts_with("MatFrom with null sourceTex")
 }
 
 /// Kurulu modların kanıt dizini.
@@ -242,6 +269,8 @@ struct Patterns {
     assembly: Regex,
     missing: Regex,
     version: Regex,
+    duplicate: Regex,
+    about: Regex,
     digits: Regex,
 }
 
@@ -256,8 +285,10 @@ impl Patterns {
             code: re(r"[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)+"),
             frame: re(r"^\s*(?:at |- (?:PRE|POST|TRANS|FINAL)[A-Z]* [^:]+: \S+ )?(?:\(wrapper [^)]*\) )?([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_`]*)+)\S*\s*(?:\(|<)"),
             assembly: re(r"(?i)assembly '?([A-Za-z0-9_.\- ]+?)(?:'|,|:|$)"),
-            missing: re(r"(?:named |at )([A-Za-z0-9_\-./ ]+?)(?: found| \(| in any| while|\.? There|\s*$)"),
+            missing: re(r"(?:named |at )'?([A-Za-z0-9_\-./ ]+?)'?(?: found| \(| in any| while|\.? There|\s*$)"),
             version: re(r"RimWorld (\d+\.\d+\.\d+)"),
+            duplicate: re(r"multiple times: (.+?)\. Ignoring"),
+            about: re(r"^Mod (.+?) (?:is missing packageId|<packageId>)"),
             digits: re(r"\d+|0x[0-9a-f]+"),
         }
     }
@@ -271,6 +302,20 @@ struct Draft {
 
 /// Hatanın kanıtlarından sorumlu modları bulur; en güçlü kanıt türü yeterlidir.
 fn attribute(kind: Kind, block: &[&str], index: &ModIndex, re: &Patterns) -> (Vec<usize>, Option<String>) {
+    // Bu türlerde modun adı satırın içinde açıkça yazar.
+    let named = match kind {
+        Kind::AboutNote => return (Vec::new(), None),
+        Kind::Duplicate => re.duplicate.captures(block[0]),
+        Kind::BadAbout => re.about.captures(block[0]),
+        _ => None,
+    };
+    if let Some(name) = named.map(|c| c[1].trim().to_string()) {
+        let key = name.to_lowercase();
+        return match index.names.get(&key).or_else(|| index.folders.get(&key)) {
+            Some(&i) => (vec![i], None),
+            None => (Vec::new(), Some(name)),
+        };
+    }
     let mut found = Vec::new();
     for line in block {
         for cap in re.path.captures_iter(line) {
@@ -364,6 +409,28 @@ fn attribute_missing(drafts: &mut [Draft], mods: &[ModRef], re: &Patterns) {
     }
 }
 
+/// Oyun, etkin DLC'nin kendi içeriğini bulamıyorsa sorun bir modda değil DLC'nin dosyalarındadır.
+/// Aynı yükleme adımında art arda yazılan satırlar aynı nedene bağlanır.
+fn mark_dlc_files(drafts: &mut [Draft], mods: &[ModRef]) {
+    let is_lookup = |d: &Draft| d.issue.kind == Kind::MissingContent && d.issue.message.starts_with("Failed to find ");
+    let owner = |d: &Draft| {
+        let official = |i: &&usize| mods[**i].package_id.to_lowercase().starts_with("ludeon.rimworld.");
+        (d.suspects.len() == 1).then(|| d.suspects.iter().find(official).copied()).flatten()
+    };
+    let mut at = 0;
+    while at < drafts.len() {
+        let run = drafts[at..].iter().take_while(|d| is_lookup(d)).count();
+        if let Some(dlc) = drafts[at..at + run].iter().find_map(owner) {
+            for draft in drafts[at..at + run].iter_mut().filter(|d| d.suspects.is_empty() || owner(d) == Some(dlc)) {
+                draft.suspects = vec![dlc];
+                draft.unknown = None;
+                draft.issue.kind = Kind::DlcFiles;
+            }
+        }
+        at += run.max(1);
+    }
+}
+
 pub fn analyze(text: &str, truncated: bool, mods: &[ModRef]) -> Analysis {
     let re = Patterns::new();
     let index = ModIndex::new(mods);
@@ -380,6 +447,9 @@ pub fn analyze(text: &str, truncated: bool, mods: &[ModRef]) -> Analysis {
         let mut end = at + 1;
         while end < lines.len() && end - at < MAX_STACK_LINES && !lines[end].is_empty() {
             // Başlığın hemen altındaki istisna satırı aynı hatadır; yığından sonra gelen yeni hatadır.
+            if is_noise(lines[end]) {
+                break;
+            }
             let same_error = lines[end].contains("Exception") && !re.frame.is_match(lines[end - 1]);
             if !same_error && !lines[end].starts_with("System.") && classify(lines[end]).is_some() {
                 break;
@@ -387,6 +457,11 @@ pub fn analyze(text: &str, truncated: bool, mods: &[ModRef]) -> Analysis {
             end += 1;
         }
         let block = &lines[at..end];
+        // Geliştirici kipinin çıktısında önem derecesi yazar: bilgi satırı hata değildir.
+        if block.iter().any(|l| l.starts_with("Verse.Log:Message ")) {
+            at = end;
+            continue;
+        }
         // İç hata asıl nedeni söyler: "static constructor" hatasının içi çoğu zaman sürüm uyumsuzluğudur.
         if kind == Kind::Startup || kind == Kind::Runtime {
             let inner = |needle: &str| block.iter().any(|l| l.contains(needle));
@@ -398,7 +473,11 @@ pub fn analyze(text: &str, truncated: bool, mods: &[ModRef]) -> Analysis {
         }
         let head: String = lines[at].chars().take(400).collect();
         let first_frames = block.iter().skip(1).take(3).copied().collect::<Vec<_>>().join("\n");
-        let key = (kind, re.digits.replace_all(&format!("{head}{first_frames}"), "#").into_owned());
+        let key = match kind {
+            // Bu satırlarda sayı modun kimliğidir; farklı modlar birleşmesin.
+            Kind::Duplicate | Kind::BadAbout | Kind::AboutNote => (kind, head.clone()),
+            _ => (kind, re.digits.replace_all(&format!("{head}{first_frames}"), "#").into_owned()),
+        };
         if let Some(&i) = seen.get(&key) {
             drafts[i].issue.count += 1;
         } else if drafts.len() < MAX_ISSUES || kind < Kind::Save {
@@ -419,6 +498,7 @@ pub fn analyze(text: &str, truncated: bool, mods: &[ModRef]) -> Analysis {
         at = end;
     }
     attribute_missing(&mut drafts, mods, &re);
+    mark_dlc_files(&mut drafts, mods);
 
     let mut suspects: HashMap<String, Suspect> = HashMap::new();
     for draft in &mut drafts {
@@ -522,6 +602,37 @@ mod tests {
         assert_eq!(attribute(Kind::Runtime, &vanilla, &index, &re), (vec![], None));
         let removed = ["NullReferenceException: x", "  at TorannMagic.Comp.Tick () [0x00000] in <abc>:0"];
         assert_eq!(attribute(Kind::Runtime, &removed, &index, &re).1.as_deref(), Some("TorannMagic"));
+    }
+
+    #[test]
+    fn reads_game_mod_list_warnings() {
+        let dir = std::env::temp_dir().join(format!("rimui_doctor_dlc_{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("Defs")).unwrap();
+        std::fs::write(dir.join("Defs/a.xml"), "<li>Fishing</li>").unwrap();
+        let mods = [m("ludeon.rimworld.odyssey", "Odyssey", &dir.to_string_lossy()), m("brrainz.harmony", "Harmony", "/yok/2009463077")];
+        let log = "RimWorld 1.6.4633 rev1246\n\
+            Mod  is missing supported versions list in About.xml! (example: x)\n\
+            Mod 1572351734 is missing packageId in About.xml! (example: <packageId>AuthorName.ModName.Specific</packageId>)\n\
+            Mod 3310690523 is missing packageId in About.xml! (example: <packageId>AuthorName.ModName.Specific</packageId>)\n\
+            Mod Uzay <packageId> (\u{39b}.Uzay) is not in valid format.\n\
+            Tried loading mod with the same packageId multiple times: brrainz.harmony. Ignoring the duplicates.\n\
+            C:\\RW\\Mods\\3515420793\nC:\\RW\\Mods\\2009463077\n\
+            Mod Royalty <packageId> contains word \"Ludeon\", which is reserved for official content.\n\
+            Failed to find Verse.WorkTypeDef named Fishing. There are 22 defs of this type loaded.\n\
+            Failed to find Verse.JobDef named LeaveShip. There are 325 defs of this type loaded.\n\
+            Knowledge data was missing key EditingMemes. Adding it...\n\
+            Could not load Texture2D at 'Terrain/Misc/Loop' in any active mod or in base resources.\nMatFrom with null sourceTex.\n";
+        let a = analyze(log, false, &mods);
+        std::fs::remove_dir_all(&dir).unwrap();
+        let of = |kind| a.issues.iter().filter(|i| i.kind == kind).collect::<Vec<_>>();
+        assert_eq!(of(Kind::Duplicate)[0].mods, ["brrainz.harmony"]);
+        assert!(of(Kind::Duplicate)[0].detail.contains("3515420793"));
+        assert_eq!(of(Kind::BadAbout).iter().map(|i| i.mods[0].as_str()).collect::<Vec<_>>(), ["1572351734", "3310690523", "Uzay"]);
+        assert_eq!(of(Kind::AboutNote).len(), 2);
+        assert_eq!(of(Kind::DlcFiles).iter().filter(|i| i.mods == ["ludeon.rimworld.odyssey"]).count(), 2);
+        assert_eq!(of(Kind::Texture).len(), 1);
+        assert!(a.issues.iter().all(|i| !i.detail.contains("Knowledge data")));
+        assert_eq!(a.issues.len(), 9);
     }
 
     #[test]

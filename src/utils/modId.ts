@@ -28,7 +28,10 @@ export const normalizeModId = (id: string): string => (id ?? "").trim().toLowerC
 /** Verilen kimlik bilinen bir DLC mi? */
 export const isDlcModId = (id: string): boolean => DLC_PACKAGE_IDS.includes(normalizeModId(id));
 
-/** RimWorld çekirdek paketi (DLC değildir, aktif listede korunur). */
+/**
+ * Oyunun kendisi. Mod değildir: listelerde, arayüzde ve profillerde yer almaz;
+ * yalnız oyunun dosyasına yazılırken eklenir (`ModService.withCore`).
+ */
 export const CORE_PACKAGE_ID = "ludeon.rimworld";
 
 /** Verilen kimlik çekirdek paketi mi? */
@@ -52,3 +55,6 @@ export function normalizeModIdList(ids: readonly string[]): string[] {
   }
   return out;
 }
+
+/** Çalışma listesi: normalize edilmiş, tekrarsız ve oyunun kendisi hariç. */
+export const toModList = (ids: readonly string[]): string[] => normalizeModIdList(ids).filter((id) => !isCoreModId(id));

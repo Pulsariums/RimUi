@@ -166,6 +166,22 @@ select[data-ui-select] { display: none; }
 .report-card-note { font-size: 11px; color: var(--color-red-400); }
 .report-card-count { margin-left: auto; font-size: 11px; color: var(--color-slate-500); }
 .report-card-text { margin: 7px 0 0; font-size: 12px; line-height: 1.55; color: var(--color-slate-300); }
+.report-folder {
+  display: block;
+  max-width: 100%;
+  margin-top: 6px;
+  padding: 5px 10px;
+  border: 1px solid var(--color-slate-700);
+  border-radius: 6px;
+  background: var(--color-slate-950);
+  color: var(--color-slate-300);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.report-folder:hover { border-color: var(--color-rust-light); color: var(--color-rust-light); }
 .report-raw { margin-top: 9px; font-size: 11px; color: var(--color-slate-500); }
 .report-raw summary { cursor: pointer; }
 .report-raw pre {

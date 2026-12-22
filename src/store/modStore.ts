@@ -1,6 +1,6 @@
 import { ModMetadata, ModGroup, ModProfile, HistoryType, Incompatibility } from "../types";
 import { profileStore } from "./profileStore";
-import { CORE_PACKAGE_ID, DLC_PACKAGE_IDS, normalizeModId, normalizeModIdList } from "../utils/modId";
+import { DLC_PACKAGE_IDS, isCoreModId, normalizeModId, normalizeModIdList, sameModId, toModList } from "../utils/modId";
 import { i18n } from "../services/i18nService";
 
 type Listener<T> = (data: T) => void;
@@ -10,6 +10,14 @@ type Listener<T> = (data: T) => void;
  * mod listesini okuyabilmesi için localStorage önbellek anahtarı.
  */
 export const MODS_CACHE_KEY = "rimwordl_mods_cache";
+
+/** Aktif listede eksik bağımlılık; `installed` kütüphanedeki karşılığıdır, yoksa indirilmesi gerekir. */
+export interface MissingDependency {
+  id: string;
+  installed?: string;
+  name: string;
+  workshopId?: string;
+}
 
 /** Bırakma yeri: bu modun hemen öncesi veya sonrası. */
 export type DropPlace = { id: string; after: boolean };
@@ -61,7 +69,7 @@ class ModStore {
       const parsed: unknown = JSON.parse(raw);
       if (!Array.isArray(parsed)) return;
       this.mods = (parsed as ModMetadata[])
-        .filter(m => m && typeof m === "object" && (m.isExternal === true || m.isDead === true))
+        .filter(m => m && typeof m === "object" && (m.isExternal === true || m.isDead === true) && !isCoreModId(m.package_id))
         .map(m => this.normalizeMod(m));
       this.syncLibraryOrder();
       this.buildCache();
@@ -95,6 +103,8 @@ class ModStore {
     return {
       ...mod,
       package_id: id,
+      // Oyunun kendisi her zaman vardır; eksik bağımlılık sayılmaz.
+      dependencies: (mod.dependencies || []).filter(id => !isCoreModId(id)),
       isDlc: mod.isDlc === true || DLC_PACKAGE_IDS.includes(id),
       isDead: mod.isDead === true,
       isExternal: mod.isExternal === true || existing?.isExternal === true
@@ -354,7 +364,7 @@ class ModStore {
 
   /** Listeyi bütün olarak değiştirir (sıralama, bağımlılık ekleme); tek geçmiş adımı. */
   public replaceActiveMods(mods: string[], type: HistoryType) {
-    this.activeMods = normalizeModIdList(mods);
+    this.activeMods = toModList(mods);
     this.activeIdSet = new Set(this.activeMods);
     this.syncLibraryOrder();
     this.commit(type);
@@ -367,7 +377,7 @@ class ModStore {
 
   /** Profilden çalışma alanını yükle */
   public loadWorkspaceFromProfile(profile: ModProfile) {
-    this.activeMods = normalizeModIdList(profile.active_mods || []);
+    this.activeMods = toModList(profile.active_mods || []);
     this.activeIdSet = new Set(this.activeMods);
     this.libraryOrder = normalizeModIdList(profile.library_order || []);
     if (this.libraryOrder.length === 0) {
@@ -401,20 +411,10 @@ class ModStore {
     this.libraryOrder = next;
   }
 
-  /** Oyun Core'suz açılmaz: listeden çıkarılırsa eski yerine, hiç yoksa başa konur. */
-  private keepCore(profile: ModProfile | undefined): void {
-    const core = this.modIdMap[CORE_PACKAGE_ID];
-    if (!core || core.isDead || this.activeMods.length === 0 || this.activeIdSet.has(CORE_PACKAGE_ID)) return;
-    this.activeMods.splice(Math.max(0, profile?.active_mods?.indexOf(CORE_PACKAGE_ID) ?? 0), 0, CORE_PACKAGE_ID);
-    this.activeIdSet = new Set(this.activeMods);
-    this.syncLibraryOrder();
-  }
-
   /** Çalışma alanını seçili profile yazar, sonra arayüze haber verir. */
   private commit(historyType?: HistoryType): void {
     this.conflictCache = null;
     const profile = profileStore.getActiveProfile();
-    this.keepCore(profile);
     if (profile) {
       profileStore.commitWorkspace(profile.id || profile.name, {
         activeMods: this.activeMods,
@@ -460,6 +460,43 @@ class ModStore {
     this.communityConflicts = list;
     this.conflictCache = null;
     this.notifyMods();
+  }
+
+  /** Modun aktif listede olmayan doğrudan bağımlılıkları. */
+  public getMissingDependencies(mod: ModMetadata): MissingDependency[] {
+    const out: MissingDependency[] = [];
+    for (const raw of mod.dependencies || []) {
+      const id = normalizeModId(raw);
+      const options = [id, ...(mod.dependency_alternatives?.[id] || [])];
+      if (!id || sameModId(id, mod.package_id) || options.some(o => this.activeIdSet.has(o))) continue;
+      const installed = options.map(o => this.findMod(o)).find(m => m && !m.isDead);
+      out.push({
+        id,
+        installed: installed ? normalizeModId(installed.package_id) : undefined,
+        name: installed?.name || mod.dependency_names?.[id] || id,
+        workshopId: mod.dependency_workshop_ids?.[id]
+      });
+    }
+    return out;
+  }
+
+  /**
+   * Kütüphanedeki bağımlılıkları listeye ekler; tek geçmiş adımı. Preset'te sona,
+   * sıranın gerçek olduğu Default'ta (`beforeUsers`) onları isteyen ilk modun önüne konur.
+   */
+  public addDependencies(ids: string[], beforeUsers: boolean): void {
+    const list = [...this.activeMods];
+    for (const id of normalizeModIdList(ids)) {
+      if (list.includes(id)) continue;
+      const user = beforeUsers
+        ? list.findIndex(other => {
+            const m = this.findMod(other);
+            return !!m?.dependencies.some(d => d === id || m.dependency_alternatives?.[d]?.includes(id));
+          })
+        : -1;
+      list.splice(user < 0 ? list.length : user, 0, id);
+    }
+    this.replaceActiveMods(list, "dependency");
   }
 
   /** Modun aktif listede çakıştığı modların adları. */

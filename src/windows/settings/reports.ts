@@ -1,4 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
+import { revealItemInDir } from "@tauri-apps/plugin-opener";
+import { Toast } from "../../components/shared/Toast";
 import { i18n } from "../../services/i18nService";
 import { ModService } from "../../services/modService";
 import { settingsStore } from "../../store/settingsStore";
@@ -87,17 +89,24 @@ async function showList(page: HTMLElement): Promise<void> {
   }
 }
 
+interface ModRef {
+  package_id: string;
+  name: string;
+  dir_path: string;
+}
+
 /** Şüpheliler yalnız o an etkin modlar arasından aranır; liste okunamazsa hepsine bakılır. */
-async function activeMods(): Promise<{ package_id: string; name: string; dir_path: string }[]> {
+async function findMods(): Promise<{ active: ModRef[]; names: Map<string, string> }> {
   const s = settingsStore.getSettings();
-  if (!s.rimworld_mods_path || !s.db_path) return [];
+  if (!s.rimworld_mods_path || !s.db_path) return { active: [], names: new Map() };
   const mods = await ModService.scanMods(s.rimworld_mods_path, s.db_path);
   const active = s.rimworld_config_path
     ? await ModService.readModsConfig(s.rimworld_config_path).then(c => new Set(c.active_mods.map(normalizeModId)), () => null)
     : null;
-  return mods
-    .filter(m => !m.isDlc && !m.isDead && m.dir_path && (!active || active.size <= 1 || active.has(normalizeModId(m.package_id))))
+  const list = mods
+    .filter(m => !m.isDead && m.dir_path && (!active || active.size <= 1 || active.has(normalizeModId(m.package_id))))
     .map(({ package_id, name, dir_path }) => ({ package_id, name, dir_path }));
+  return { active: list, names: new Map(mods.map(m => [normalizeModId(m.package_id), m.name])) };
 }
 
 async function showAnalysis(page: HTMLElement, report: Report): Promise<void> {
@@ -109,8 +118,11 @@ async function showAnalysis(page: HTMLElement, report: Report): Promise<void> {
   page.replaceChildren(back, header(`${i18n.t(`reports_kind_${report.kind}`)} · ${formatDate(report.modified_ms)}`), body);
 
   let result: Analysis;
+  let names = new Map<string, string>();
   try {
-    result = await invoke<Analysis>("analyze_game_log", { id: report.id, mods: await activeMods() });
+    const mods = await findMods();
+    names = mods.names;
+    result = await invoke<Analysis>("analyze_game_log", { id: report.id, mods: mods.active });
   } catch (err) {
     body.replaceChildren(el("p", "report-empty", String(err)));
     return;
@@ -137,14 +149,21 @@ async function showAnalysis(page: HTMLElement, report: Report): Promise<void> {
 
   if (result.suspects.length > 0) body.append(el("h3", "report-section", i18n.t("reports_suspects")));
   for (const s of result.suspects) {
-    const note = s.installed ? "" : i18n.t("reports_not_installed");
-    body.append(card(s.name, note, s.kinds, result.issues.filter(i => i.mods.includes(s.id))));
+    const known = names.get(normalizeModId(s.id));
+    // Kopya ve bozuk modlar diskte vardır; "listende yok" notu yalnız gerçekten olmayan modlar içindir.
+    const onDisk = s.installed || !!known || s.kinds.some(k => k === "duplicate" || k === "bad_about");
+    body.append(card(known ?? s.name, onDisk ? "" : i18n.t("reports_not_installed"), s.kinds, result.issues.filter(i => i.mods.includes(s.id))));
   }
 
-  const rest = general.filter(i => !blocking.includes(i.kind));
+  const minor = general.filter(i => i.kind === "about_note");
+  const rest = general.filter(i => !blocking.includes(i.kind) && i.kind !== "about_note");
   if (rest.length > 0) body.append(el("h3", "report-section", i18n.t("reports_unassigned")));
   for (const kind of new Set(rest.map(i => i.kind))) {
     body.append(card(i18n.t(`issue_${kind}`), "", [kind], rest.filter(i => i.kind === kind)));
+  }
+  if (minor.length > 0) {
+    body.append(el("h3", "report-section", i18n.t("reports_minor")));
+    body.append(card(i18n.t("issue_about_note"), "", ["about_note"], minor));
   }
 }
 
@@ -164,6 +183,18 @@ function card(title: string, note: string, kinds: string[], issues: Issue[]): HT
     if (name !== title) line.append(el("b", "", `${name}. `));
     line.append(i18n.t(`issue_${kind}_help`));
     box.append(line);
+  }
+
+  // Kopyanın hangi klasörlerde olduğu doğrudan gösterilir ve açılır.
+  const folders = issues
+    .filter(i => i.kind === "duplicate")
+    .flatMap(i => i.detail.split("\n").map(l => l.trim()).filter(l => /^([A-Za-z]:[\\/]|\/)/.test(l)));
+  for (const folder of new Set(folders)) {
+    const open = el("button", "report-folder", folder);
+    open.type = "button";
+    open.title = i18n.t("reports_open_folder");
+    open.addEventListener("click", () => void revealItemInDir(folder).catch(err => Toast.show(String(err), "error")));
+    box.append(open);
   }
 
   const raw = el("details", "report-raw");

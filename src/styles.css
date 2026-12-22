@@ -1423,6 +1423,23 @@ body {
 .mod-source-icon svg, .mod-source-icon img { display: block; width: 100%; height: 100%; object-fit: contain; }
 .mod-is-dead .mod-source-icon { color: var(--color-red-400); }
 
+/* Eksik bağımlılık düğmesi; indirilmesi gerekiyorsa kırmızı. */
+.mod-deps-badge {
+  flex: none;
+  padding: 1px 7px;
+  border: 1px solid var(--color-rust-light);
+  border-radius: 5px;
+  background: var(--color-slate-900);
+  color: var(--color-rust-light);
+  font-size: 9px;
+  font-weight: 600;
+  line-height: 1.5;
+  cursor: pointer;
+}
+.mod-deps-badge:hover { background: var(--color-rust); color: #fff; }
+.mod-deps-badge.is-absent { border-color: var(--color-red-400); color: var(--color-red-400); }
+.mod-deps-badge.is-absent:hover { background: var(--color-danger); color: #fff; }
+
 /* Aktif listede birlikte çalışmayan mod var. */
 .mod-conflict-badge { flex: none; width: 14px; height: 14px; color: var(--color-red-400); }
 

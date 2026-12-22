@@ -4,7 +4,7 @@ import { Toast } from "../components/shared/Toast";
 import { ProfileService } from "../services";
 import { localDataDir, join } from "@tauri-apps/api/path";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { normalizeModId, normalizeModIdList } from "../utils/modId";
+import { isCoreModId, normalizeModId, normalizeModIdList, toModList } from "../utils/modId";
 import { applyDelta, diffLists, invertDelta, isEmptyDelta, sameList } from "../utils/listDelta";
 
 type Listener<T> = (data: T) => void;
@@ -94,23 +94,35 @@ class ProfileStore {
     this.captureSavedDefault();
   }
 
+  /** Eski kayıtları bugünkü biçime çevirir: tarihçe fark tutar, listede oyunun kendisi yer almaz. */
   private migrateHistory(profile: ModProfile): void {
     const entries = (profile.history || []) as unknown as (HistoryEntry | LegacyHistoryEntry)[];
-    if (!entries.some(e => "old_active_mods" in e)) return;
+    const active = normalizeModIdList(profile.active_mods || []);
+    const mentionsCore = (e: HistoryEntry | LegacyHistoryEntry) =>
+      !("old_active_mods" in e) && [...e.removed, ...e.added].some(([, id]) => isCoreModId(id));
+    if (!active.some(isCoreModId) && !entries.some(e => "old_active_mods" in e || mentionsCore(e))) return;
+
     // Zincir sondan başa kurulur; mevcut listeye bağlanmayan eski adımlar geri alınamaz, atılır.
     const migrated: HistoryEntry[] = [];
-    let cursor = normalizeModIdList(profile.active_mods || []);
+    let cursor = active;
     for (const entry of [...entries].reverse()) {
-      if (!("old_active_mods" in entry)) break;
-      if (!sameList(normalizeModIdList(entry.new_active_mods), cursor)) break;
-      const before = normalizeModIdList(entry.old_active_mods);
-      const delta = diffLists(before, cursor);
+      let before: string[] | null;
+      if ("old_active_mods" in entry) {
+        if (!sameList(normalizeModIdList(entry.new_active_mods), cursor)) break;
+        before = normalizeModIdList(entry.old_active_mods);
+      } else {
+        before = applyDelta(cursor, invertDelta(entry));
+      }
+      if (!before) break;
+      const delta = diffLists(toModList(before), toModList(cursor));
       if (!isEmptyDelta(delta)) {
         const type = entry.type === "apply" || entry.type === "preset_save" ? "game" : (entry.type as HistoryType);
         migrated.unshift({ type, timestamp: entry.timestamp, ...delta });
       }
       cursor = before;
     }
+    profile.active_mods = toModList(active);
+    profile.dead_mods = (profile.dead_mods || []).filter(id => !isCoreModId(id));
     profile.history = migrated;
     profile.redo_history = [];
   }
@@ -403,7 +415,7 @@ class ProfileStore {
       id: this.slugId(name),
       name,
       description: description || "",
-      active_mods: activeMods ? normalizeModIdList(activeMods) : [],
+      active_mods: activeMods ? toModList(activeMods) : [],
       groups: groups ? groups.map(g => ({ ...g, modIds: normalizeModIdList(g.modIds) })) : [],
       dead_mods: deadMods ? deadMods.map(normalizeModId) : [],
       health: health || "normal",
@@ -464,7 +476,7 @@ class ProfileStore {
     const profile = this.findProfile(key);
     if (!profile) return false;
 
-    const next = normalizeModIdList(data.activeMods);
+    const next = toModList(data.activeMods);
     const delta = diffLists(profile.active_mods || [], next);
     if (!isEmptyDelta(delta)) {
       if (data.historyType) {
@@ -560,7 +572,7 @@ class ProfileStore {
   public adoptGameList(mods: string[], keepDraft = false): boolean {
     const d = this.getDefaultProfile();
     if (!d || !this.savedDefault) return false;
-    const next = normalizeModIdList(mods);
+    const next = toModList(mods);
     if (keepDraft || this.isDefaultDirty()) {
       const delta = diffLists(this.savedDefault.active_mods, next);
       if (!isEmptyDelta(delta)) {

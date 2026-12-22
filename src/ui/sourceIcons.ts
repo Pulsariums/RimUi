@@ -16,9 +16,8 @@ const SOURCE: Record<Source, string> = {
   dlc: svg('<path d="m12 3 8 4.5v9L12 21l-8-4.5v-9z"/><path d="m4 7.5 8 4.5 8-4.5M12 12v9"/>')
 };
 
-/** Resmî içerik: her birinin konusunu anlatan kendi çizimimiz ve rengi. */
+/** DLC'ler: her birinin konusunu anlatan kendi çizimimiz ve rengi. */
 const OFFICIAL: Record<string, [color: string, body: string]> = {
-  "ludeon.rimworld": ["#c98a4b", '<circle cx="12" cy="12" r="6"/><path d="M4 16c3 1.5 13-2.5 16-8"/>'],
   royalty: ["#d9a92f", '<path d="M4 17h16l1-10-5 4-4-7-4 7-5-4z"/><path d="M4.5 20.5h15"/>'],
   ideology: ["#d65f4a", '<path d="M12 3c1 4 5 5.5 5 10a5 5 0 0 1-10 0c0-2.5 1.5-3.5 2-5.5 1.5 1 2 2 2.5 3.5.5-2.5.5-5 .5-8z"/><path d="M6 21h12"/>'],
   biotech: ["#3fa8c9", '<path d="M7 3c0 6 10 6 10 12v6M17 3c0 6-10 6-10 12v6"/><path d="M8 6h8M8 18h8M10 12h4"/>'],
@@ -29,8 +28,7 @@ const OFFICIAL: Record<string, [color: string, body: string]> = {
 /** İkonu kaba yazar; aynı ikon yeniden yazılmaz. */
 export function setSourceIcon(host: HTMLElement, mod: ModMetadata, source: Source, title: string): void {
   const id = normalizeModId(mod.package_id);
-  const official = OFFICIAL[id] ?? OFFICIAL[id.split(".").pop() ?? ""];
-  const own = source === "dlc" || id === "ludeon.rimworld" ? official : undefined;
+  const own = source === "dlc" ? OFFICIAL[id.split(".").pop() ?? ""] : undefined;
   const signature = `${own ? id : source}|${mod.dir_path}`;
   host.title = title;
   if (host.dataset.icon === signature) return;

@@ -2,7 +2,6 @@ import { confirmDelete } from "../shared/ConfirmModal";
 import { ModMetadata } from "../../types";
 import { modStore } from "../../store";
 import { setSourceIcon } from "../../ui/sourceIcons";
-import { isCoreModId } from "../../utils/modId";
 import { i18n } from "../../services/i18nService";
 import { normalizeModId } from "../../utils/modId";
 import { promptGroupName } from "../shared/GroupNameModal";
@@ -394,6 +393,7 @@ export class ModItem {
   private statusLabel: HTMLSpanElement;
   private sourceIcon: HTMLSpanElement;
   private conflictBadge: HTMLSpanElement;
+  private depsBadge: HTMLButtonElement;
   private nameEl: HTMLSpanElement;
   private deadBadge: HTMLSpanElement;
   private dependentBadge: HTMLSpanElement;
@@ -422,6 +422,15 @@ export class ModItem {
 
     this.sourceIcon = document.createElement("span");
     this.sourceIcon.className = "mod-source-icon";
+
+    // Eksik bağımlılık: basınca kütüphanedekiler eklenir, olmayanlar için indirme penceresi açılır.
+    this.depsBadge = document.createElement("button");
+    this.depsBadge.type = "button";
+    this.depsBadge.className = "mod-deps-badge";
+    this.depsBadge.addEventListener("click", (e) => {
+      e.stopPropagation();
+      document.dispatchEvent(new CustomEvent("add-dependencies", { detail: this.mod.package_id }));
+    });
 
     this.conflictBadge = document.createElement("span");
     this.conflictBadge.className = "mod-conflict-badge";
@@ -458,6 +467,7 @@ export class ModItem {
 
     nameRow.appendChild(this.deadBadge);
     nameRow.appendChild(name);
+    nameRow.appendChild(this.depsBadge);
     nameRow.appendChild(this.conflictBadge);
     nameRow.appendChild(this.dependentBadge);
     nameRow.appendChild(this.groupBadge);
@@ -577,8 +587,17 @@ export class ModItem {
     this.statusLabel.setAttribute("data-i18n", isActive ? "badge_active" : "badge_inactive");
 
     const source = modStore.modSource(mod);
-    setSourceIcon(this.sourceIcon, mod, source, i18n.t(isCoreModId(mod.package_id) ? "source_core" : `source_${source}`));
+    setSourceIcon(this.sourceIcon, mod, source, i18n.t(`source_${source}`));
     this.sourceIcon.classList.toggle("is-active", isActive);
+
+    const missing = isActive && mod.isDead !== true ? modStore.getMissingDependencies(mod) : [];
+    const absent = missing.filter(d => !d.installed);
+    this.depsBadge.style.display = missing.length > 0 ? "" : "none";
+    this.depsBadge.classList.toggle("is-absent", absent.length > 0);
+    this.depsBadge.textContent = i18n.t("deps_badge").replace("{n}", String(missing.length));
+    this.depsBadge.title = missing
+      .map(d => `${d.name}: ${i18n.t(d.installed ? "deps_in_library" : "deps_not_installed")}`)
+      .join("\n");
 
     const conflicts = isActive ? modStore.getConflictsOf(mod.package_id) : [];
     this.conflictBadge.style.display = conflicts.length > 0 ? "" : "none";

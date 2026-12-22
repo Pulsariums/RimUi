@@ -113,12 +113,11 @@ pub struct ScanProgressPayload {
     pub total: usize,
 }
 
-/// Oyunun `Data` klasöründeki resmî içerik: Core ve DLC'ler.
-fn is_official_package_id(id: &str) -> bool {
+/// Resmî DLC'ler. Core oyunun kendisidir, mod olarak listelenmez.
+fn is_official_dlc(id: &str) -> bool {
     matches!(
         id.trim().to_ascii_lowercase().as_str(),
-        "ludeon.rimworld"
-            | "ludeon.rimworld.royalty"
+        "ludeon.rimworld.royalty"
             | "ludeon.rimworld.ideology"
             | "ludeon.rimworld.biotech"
             | "ludeon.rimworld.anomaly"
@@ -172,7 +171,7 @@ async fn scan_mods(window: tauri::Window, mods_dir: String, db_path: String) -> 
             }
         })?;
 
-        // Mods klasörünün kardeşi Data: Core ve resmî DLC'ler oradadır.
+        // Mods klasörünün kardeşi Data: resmî DLC'ler oradadır.
         let mods_path = std::path::Path::new(&mods_dir_for_scan);
         if let Some(game_root) = mods_path.parent() {
             let data_dir = game_root.join("Data");
@@ -181,7 +180,7 @@ async fn scan_mods(window: tauri::Window, mods_dir: String, db_path: String) -> 
                 match engine.scan_directory(&data_dir) {
                     Ok(extra_mods) => {
                         for extra in extra_mods {
-                            if !is_official_package_id(&extra.package_id) {
+                            if !is_official_dlc(&extra.package_id) {
                                 continue;
                             }
                             let already = scanned

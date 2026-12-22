@@ -54,6 +54,8 @@ export interface HistoryEntry extends ListDelta {
 /** Sıralama sonucu; `ignored` döngü kurduğu için uygulanamayan (önce, sonra) kurallardır. */
 export interface SortResult {
   order: string[];
+  /** Oyunun kendisinden önce yüklenmesi gerekenler. */
+  beforeCore: string[];
   ignored: [string, string][];
 }
 

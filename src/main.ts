@@ -1,10 +1,10 @@
 import { debugConsole } from "./services/debugConsole";
 import { settingsStore } from "./store/settingsStore";
 import { profileStore } from "./store/profileStore";
-import { modStore } from "./store/modStore";
+import { modStore, type MissingDependency } from "./store/modStore";
 import { ModService } from "./services/modService";
 import { modRefStore } from "./services/modRefStore";
-import { isDlcModId, normalizeModId, normalizeModIdList } from "./utils/modId";
+import { CORE_PACKAGE_ID, isCoreModId, isDlcModId, normalizeModId, toModList } from "./utils/modId";
 import { ModList } from "./components/mod-list/ModList";
 import { ModDetailPanel } from "./components/mod-list/ModDetailPanel";
 import { Toast } from "./components/shared/Toast";
@@ -22,7 +22,7 @@ import { buildExportContent, ExportFormat, formatExtension, parseModList, resolv
 import { diffLists, sameList } from "./utils/listDelta";
 import type { ModsConfig, ModMetadata, ModGroup } from "./types";
 
-type MissingDep = { dep: string; requiredBy: string[]; workshopId?: string; name?: string };
+type MissingDep = MissingDependency & { requiredBy: string[] };
 type OrderIssue = { mod: string; before: string; pair: string; reason: "dependency" | "loadAfter" | "loadBefore" };
 
 class App {
@@ -33,6 +33,8 @@ class App {
   private exportConfig: ModsConfig | null = null;
   /** UYGULA çift tıklama kilidi (IS-27) */
   private applying = false;
+  /** Oyunun dosyasında oyunun kendisi var mı? Yoksa liste aynı olsa da yeniden yazılır. */
+  private gameHasCore = true;
   /** BAŞLAT'a art arda basılınca oyun iki kez açılmasın. */
   private launching = false;
   /** İlk tarama bitmeden aktif ID'leri hayalete çevirme. */
@@ -575,10 +577,12 @@ class App {
    * yalnız resmî içeriğe sıfırlar; `keepOnReset` ile önceki liste taslak olarak ekranda kalır.
    */
   private adoptGameList(rawMods: string[], keepOnReset: boolean): "same" | "changed" | "reset" {
-    const next = normalizeModIdList(rawMods);
+    // Boş liste yarım yazılmış veya bozuk dosyadır: oyun kendisi olmadan liste yazmaz.
+    if (rawMods.length === 0) return "same";
+    this.gameHasCore = rawMods.some(isCoreModId);
+    const next = toModList(rawMods);
     const previous = profileStore.getSavedDefaultMods();
-    // Boş liste yarım yazılmış veya bozuk dosyadır: oyun Core'suz liste yazmaz.
-    if (next.length === 0 || sameList(previous, next)) return "same";
+    if (sameList(previous, next)) return "same";
     const official = (id: string) => id.startsWith("ludeon.");
     const reset = next.every(official) && !previous.every(official);
     profileStore.adoptGameList(next, reset && keepOnReset);
@@ -650,10 +654,8 @@ class App {
    */
   private async handleApplyToGame(): Promise<boolean> {
     if (this.applying) return false;
-    if (modStore.getActiveProfileMods().length === 0) {
-      Toast.show(i18n.t("toast_active_empty_launch"), "warning");
-      return false;
-    }
+    // Boş liste modsuz oyundur; ama modlar henüz okunmadıysa boşluk gerçek değildir.
+    if (!this.libraryReady && modStore.getActiveProfileMods().length === 0) return false;
 
     this.applying = true;
     try {
@@ -664,7 +666,9 @@ class App {
         Toast.show(i18n.t("toast_sorted_fail"), "error");
         return false;
       }
-      if (!(await this.saveWorkspaceToModsConfig(written))) return false;
+      const file = await ModService.withCore(written, id => modStore.findMod(id)).catch(() => [CORE_PACKAGE_ID, ...written]);
+      if (!(await this.saveWorkspaceToModsConfig(file))) return false;
+      this.gameHasCore = true;
       const active = profileStore.getActiveProfile();
       if (active?.isDefault && sameList(active.active_mods || [], written)) profileStore.saveDefault();
       else profileStore.adoptGameList(written);
@@ -677,7 +681,7 @@ class App {
     }
   }
 
-  /** BAŞLAT: bağımlılıkları tamamlar, gerekiyorsa oyuna yazar ve oyunu açar. */
+  /** BAŞLAT: eksik bağımlılığı sorar, gerekiyorsa oyuna yazar ve oyunu açar. */
   private async handleLaunch(): Promise<void> {
     if (this.launching) return;
     this.launching = true;
@@ -688,15 +692,14 @@ class App {
         Toast.show(i18n.t("toast_exe_path_missing"), "error");
         return;
       }
-      const activated = this.autoActivateInstalledDependencies();
-      if (activated.length > 0) {
-        Toast.show(i18n.t("deps_auto_activated").replace("{n}", String(activated.length)), "info");
-      }
       const missing = this.collectMissingDependencies();
-      if (missing.length > 0 && !(await this.showMissingDepsDialog(missing, true))) return;
-      // Default'ta sıra kullanıcınındır; yalnız bağımlılık eklendiyse yerine konur, ihlal bildirilir.
+      if (missing.length > 0) {
+        const choice = await this.showMissingDepsDialog(missing, true);
+        if (choice === "cancel") return;
+        if (choice === "add") this.addInstalledDependencies();
+      }
+      // Default'ta sıra kullanıcınındır; ihlal yalnız bildirilir.
       if (!this.isPresetSelected()) {
-        if (activated.length > 0) await this.sortActiveMods();
         const issues = await this.findOrderIssues();
         if (issues.length > 0) Toast.show(i18n.t("toast_order_issues").replace("{n}", String(issues.length)), "warning");
       }
@@ -788,6 +791,7 @@ class App {
 
   /** Oyuna yazılacak liste oyundakinden farklı mı? KAYDET, BAŞLAT ve preset ışıkları buna bakar. */
   private isGamePending(): boolean {
+    if (!this.gameHasCore) return true;
     const saved = profileStore.getSavedDefaultMods();
     if (!this.isPresetSelected()) return !sameList(modStore.getActiveProfileMods(), saved);
     const key = this.gameOrderKey();
@@ -800,12 +804,11 @@ class App {
   private updateApplyButtonState(): void {
     const btn = document.getElementById("btn-save-main") as HTMLButtonElement | null;
     if (btn) {
-      const empty = modStore.getActiveProfileMods().length === 0;
       const pending = this.isGamePending();
       const isDefault = profileStore.getActiveProfile()?.isDefault ?? true;
-      btn.disabled = empty || !pending;
+      btn.disabled = !pending;
       btn.title = i18n.t(
-        empty ? "save_empty_title" : !pending ? "save_clean_title" : isDefault ? "save_main_title" : "save_preset_title"
+        !pending ? "save_clean_title" : isDefault ? "save_main_title" : "save_preset_title"
       );
     }
   }
@@ -1207,7 +1210,7 @@ class App {
         const order = profile.isDefault
           ? ids
           : (await ModService.sortModsRimworld(ids.sort(), id => modStore.findMod(id))).order;
-        const content = buildExportContent({ ...profile, active_mods: order }, fmt, this.exportConfig || undefined);
+        const content = buildExportContent({ ...profile, active_mods: await ModService.withCore(order, id => modStore.findMod(id)) }, fmt, this.exportConfig || undefined);
         const path = await save({
           defaultPath: suggestedFileName(profile.name, fmt),
           filters: [{ name: fmt.toUpperCase(), extensions: [formatExtension(fmt)] }]
@@ -1606,90 +1609,48 @@ class App {
   }
 
   /**
-   * Kütüphanede kurulu ve canlı olan pasif bağımlılıkları (geçişli) aktifleştirir.
-   * Tek history adımı üretir; aktifleştirilen normalize kimlikleri döndürür.
+   * Aktif listede eksik bağımlılıklar (eklenecek olanların kendi bağımlılıkları dahil).
+   * `roots` verilirse yalnız o modlardan başlar.
    */
-  private autoActivateInstalledDependencies(): string[] {
-    const activeSet = new Set(modStore.getActiveProfileMods().map(normalizeModId));
-    const toActivate = new Set<string>();
-    const processed = new Set<string>();
-    const queue: ModMetadata[] = [];
-
-    const enqueue = (id: string) => {
-      const meta = modStore.findMod(id);
-      if (meta) queue.push(meta);
-    };
-    for (const id of activeSet) enqueue(id);
-
-    // Geçişli tarama: yeni eklenenlerin bağımlılıkları da kuyruğa girer
+  private collectMissingDependencies(roots: string[] = modStore.getActiveProfileMods()): MissingDep[] {
+    const found = new Map<string, MissingDep>();
+    const queue = roots.map(id => modStore.findMod(id));
+    const seen = new Set<ModMetadata>();
     while (queue.length > 0) {
-      const m = queue.shift()!;
-      const mid = normalizeModId(m.package_id);
-      if (!mid || processed.has(mid)) continue;
-      processed.add(mid);
-
-      for (const dep of m.dependencies || []) {
-        const d = normalizeModId(dep);
-        const options = [d, ...(m.dependency_alternatives?.[d] || [])];
-        if (!d || d === mid || options.some(o => activeSet.has(o) || toActivate.has(o))) continue;
-        const lib = options.map(o => modStore.findMod(o)).find(o => o && !o.isDead);
-        if (!lib) continue; // kurulu değil/ölü: eksik bağımlılık akışına bırakılır
-        toActivate.add(normalizeModId(lib.package_id));
-        queue.push(lib);
-      }
-    }
-
-    if (toActivate.size > 0) {
-      // Yalnız aktif olmayanlar gönderilir; toggleMods tek history adımı yazar
-      modStore.toggleMods([...toActivate]);
-    }
-    return [...toActivate];
-  }
-
-  /** Aktif modların, kütüphanede canlı kaydı olmayan bağımlılıklarını toplar. */
-  private collectMissingDependencies(): MissingDep[] {
-    const activeIds = modStore.getActiveProfileMods();
-    const activeSet = new Set(activeIds.map(normalizeModId));
-    const metas = activeIds
-      .map(id => modStore.findMod(id))
-      .filter((m): m is ModMetadata => !!m);
-
-    const missingMap = new Map<string, { requiredBy: string[]; workshopId?: string; name?: string }>();
-    for (const m of metas) {
-      const mid = normalizeModId(m.package_id);
-      if (!mid) continue;
-      for (const dep of m.dependencies || []) {
-        const d = normalizeModId(dep);
-        const options = [d, ...(m.dependency_alternatives?.[d] || [])];
-        if (!d || d === mid || options.some(o => activeSet.has(o))) continue;
-        // Kurulu ve canlı olan autoActivate kapsamındadır.
-        if (options.some(o => { const lib = modStore.findMod(o); return lib && !lib.isDead; })) continue;
-        const entry = missingMap.get(d) ?? { requiredBy: [] };
-        const wid = m.dependency_workshop_ids?.[d] ?? m.dependency_workshop_ids?.[dep];
-        const dname = m.dependency_names?.[d] ?? m.dependency_names?.[dep];
-        if (!entry.workshopId && wid) entry.workshopId = wid;
-        if (!entry.name && dname) entry.name = dname;
+      const m = queue.shift();
+      if (!m || m.isDead || seen.has(m)) continue;
+      seen.add(m);
+      for (const d of modStore.getMissingDependencies(m)) {
+        const key = d.installed ?? d.id;
+        const entry = found.get(key) ?? { ...d, requiredBy: [] };
+        entry.workshopId ??= d.workshopId;
         const by = m.name || m.package_id;
         if (!entry.requiredBy.includes(by)) entry.requiredBy.push(by);
-        missingMap.set(d, entry);
+        found.set(key, entry);
+        if (d.installed) queue.push(modStore.findMod(d.installed));
       }
     }
-
-    return [...missingMap].map(([dep, entry]) => ({
-      dep,
-      requiredBy: entry.requiredBy,
-      workshopId: entry.workshopId,
-      name: entry.name
-    }));
+    return [...found.values()];
   }
 
-  /** SIRALA düğmesi: kurulu bağımlılıkları ekler, sıralar ve sonucu bildirir. */
+  /** Kütüphanede duran eksik bağımlılıkları ekler, sayısını döndürür. */
+  private addInstalledDependencies(roots?: string[]): number {
+    const ids = this.collectMissingDependencies(roots).flatMap(d => d.installed ?? []);
+    if (ids.length > 0) modStore.addDependencies(ids, !this.isPresetSelected());
+    return ids.length;
+  }
+
+  /** Karttaki "eksik" düğmesi: kütüphanedekiler hemen eklenir, kalanlar için indirme penceresi açılır. */
+  private async handleAddDependencies(id: string): Promise<void> {
+    const added = this.addInstalledDependencies([id]);
+    if (added > 0) Toast.show(i18n.t("deps_added").replace("{n}", String(added)), "success");
+    const absent = this.collectMissingDependencies([id]);
+    if (absent.length > 0) await this.showMissingDepsDialog(absent);
+  }
+
+  /** SIRALA düğmesi: sıralar ve sonucu bildirir; listeye mod eklemez. */
   private async handleSortMods(): Promise<void> {
     if (this.isPresetSelected()) return;
-    const activated = this.autoActivateInstalledDependencies();
-    if (activated.length > 0) {
-      Toast.show(i18n.t("deps_auto_activated").replace("{n}", String(activated.length)), "info");
-    }
     if (modStore.getActiveProfileMods().length === 0) {
       Toast.show(i18n.t("toast_no_active_mods"), "info");
       return;
@@ -1794,7 +1755,7 @@ class App {
       seenIssue.add(key);
       orderIssues.push({
         mod: m.name || m.package_id,
-        before: modStore.findMod(beforeId)?.name || beforeId,
+        before: isCoreModId(beforeId) ? "RimWorld" : modStore.findMod(beforeId)?.name || beforeId,
         pair: reason === "loadBefore" ? `${mid}|${beforeId}` : `${beforeId}|${mid}`,
         reason
       });
@@ -1825,20 +1786,21 @@ class App {
     }
 
     // Birbiriyle çelişen kurallar sıralamayla giderilemez; ihlal sayılmaz.
-    const { ignored } = await ModService.sortModsRimworld(activeIds, id => modStore.findMod(id)).catch(() => ({ ignored: [] }));
+    const { ignored, beforeCore } = await ModService.sortModsRimworld(activeIds, id => modStore.findMod(id))
+      .catch(() => ({ ignored: [] as [string, string][], beforeCore: [] as string[] }));
+    // Oyunun kendisi listede görünmez: ondan önce yüklenmesi gereken mod başta olmalıdır.
+    const early = new Set(beforeCore);
+    const coreAt = activeIds.findIndex(id => !early.has(id));
+    for (const m of metas) {
+      const mi = index.get(normalizeModId(m.package_id));
+      if (coreAt >= 0 && mi !== undefined && mi > coreAt && early.has(activeIds[mi])) pushIssue(m, CORE_PACKAGE_ID, "loadBefore");
+    }
     const unsolvable = new Set(ignored.map(([before, after]) => `${before}|${after}`));
     return orderIssues.filter(o => !unsolvable.has(o.pair));
   }
 
   /** Aktif mod sıralamasının bağımlılık geçerliliğini kontrol eder */
   private async handleValidateSorting(): Promise<void> {
-    const activated = this.autoActivateInstalledDependencies();
-    if (activated.length > 0) {
-      Toast.show(i18n.t("deps_auto_activated").replace("{n}", String(activated.length)), "info");
-      // Yeni eklenenler listenin sonuna geldiği için sıra ihlali çıkmasın.
-      if (!this.isPresetSelected()) await this.sortActiveMods();
-    }
-
     const activeIds = modStore.getActiveProfileMods();
     if (activeIds.length === 0) {
       Toast.show(i18n.t('toast_no_active_mods'), "info");
@@ -1850,7 +1812,7 @@ class App {
     const fixable = this.isPresetSelected() ? [] : await this.findOrderIssues();
 
     if (missing.length > 0) {
-      await this.showMissingDepsDialog(missing);
+      if ((await this.showMissingDepsDialog(missing)) === "add") this.addInstalledDependencies();
       return;
     }
     if (fixable.length > 0) {
@@ -1869,8 +1831,11 @@ class App {
     Toast.show(i18n.t("toast_validated"), "success");
   }
 
-  /** Eksik bağımlılıklar: kütüphanede olan aktifleştirilir, olmayan indirilir. `forLaunch` ile açılınca "yine de başlat" sunar ve sonucu döndürür. */
-  private showMissingDepsDialog(missing: MissingDep[], forLaunch = false): Promise<boolean> {
+  /**
+   * Eksik bağımlılıklar: kütüphanedekiler eklenebilir, olmayanlar indirilebilir; hiçbiri sorulmadan
+   * eklenmez. "add" hepsini ekle, "skip" eklemeden devam et, "cancel" vazgeç demektir.
+   */
+  private showMissingDepsDialog(missing: MissingDep[], forLaunch = false): Promise<"add" | "skip" | "cancel"> {
     return new Promise((resolve) => {
       const overlay = document.createElement("div");
       overlay.className = "industrial-popup-overlay";
@@ -1881,7 +1846,8 @@ class App {
           <div id="vd-missing-list" class="space-y-2 max-h-[50vh] overflow-y-auto"></div>
           <div class="industrial-popup-actions">
             <button type="button" class="btn-cancel" id="vd-missing-close"></button>
-            <button type="button" class="btn-confirm" id="vd-missing-recheck"></button>
+            <button type="button" class="btn-cancel" id="vd-missing-skip"></button>
+            <button type="button" class="btn-confirm" id="vd-missing-add"></button>
           </div>
         </div>`;
       document.body.appendChild(overlay);
@@ -1890,12 +1856,15 @@ class App {
       (overlay.querySelector("#vd-missing-desc") as HTMLElement).textContent =
         i18n.t("validate_missing_desc").replace("{n}", String(missing.length));
       const closeBtn = overlay.querySelector("#vd-missing-close") as HTMLButtonElement;
-      const recheckBtn = overlay.querySelector("#vd-missing-recheck") as HTMLButtonElement;
-      closeBtn.textContent = i18n.t("validate_close");
-      recheckBtn.textContent = i18n.t(forLaunch ? "launch_anyway" : "validate_recheck");
+      const skipBtn = overlay.querySelector("#vd-missing-skip") as HTMLButtonElement;
+      const addBtn = overlay.querySelector("#vd-missing-add") as HTMLButtonElement;
+      closeBtn.textContent = i18n.t(forLaunch ? "btn_cancel" : "validate_close");
+      skipBtn.textContent = i18n.t("launch_without_deps");
+      skipBtn.hidden = !forLaunch;
+      addBtn.textContent = i18n.t(forLaunch ? "launch_with_deps" : "deps_add_all");
+      addBtn.hidden = !missing.some(d => d.installed);
 
       const list = overlay.querySelector("#vd-missing-list") as HTMLElement;
-      let firstAction: HTMLButtonElement | null = null;
 
       for (const item of missing) {
         const row = document.createElement("div");
@@ -1903,12 +1872,12 @@ class App {
 
         const info = document.createElement("div");
         info.className = "min-w-0";
-        const code = document.createElement("code");
-        code.className = "text-xs font-mono text-slate-200 break-all";
-        code.textContent = item.dep;
+        const code = document.createElement("strong");
+        code.className = "text-xs text-slate-200 break-words";
+        code.textContent = item.name;
         const by = document.createElement("div");
         by.className = "text-[10px] text-slate-500 mt-0.5 break-words";
-        by.textContent = item.requiredBy.join(", ");
+        by.textContent = i18n.t("deps_required_by").replace("{mods}", item.requiredBy.join(", "));
         info.append(code, by);
         row.appendChild(info);
 
@@ -1916,21 +1885,20 @@ class App {
         action.className = "industrial-popup-actions shrink-0";
         action.style.marginTop = "0";
 
-        const libMod = modStore.findMod(item.dep);
-        if (libMod && !libMod.isDead) {
+        const installed = item.installed;
+        if (installed) {
           const btn = document.createElement("button");
           btn.type = "button";
           btn.className = "btn-confirm";
-          btn.textContent = i18n.t("validate_activate");
+          btn.textContent = i18n.t("deps_add_one");
           btn.addEventListener("click", () => {
-            modStore.toggleMod(item.dep);
+            modStore.addDependencies([installed], !this.isPresetSelected());
             btn.disabled = true;
             btn.textContent = i18n.t("validate_activated");
             Toast.show(i18n.t("validate_activated"), "info");
           });
           action.appendChild(btn);
-          if (!firstAction) firstAction = btn;
-        } else if (isDlcModId(item.dep)) {
+        } else if (isDlcModId(item.id)) {
           const dlc = document.createElement("span");
           dlc.className = "text-[10px] font-mono text-slate-500 tracking-wide";
           dlc.textContent = i18n.t("validate_dlc");
@@ -1948,8 +1916,8 @@ class App {
             let wid = item.workshopId;
             if (!wid) {
               try {
-                const resolvePackageId = item.name ? "" : item.dep;
-                wid = await ModService.workshopResolve(resolvePackageId, item.name || item.dep);
+                const resolvePackageId = item.name !== item.id ? "" : item.id;
+                wid = await ModService.workshopResolve(resolvePackageId, item.name);
               } catch {
                 Toast.show(i18n.t("validate_resolve_failed"), "error");
                 void windowManager.open("steamcmd");
@@ -1962,9 +1930,9 @@ class App {
             try {
               await ModService.downloadMod(wid);
               await this.refreshLibraryQuiet();
-              const found = modStore.findMod(item.dep);
+              const found = modStore.findMod(item.id);
               if (found && !found.isDead) {
-                modStore.toggleMod(item.dep);
+                modStore.addDependencies([item.id], !this.isPresetSelected());
                 btn.textContent = i18n.t("validate_activated");
                 Toast.show(i18n.t("validate_installed_activated"), "success");
               } else {
@@ -1979,27 +1947,24 @@ class App {
             }
           });
           action.appendChild(btn);
-          if (!firstAction) firstAction = btn;
         }
 
         row.appendChild(action);
         list.appendChild(row);
       }
 
-      const done = (launch = false) => {
+      const done = (choice: "add" | "skip" | "cancel" = "cancel") => {
         document.removeEventListener("keydown", onKey);
         overlay.remove();
-        resolve(launch);
+        resolve(choice);
       };
       const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") done(); };
       document.addEventListener("keydown", onKey);
       closeBtn.addEventListener("click", () => done());
-      recheckBtn.addEventListener("click", () => {
-        done(forLaunch);
-        if (!forLaunch) void this.handleValidateSorting();
-      });
+      skipBtn.addEventListener("click", () => done("skip"));
+      addBtn.addEventListener("click", () => done("add"));
       overlay.addEventListener("click", (e) => { if (e.target === overlay) done(); });
-      (firstAction ?? closeBtn).focus();
+      (addBtn.hidden ? closeBtn : addBtn).focus();
     });
   }
 
@@ -2104,6 +2069,8 @@ class App {
 
     // Undo/Redo setup
     this.setupUndoRedo();
+
+    document.addEventListener("add-dependencies", (e) => void this.handleAddDependencies((e as CustomEvent<string>).detail));
 
     // Default yenileme butonu
     this.setupDefaultRefreshButton();

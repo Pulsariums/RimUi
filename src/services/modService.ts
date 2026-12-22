@@ -1,5 +1,6 @@
 import { i18n } from "./i18nService";
 import type { Incompatibility, ModMetadata, ModsConfig, SortResult } from "../types";
+import { CORE_PACKAGE_ID, isCoreModId } from "../utils/modId";
 import { safeInvoke } from "./tauriBridge";
 import { settingsStore } from "../store/settingsStore";
 import { localDataDir, join } from "@tauri-apps/api/path";
@@ -87,7 +88,8 @@ export class ModService {
     const resolvedDb = await ModService.resolveDbPath(dbPath);
     const key = `${modsDir}\u0000${resolvedDb}`;
     if (ModService.scanInFlight?.key === key) return ModService.scanInFlight.promise;
-    const promise = safeInvoke<ModMetadata[]>("scan_mods", { modsDir, dbPath: resolvedDb });
+    const promise = safeInvoke<ModMetadata[]>("scan_mods", { modsDir, dbPath: resolvedDb })
+      .then((mods) => mods.filter((m) => !isCoreModId(m.package_id)));
     ModService.scanInFlight = { key, promise };
     try {
       return await promise;
@@ -211,11 +213,24 @@ export class ModService {
    * Sıralı package_id listesi döndürür; bağımlılık döngüsünde hata fırlatır.
    */
   static async sortModsRimworld(ids: string[], find: (id: string) => ModMetadata | undefined): Promise<SortResult> {
-    const mods = ids.map((id) => {
+    const mods = [CORE_PACKAGE_ID, ...ids].map((id) => {
       const m = find(id);
       return { id, dependencies: m?.dependencies ?? [], loadBefore: m?.load_before ?? [], loadAfter: m?.load_after ?? [] };
     });
-    return safeInvoke<SortResult>("sort_mods_rimworld", { mods });
+    const { order, ignored } = await safeInvoke<Omit<SortResult, "beforeCore">>("sort_mods_rimworld", { mods });
+    const core = order.indexOf(CORE_PACKAGE_ID);
+    return { order: order.filter((_, i) => i !== core), beforeCore: order.slice(0, core), ignored };
+  }
+
+  /**
+   * Oyuna yazılacak listeye oyunun kendisini ekler: Harmony gibi "Core'dan önce"
+   * kuralı olan modlar başta kalır, Core onların hemen ardına gelir.
+   */
+  static async withCore(ids: string[], find: (id: string) => ModMetadata | undefined): Promise<string[]> {
+    const first = new Set((await ModService.sortModsRimworld(ids, find)).beforeCore);
+    const at = ids.findIndex((id) => !first.has(id));
+    const split = at < 0 ? ids.length : at;
+    return [...ids.slice(0, split), CORE_PACKAGE_ID, ...ids.slice(split)];
   }
 
   /** Topluluk kurallarını hazırlar (sıralama kullanır), bildirilen uyumsuzlukları döndürür. */
