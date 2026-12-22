@@ -3,9 +3,12 @@
 
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 use tauri::Emitter;
 
 const API: &str = "https://api.github.com/repos/Pulsariums/RimUi/releases/tags/";
+const ASSET_API: &str = "https://api.github.com/repos/Pulsariums/RimUi/releases/assets/";
+const RETRIES: u64 = 3;
 const DOWNLOAD_PREFIX: &str = "https://github.com/Pulsariums/RimUi/releases/download/";
 
 /// Paket yöneticisiyle kurulan sürüm kendini değiştiremez; arayüz indirme sayfasını açar.
@@ -18,6 +21,7 @@ struct Release {
 
 #[derive(serde::Deserialize)]
 struct Asset {
+    id: u64,
     name: String,
     digest: Option<String>,
     browser_download_url: String,
@@ -109,6 +113,29 @@ fn unpack(target: &Path, data: Vec<u8>) -> Result<Vec<(PathBuf, Vec<u8>)>, Strin
     Ok(files)
 }
 
+/// reqwest yalnız "istek gönderilemedi" der; asıl neden (DNS, TLS, kopma) iç hatalardadır.
+fn explain(error: reqwest::Error) -> String {
+    let mut text = error.to_string();
+    let mut source = std::error::Error::source(&error);
+    while let Some(e) = source {
+        text.push_str(&format!(": {e}"));
+        source = e.source();
+    }
+    text
+}
+
+async fn fetch(client: &reqwest::Client, url: &str, accept: &str, mut progress: impl FnMut(u64)) -> Result<Vec<u8>, String> {
+    let response = client.get(url).header(reqwest::header::ACCEPT, accept).send().await;
+    let mut response = response.and_then(|r| r.error_for_status()).map_err(explain)?;
+    let total = response.content_length().unwrap_or(0);
+    let mut data = Vec::with_capacity(total as usize);
+    while let Some(chunk) = response.chunk().await.map_err(explain)? {
+        data.extend_from_slice(&chunk);
+        progress((data.len() as u64 * 100).checked_div(total).unwrap_or(0));
+    }
+    Ok(data)
+}
+
 pub async fn install(window: tauri::Window, version: String) -> Result<(), String> {
     if version.is_empty() || !version.chars().all(|c| c.is_ascii_digit() || c == '.') {
         return Err(format!("Geçersiz sürüm: {version}"));
@@ -116,18 +143,20 @@ pub async fn install(window: tauri::Window, version: String) -> Result<(), Strin
     let target = target_file()?;
     let client = reqwest::Client::builder()
         .user_agent("RimUI")
-        .connect_timeout(std::time::Duration::from_secs(20))
+        .connect_timeout(Duration::from_secs(20))
+        .read_timeout(Duration::from_secs(30))
         .build()
         .map_err(|e| e.to_string())?;
-    let release: Release = client
-        .get(format!("{API}v{version}"))
-        .send()
-        .await
-        .and_then(|r| r.error_for_status())
-        .map_err(|e| e.to_string())?
-        .json()
-        .await
-        .map_err(|e| e.to_string())?;
+    let url = format!("{API}v{version}");
+    let mut attempt = 0;
+    let release: Release = loop {
+        match fetch(&client, &url, "application/vnd.github+json", |_| {}).await {
+            Ok(bytes) => break serde_json::from_slice(&bytes).map_err(|e| e.to_string())?,
+            Err(e) if attempt == RETRIES => return Err(e),
+            Err(_) => attempt += 1,
+        }
+        tokio::time::sleep(Duration::from_secs(attempt)).await;
+    };
     let name = asset_name(&version);
     let asset = release.assets.into_iter().find(|a| a.name == name).ok_or(UNSUPPORTED)?;
     let expected = asset
@@ -140,23 +169,24 @@ pub async fn install(window: tauri::Window, version: String) -> Result<(), Strin
         return Err("Beklenmeyen indirme adresi; kurulmadı".into());
     }
 
-    let mut response = client
-        .get(&asset.browser_download_url)
-        .send()
-        .await
-        .and_then(|r| r.error_for_status())
-        .map_err(|e| e.to_string())?;
-    let total = response.content_length().unwrap_or(0);
-    let mut data = Vec::with_capacity(total as usize);
-    let mut last = 0;
-    while let Some(chunk) = response.chunk().await.map_err(|e| e.to_string())? {
-        data.extend_from_slice(&chunk);
-        let percent = (data.len() as u64 * 100).checked_div(total).unwrap_or(0);
-        if percent != last {
-            last = percent;
-            let _ = window.emit("self-update-progress", percent);
+    // Aynı dosya iki yoldan iner: github.com kopuksa API adresi doğrudan depoya yönlendirir.
+    let routes = [asset.browser_download_url.clone(), format!("{ASSET_API}{}", asset.id)];
+    let mut attempt = 0;
+    let data = loop {
+        let mut last = 0;
+        let progress = |percent: u64| {
+            if percent != last {
+                last = percent;
+                let _ = window.emit("self-update-progress", percent);
+            }
+        };
+        match fetch(&client, &routes[attempt as usize % 2], "application/octet-stream", progress).await {
+            Ok(data) => break data,
+            Err(e) if attempt == RETRIES => return Err(e),
+            Err(_) => attempt += 1,
         }
-    }
+        tokio::time::sleep(Duration::from_secs(attempt)).await;
+    };
 
     tokio::task::spawn_blocking(move || {
         let actual: String = Sha256::digest(&data).iter().map(|b| format!("{b:02x}")).collect();
@@ -178,6 +208,22 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         d
+    }
+
+    /// `cargo test -- --ignored iki_indirme_yolu`: iki adres de aynı dosyayı verir, hata nedeni görünür.
+    #[tokio::test]
+    #[ignore]
+    async fn iki_indirme_yolu() {
+        let client = reqwest::Client::builder().user_agent("RimUI").build().unwrap();
+        let release: Release =
+            serde_json::from_slice(&fetch(&client, &format!("{API}v1.1.0"), "application/json", |_| {}).await.unwrap()).unwrap();
+        let asset = release.assets.iter().find(|a| a.name.ends_with(".zip")).unwrap();
+        for url in [asset.browser_download_url.clone(), format!("{ASSET_API}{}", asset.id)] {
+            let data = fetch(&client, &url, "application/octet-stream", |_| {}).await.unwrap();
+            let hash: String = Sha256::digest(&data).iter().map(|b| format!("{b:02x}")).collect();
+            assert_eq!(Some(format!("sha256:{hash}")), asset.digest);
+        }
+        println!("{}", fetch(&client, "https://yok.invalid/", "*/*", |_| {}).await.unwrap_err());
     }
 
     #[test]
