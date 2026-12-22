@@ -1,3 +1,4 @@
+import { i18n } from "./i18nService";
 import { ModMetadata, ModsConfig, CommunityRules } from "../types";
 import { safeInvoke } from "./tauriBridge";
 import { settingsStore } from "../store/settingsStore";
@@ -164,7 +165,7 @@ export class ModService {
   /** Steam client üzerinden workshop indirme (kullanıcının açık oturumuyla). */
   static async steamDownloadMod(modId: string): Promise<void> {
     const { rimworld_mods_path } = settingsStore.getSettings();
-    if (!rimworld_mods_path) throw new Error("RimWorld Mods yolu ayarlı değil.");
+    if (!rimworld_mods_path) throw new Error(i18n.t("error_mods_path_missing"));
     return safeInvoke<void>("steam_download_mod", { installDir: rimworld_mods_path, modId });
   }
 
@@ -172,13 +173,13 @@ export class ModService {
     const { steamcmd_path, rimworld_mods_path } = settingsStore.getSettings();
     // steamcmd_path boş olabilir: backend (ensure_steamcmd) yönetilen klasörden
     // bulur, cihazda arar veya tek tıkla kurar — burada ENGELLEME.
-    if (!rimworld_mods_path) throw new Error("RimWorld Mods yolu ayarlı değil.");
+    if (!rimworld_mods_path) throw new Error(i18n.t("error_mods_path_missing"));
     return safeInvoke<string>("download_mod", { steamcmdPath: steamcmd_path || "", installDir: rimworld_mods_path, modId });
   }
 
   static async updateMods(modIds: string[]): Promise<Array<[string, boolean]>> {
     const { steamcmd_path, rimworld_mods_path } = settingsStore.getSettings();
-    if (!rimworld_mods_path) throw new Error("RimWorld Mods yolu ayarlı değil.");
+    if (!rimworld_mods_path) throw new Error(i18n.t("error_mods_path_missing"));
     return safeInvoke<Array<[string, boolean]>>("update_mods", { steamcmdPath: steamcmd_path || "", installDir: rimworld_mods_path, modIds });
   }
 
@@ -272,7 +273,7 @@ export class ModService {
 
   static async deleteMod(modId: string): Promise<void> {
     const { rimworld_mods_path } = settingsStore.getSettings();
-    if (!rimworld_mods_path) throw new Error("RimWorld Mods yolu ayarlı değil.");
+    if (!rimworld_mods_path) throw new Error(i18n.t("error_mods_path_missing"));
     return safeInvoke<void>("delete_mod", { modId, path: rimworld_mods_path });
   }
 

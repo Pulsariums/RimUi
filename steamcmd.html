@@ -66,7 +66,7 @@
               </select>
               <button id="ws-search-btn" class="px-4 py-2 bg-rust border border-rust/60 text-[10px] font-mono font-bold hover:bg-rust-light disabled:opacity-50 disabled:cursor-not-allowed rounded transition-colors text-white whitespace-nowrap" data-i18n="scmd_search_btn">ARA</button>
             </div>
-            <p id="ws-search-warn" class="hidden text-[10px] font-mono text-red-400 mt-1" role="alert">Arama terimi girin.</p>
+            <p id="ws-search-warn" data-i18n="scmd_search_term" class="hidden text-[10px] font-mono text-red-400 mt-1" role="alert">Arama terimi girin.</p>
             <div class="flex-1 flex min-h-0">
               <div id="ws-results" class="flex-1 min-w-0 overflow-y-auto p-2 ws-grid"></div>
               <!-- Sağ detay paneli: karta tıklanınca açılır -->
@@ -93,8 +93,8 @@
           <div id="queue-list" class="flex-1 overflow-y-auto space-y-2"></div>
           <div class="flex gap-2 pt-2 shrink-0">
             <button id="btn-clear-queue" class="px-3 py-2 bg-slate-800 border border-slate-700/50 text-[10px] font-mono hover:bg-slate-700 rounded transition-colors text-slate-400 hover:text-slate-100 disabled:opacity-50 disabled:cursor-not-allowed" data-i18n="scmd_clear_queue">KUYRUĞU TEMİZLE</button>
-            <button id="btn-stop-queue" class="hidden px-3 py-2 bg-red-900/30 border border-red-800/50 text-[10px] font-mono font-bold hover:bg-red-900/60 rounded transition-colors text-red-300">DURDUR</button>
-            <button id="btn-repair-steamcmd" class="hidden px-3 py-2 bg-rust/70 border border-rust/60 text-[10px] font-mono font-bold hover:bg-rust rounded transition-colors text-white" title="steamcmd cihazda bulundu; yolu ayarlara işle">ONAR</button>
+            <button id="btn-stop-queue" data-i18n="scmd_stop" class="hidden px-3 py-2 bg-red-900/30 border border-red-800/50 text-[10px] font-mono font-bold hover:bg-red-900/60 rounded transition-colors text-red-300">DURDUR</button>
+            <button id="btn-repair-steamcmd" data-i18n="scmd_repair" data-i18n-title="scmd_repair_title" class="hidden px-3 py-2 bg-rust/70 border border-rust/60 text-[10px] font-mono font-bold hover:bg-rust rounded transition-colors text-white" title="steamcmd cihazda bulundu; yolu ayarlara işle">ONAR</button>
             <button id="btn-download-queue" class="flex-1 px-4 py-2 bg-emerald-700 border border-emerald-600 text-[10px] font-mono font-bold hover:bg-emerald-600 rounded transition-colors text-white disabled:opacity-50 disabled:cursor-not-allowed" data-i18n="scmd_download_selected">SEÇİLENLERİ İNDİR</button>
           </div>
         </div>

@@ -35,6 +35,10 @@ jobs:
       - name: Frontend bağımlılıklarını yükle
         run: npm ci
 
+      - name: Rust testleri
+        working-directory: src-tauri
+        run: cargo test
+
       # beforeBuildCommand (npm run build) otomatik çalışır;
       # --no-bundle installer paketlemesini atlar → daha hızlı test build'i.
       - name: Tauri build

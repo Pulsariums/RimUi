@@ -166,7 +166,7 @@ class DownloadManager {
         if (item.status === "cancelled" || item.cancelRequested) {
           item.status = "cancelled";
           item.cancelRequested = true;
-          if (!item.error) item.error = "İptal istendi.";
+          if (!item.error) item.error = i18n.t("scmd_cancelled");
           summary.cancelled++;
           summary.failed.push(item);
           this.hooks.onChange();
@@ -198,7 +198,7 @@ class DownloadManager {
           if (item.cancelRequested) {
             // Backend iptal edilemiyorsa dönen sonuç yok sayılır.
             item.status = "cancelled";
-            item.error = "İptal istendi — indirme sonucu yok sayıldı.";
+            item.error = i18n.t("scmd_cancelled_ignored");
             summary.cancelled++;
             summary.failed.push(item);
           } else {
@@ -219,7 +219,7 @@ class DownloadManager {
             aborted = true;
           } else if (item.cancelRequested) {
             item.status = "cancelled";
-            item.error = "İptal istendi — indirme sonucu yok sayıldı.";
+            item.error = i18n.t("scmd_cancelled_ignored");
             summary.cancelled++;
             summary.failed.push(item);
           } else {
@@ -250,7 +250,7 @@ class DownloadManager {
     if (item.status === "done") return false;
     item.cancelRequested = true;
     item.status = "cancelled";
-    item.error = "İptal istendi.";
+    item.error = i18n.t("scmd_cancelled");
     this.activeJobs.get(id)?.abort();
     this.hooks.onChange();
     return true;
@@ -264,7 +264,7 @@ class DownloadManager {
       if (!isActive && item.status !== "queued") continue;
       item.cancelRequested = true;
       item.status = "cancelled";
-      item.error = "İptal istendi.";
+      item.error = i18n.t("scmd_cancelled");
       touched = true;
     }
     if (touched) {
@@ -306,7 +306,6 @@ class SteamCmdApp {
   private methodModalReturnFocus: HTMLElement | null = null;
   private methodModalKeyHandler: ((e: KeyboardEvent) => void) | null = null;
   private repairPath: string | null = null;
-  private clearLabel = "KUYRUĞU TEMİZLE";
   private detailId: string | null = null;
   /** Açılan mod detayları; kapatınca silinmez, 10 dk taze sayılır. */
   private detailCache = new Map<string, { detail: WorkshopDetails; at: number }>();
@@ -453,7 +452,7 @@ class SteamCmdApp {
     document.getElementById("btn-download-queue")?.addEventListener("click", () => void this.downloadQueue());
     document.getElementById("btn-clear-queue")?.addEventListener("click", () => {
       if (this.busy) {
-        this.toast("Önce durdur: çalışan indirme varken kuyruk temizlenemez.", "warning");
+        this.toast(i18n.t("scmd_busy"), "warning");
         return;
       }
       this.downloads.clear();
@@ -463,7 +462,7 @@ class SteamCmdApp {
     });
     document.getElementById("btn-stop-queue")?.addEventListener("click", () => {
       this.downloads.stopAll();
-      this.toast("İndirme durduruldu; iptal edilen satırlar 'İPTAL' olarak işaretlendi.", "info");
+      this.toast(i18n.t("scmd_stopped"), "info");
     });
     document.getElementById("btn-update-all")?.addEventListener("click", () => void this.updateAll());
     const updatesSearch = document.getElementById("updates-search") as HTMLInputElement | null;
@@ -576,15 +575,15 @@ class SteamCmdApp {
   private async chooseSteamIfAvailable(): Promise<void> {
     const status = await ModService.steamNativeStatus().catch(() => null);
     if (!status) {
-      this.toast("Steam durumu kontrol edilemedi.", "error");
+      this.toast(i18n.t("scmd_steam_check_failed"), "error");
       return;
     }
     if (!status.running) {
-      this.toast("Steam açık değil. Steam'i başlatıp tekrar deneyin.", "error");
+      this.toast(i18n.t("scmd_steam_closed"), "error");
       return;
     }
     if (!status.rimworld) {
-      this.toast("Steam hesabınızda RimWorld yok; Steam istemcisi indirmesi kullanılamaz. SteamCMD yöntemini kullanın.", "error");
+      this.toast(i18n.t("scmd_steam_no_license"), "error");
       return;
     }
     this.chooseMethod("steam");
@@ -593,14 +592,14 @@ class SteamCmdApp {
   /** Seçili yönteme göre indirir; yöntem iptal edilirse MethodCancelledError. */
   private async downloadWithMethod(modId: string, signal: AbortSignal): Promise<void> {
     const method = await this.ensureMethod(signal);
-    if (signal.aborted) throw new Error("İptal edildi.");
-    if (!method) throw new MethodCancelledError("İndirme yöntemi seçilmedi.");
+    if (signal.aborted) throw new Error(i18n.t("scmd_cancelled"));
+    if (!method) throw new MethodCancelledError(i18n.t("scmd_no_method"));
     if (method === "steam") {
       await ModService.steamDownloadMod(modId);
     } else {
       // İndirme öncesi: bozuk/eksik yolu çöz ve ayarlara işle (backend ensure akışını besler)
       await this.syncSteamcmdPath();
-      if (signal.aborted) throw new Error("İptal edildi.");
+      if (signal.aborted) throw new Error(i18n.t("scmd_cancelled"));
       await ModService.downloadMod(modId);
       // Otomatik kurulduysa yeni yolu kalıcı yap
       void this.syncSteamcmdPath();
@@ -650,7 +649,7 @@ class SteamCmdApp {
     console.info("[SteamCMD] Yol onarıldı:", this.repairPath);
     this.repairPath = null;
     document.getElementById("btn-repair-steamcmd")?.classList.add("hidden");
-    this.toast("SteamCMD yolu onarıldı.", "success");
+    this.toast(i18n.t("scmd_path_repaired"), "success");
   }
 
   // --- Arama (IS-51) ---
@@ -916,7 +915,7 @@ class SteamCmdApp {
     });
     footEl.querySelector("#detail-install")?.addEventListener("click", async () => {
       if (this.busy) {
-        this.toast("İndirme sürüyor; bitmesini bekleyin.", "warning");
+        this.toast(i18n.t("scmd_busy"), "warning");
         return;
       }
       this.addToQueue(id, {
@@ -981,11 +980,11 @@ class SteamCmdApp {
         const active = this.downloads.isActive(item.id);
         const canRetry = item.status === "error" || item.status === "cancelled";
         const action = active
-          ? `<button class="ws-btn ws-btn-danger" data-cancel="${item.id}">İPTAL</button>`
+          ? `<button class="ws-btn ws-btn-danger" data-cancel="${item.id}">${i18n.t("scmd_cancel")}</button>`
           : canRetry
-            ? `<button class="ws-btn ws-btn-primary" data-retry="${item.id}">TEKRAR DENE</button>`
+            ? `<button class="ws-btn ws-btn-primary" data-retry="${item.id}">${i18n.t("btn_retry")}</button>`
             : "";
-        const rmBtn = active ? "" : `<button class="ws-btn ws-btn-danger" data-rm="${item.id}" title="Kuyruktan çıkar">✕</button>`;
+        const rmBtn = active ? "" : `<button class="ws-btn ws-btn-danger" data-rm="${item.id}" title="${i18n.t("scmd_remove_title")}">✕</button>`;
         return `
         <div class="ws-queue-row">
           <span class="ws-queue-idx">${i + 1}</span>
@@ -1029,7 +1028,7 @@ class SteamCmdApp {
       case "downloading": return `<span class="${cls}">${i18n.t("scmd_st_downloading")} %${Math.round(item.progress)}</span>`;
       case "done": return `<span class="${cls}">${i18n.t("scmd_st_done")}</span>`;
       case "error": return `<span class="${cls}">${i18n.t("scmd_st_error")}</span>`;
-      case "cancelled": return `<span class="scmd-status text-slate-300 border border-slate-700">İPTAL</span>`;
+      case "cancelled": return `<span class="scmd-status text-slate-300 border border-slate-700">${i18n.t("scmd_st_cancelled")}</span>`;
     }
   }
 
@@ -1043,9 +1042,9 @@ class SteamCmdApp {
     const clearBtn = document.getElementById("btn-clear-queue") as HTMLButtonElement | null;
     if (clearBtn) {
       clearBtn.disabled = running;
-      clearBtn.title = running ? "Önce durdur" : "";
-      if (!clearBtn.dataset.label) clearBtn.dataset.label = clearBtn.textContent || this.clearLabel;
-      clearBtn.textContent = running ? "ÖNCE DURDUR" : clearBtn.dataset.label;
+      const key = running ? "scmd_stop_first" : "scmd_clear_queue";
+      clearBtn.setAttribute("data-i18n", key);
+      clearBtn.textContent = i18n.t(key);
     }
     const stopBtn = document.getElementById("btn-stop-queue");
     stopBtn?.classList.toggle("hidden", !running);
@@ -1085,10 +1084,10 @@ class SteamCmdApp {
     overlay.setAttribute("role", "dialog");
     overlay.setAttribute("aria-modal", "true");
     overlay.innerHTML = `
-      <button type="button" class="ws-lightbox-close" aria-label="Kapat">×</button>
-      <button type="button" class="ws-lightbox-nav prev" aria-label="Önceki">‹</button>
+      <button type="button" class="ws-lightbox-close" aria-label="${i18n.t("btn_close")}">×</button>
+      <button type="button" class="ws-lightbox-nav prev" aria-label="${i18n.t("scmd_prev")}">‹</button>
       <img class="ws-lightbox-img" alt="" />
-      <button type="button" class="ws-lightbox-nav next" aria-label="Sonraki">›</button>
+      <button type="button" class="ws-lightbox-nav next" aria-label="${i18n.t("scmd_next")}">›</button>
       <div class="ws-lightbox-count"></div>`;
     document.body.appendChild(overlay);
     this.lightboxEl = overlay;
@@ -1189,7 +1188,7 @@ class SteamCmdApp {
       await this.syncSteamcmdPath();
       const numericIds: string[] = [];
       for (const m of this.installed) {
-        this.showProgressBar(true, `Çözülüyor: ${m.name}`, "connecting");
+        this.showProgressBar(true, `${i18n.t("scmd_resolving")} ${m.name}`, "connecting");
         const wid = await this.resolveWorkshop(m);
         numericIds.push(wid);
         this.enqueueUpdateItem(wid, m);
@@ -1198,8 +1197,8 @@ class SteamCmdApp {
       this.updateRunControls();
       await this.downloads.start(numericIds);
     } catch (err) {
-      this.toast(`Güncelleme başlatılamadı: ${err}`, "error");
-      this.showProgressBar(true, `HATA: ${String(err)}`, "error");
+      this.toast(`${i18n.t("scmd_update_start_failed")}: ${err}`, "error");
+      this.showProgressBar(true, `${i18n.t("scmd_st_error")}: ${String(err)}`, "error");
     } finally {
       this.preparing = false;
       this.updateRunControls();
@@ -1242,7 +1241,7 @@ class SteamCmdApp {
 
   private async updateMod(m: InstalledMod) {
     if (this.busy) {
-      this.toast("İndirme sürüyor; tek satır güncellemesi için önce bitmesini bekleyin.", "warning");
+      this.toast(i18n.t("scmd_busy"), "warning");
       return;
     }
     try {
@@ -1411,7 +1410,7 @@ class SteamCmdApp {
     const q = this.updatesQuery.trim().toLowerCase();
     const rows = this.installed.filter((m) => !q || [m.name, m.id, m.version, m.targetVersion, m.workshopId].some((v) => (v || "").toLowerCase().includes(q)));
     if (rows.length === 0) {
-      el.innerHTML = `<div class="scmd-empty">Eşleşen mod yok.</div>`;
+      el.innerHTML = `<div class="scmd-empty">${i18n.t("scmd_no_match")}</div>`;
       return;
     }
     const running = this.busy;
@@ -1425,8 +1424,8 @@ class SteamCmdApp {
             <div class="ws-card-title truncate">${this.escapeHtml(m.name)}</div>
             <div class="ws-card-author">${this.escapeHtml(m.id)}${wid ? ` → <span class="text-emerald-400">${this.escapeHtml(wid)}</span>` : ""}</div>
             <div class="flex flex-wrap gap-x-3 gap-y-1 mt-1 text-[10px] font-mono">
-              <span class="text-slate-500">Mevcut: <span class="text-slate-300">${m.version ? "v" + this.escapeHtml(m.version) : "—"}</span></span>
-              <span class="text-slate-500">Hedef: <span class="text-rust-light">${m.targetVersion ? "RimWorld " + this.escapeHtml(m.targetVersion) : (this.versionsLoading ? "yükleniyor..." : "—")}</span></span>
+              <span class="text-slate-500">${i18n.t("scmd_current")}: <span class="text-slate-300">${m.version ? "v" + this.escapeHtml(m.version) : "—"}</span></span>
+              <span class="text-slate-500">${i18n.t("scmd_target")}: <span class="text-rust-light">${m.targetVersion ? "RimWorld " + this.escapeHtml(m.targetVersion) : (this.versionsLoading ? "..." : "—")}</span></span>
             </div>
           </div>
           <button class="ws-btn ws-btn-primary" data-upd="${this.escapeAttr(m.id)}" ${running ? "disabled" : ""}>${i18n.t("scmd_update")}</button>
@@ -1477,7 +1476,7 @@ class SteamCmdApp {
     if (active.length > 0) {
       const avg = active.reduce((sum, i) => sum + (i.progress || 0), 0) / active.length;
       if (fill) fill.style.width = `${Math.min(100, avg)}%`;
-      if (info) info.textContent = `${active.length} eşzamanlı · %${Math.round(avg)}`;
+      if (info) info.textContent = `${i18n.t("scmd_concurrent").replace("{n}", String(active.length))} · %${Math.round(avg)}`;
     } else {
       if (fill) fill.style.width = `${Math.min(100, payload.progress)}%`;
       if (info) {
@@ -1511,37 +1510,34 @@ class SteamCmdApp {
     const el = document.getElementById("queue-summary");
     if (!el) return;
     const failedNames = summary.failed.map(
-      (f) => `${f.status === "cancelled" ? "İptal: " : ""}${this.escapeHtml(f.title || f.id)}`
+      (f) => this.escapeHtml(f.title || f.id)
     );
+    const label = i18n.t("scmd_summary")
+      .replace("{ok}", String(summary.success))
+      .replace("{err}", String(summary.error))
+      .replace("{cancel}", String(summary.cancelled));
     el.classList.remove("hidden");
     el.innerHTML = `
       <div class="ws-queue-row flex-col items-stretch gap-1">
         <div class="flex items-center justify-between gap-2">
           <span class="text-[10px] font-mono font-bold ${
             summary.error > 0 ? "text-red-400" : "text-emerald-400"
-          }">${summary.success} başarılı · ${summary.error} hata · ${summary.cancelled} iptal</span>
-          <button id="queue-summary-close" class="ws-btn">KAPAT</button>
+          }">${label}</span>
+          <button id="queue-summary-close" class="ws-btn">${i18n.t("btn_close")}</button>
         </div>
         ${
           failedNames.length
-            ? `<div class="text-[10px] font-mono text-red-400 break-words">Başarısız: ${failedNames.join(", ")}</div>`
+            ? `<div class="text-[10px] font-mono text-red-400 break-words">${i18n.t("scmd_failed_list")}: ${failedNames.join(", ")}</div>`
             : ""
         }
       </div>`;
     el.querySelector("#queue-summary-close")?.addEventListener("click", () => this.dismissSummary(true));
 
-    const label = `${summary.success} başarılı · ${summary.error} hata · ${summary.cancelled} iptal`;
     this.showProgressBar(true, label, summary.error > 0 ? "error" : "done");
     // Biten işin çubuğu dolu görünür (otomatik gizlenmez).
     const fill = document.querySelector<HTMLElement>("#steamcmd-progress-bar");
     if (fill) fill.style.width = "100%";
-    if (summary.error > 0) {
-      this.toast(`Kuyruk bitti: ${summary.error} hata. Ayrıntı için satırlara bakın.`, "error");
-    } else if (summary.cancelled > 0) {
-      this.toast(`Kuyruk bitti: ${summary.success} başarılı, ${summary.cancelled} iptal.`, "warning");
-    } else {
-      this.toast(`Kuyruk bitti: ${summary.success} başarılı.`, "success");
-    }
+    this.toast(label, summary.error > 0 ? "error" : summary.cancelled > 0 ? "warning" : "success");
   }
 
   /** Özeti kapatır; çubuğu da gizler (otomatik gizleme yok, kullanıcı kapatır). */

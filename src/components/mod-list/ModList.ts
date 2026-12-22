@@ -572,8 +572,6 @@ export class ModList {
             }
           }
           if (ok > 0) Toast.show(i18n.t("toast_mods_deleted").replace("{n}", String(ok)), "success");
-        } else {
-          Toast.show(i18n.t("toast_delete_cancelled"), "info");
         }
       });
     }
