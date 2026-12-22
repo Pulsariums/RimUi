@@ -4,17 +4,6 @@
 
 RimUI manages 1,300+ mods on two shelves, keeps the load order dependency-aware, and combines profiles, a Steam Workshop browser and six languages in one native window. Built for large lists: scanning, sorting and rendering stay responsive.
 
-```geojson
-{"type":"FeatureCollection","features":[
-{"type":"Feature","properties":{"English":"Fast mod manager for RimWorld","Mods":"1,300+ mods on two shelves","Sorting":"Dependency-aware load order","Profiles":"Save, switch, import, export","Workshop":"Search and download built in","Languages":"Six interface languages","Download":"Releases → ZIP → RimUI.exe"},"geometry":{"type":"Point","coordinates":[-1.5,52.5]}},
-{"type":"Feature","properties":{"Türkçe":"RimWorld için hızlı mod yöneticisi","Modlar":"İki rafta 1300+ mod","Sıralama":"Bağımlılığa göre yükleme sırası","Profiller":"Kaydet, değiştir, içe/dışa aktar","Atölye":"Uygulama içinde ara ve indir","Diller":"Altı arayüz dili","İndirme":"Releases → ZIP → RimUI.exe"},"geometry":{"type":"Point","coordinates":[33,39]}},
-{"type":"Feature","properties":{"Русский":"Быстрый менеджер модов RimWorld","Моды":"1300+ модов на двух полках","Порядок":"Сортировка по зависимостям","Профили":"Сохранение, импорт, экспорт","Мастерская":"Поиск и загрузка внутри","Языки":"Шесть языков интерфейса","Загрузка":"Releases → ZIP → RimUI.exe"},"geometry":{"type":"Point","coordinates":[37.6,55.7]}},
-{"type":"Feature","properties":{"Deutsch":"Schneller Mod-Manager für RimWorld","Mods":"1.300+ Mods in zwei Regalen","Sortierung":"Nach Abhängigkeiten","Profile":"Speichern, Import, Export","Workshop":"Suche und Download integriert","Sprachen":"Sechs Oberflächensprachen","Download":"Releases → ZIP → RimUI.exe"},"geometry":{"type":"Point","coordinates":[10.5,51]}},
-{"type":"Feature","properties":{"Français":"Gestionnaire de mods pour RimWorld","Mods":"1 300+ mods sur deux étagères","Tri":"Selon les dépendances","Profils":"Enregistrer, importer, exporter","Workshop":"Recherche et téléchargement","Langues":"Six langues d'interface","Télécharger":"Releases → ZIP → RimUI.exe"},"geometry":{"type":"Point","coordinates":[2.4,46.8]}},
-{"type":"Feature","properties":{"Español":"Gestor de mods para RimWorld","Mods":"Más de 1300 mods en dos estantes","Orden":"Según las dependencias","Perfiles":"Guardar, importar, exportar","Workshop":"Búsqueda y descarga integradas","Idiomas":"Seis idiomas de interfaz","Descarga":"Releases → ZIP → RimUI.exe"},"geometry":{"type":"Point","coordinates":[-3.7,40.2]}}
-]}
-```
-
 **Language:** [English](README.md) · [Türkçe](README.tr.md) · [Deutsch](README.de.md) · [Français](README.fr.md) · [Español](README.es.md) · [Русский](README.ru.md)
 
 ## Download
