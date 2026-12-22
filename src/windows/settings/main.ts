@@ -6,8 +6,9 @@ import { enhanceSelects } from "../../ui/select";
 import { emit, listen } from "@tauri-apps/api/event";
 import { invoke } from "@tauri-apps/api/core";
 import { ModService } from "../../services/modService";
-import { settingsStore, applyFontPreference } from "../../store/settingsStore";
-import { profileStore } from "../../store/profileStore";
+import { settingsStore } from "../../store/settingsStore";
+import { THEMES } from "../../ui/appearance";
+import { renderReports } from "./reports";
 import { getVersion } from "@tauri-apps/api/app";
 import { findUpdate, installUpdate } from "../../services/updater";
 import { Toast } from "../../components/shared/Toast";
@@ -22,10 +23,17 @@ const DOWNLOAD_METHOD_KEY = "scmd_download_method";
 const CONCURRENT_DOWNLOADS_KEY = "scmd_concurrent_downloads";
 
 /** Sekme kimliği → başlık anahtarı eşlemesi (aria-label için). */
+interface HistoryInfo {
+  name: string;
+  steps: number;
+  redo: number;
+}
+
 const TAB_I18N_KEYS: Record<string, string> = {
   general: "settings_tab_general",
   paths: "settings_tab_paths",
   download: "settings_tab_download",
+  reports: "settings_tab_reports",
   advanced: "settings_tab_advanced",
   about: "settings_tab_about"
 };
@@ -62,6 +70,7 @@ interface DialogButton {
 type ProbeResult<T> = { ok: true; data: T } | { ok: false; error: string };
 
 class SettingsApp {
+  private history: HistoryInfo | null = null;
   private activeTab = "";
   private draft: DraftSettings;
   private base: DraftSettings;
@@ -109,9 +118,9 @@ class SettingsApp {
     window.addEventListener("storage", (e) => {
       if (e.key === "app_lang") i18n.setLanguage(e.newValue || "tr");
     });
-    // Profil dosyası asenkron yüklenir; geçmiş bilgisi hazır olunca tazelenir.
-    profileStore.subscribe(() => {
-      if (this.activeTab === "advanced") this.renderHistoryInfo();
+    void listen<HistoryInfo>("history-info", (e) => {
+      this.history = e.payload;
+      this.renderHistoryInfo();
     });
   }
 
@@ -296,6 +305,15 @@ class SettingsApp {
               <p class="text-[10px] text-slate-500 mt-2">${i18n.t("settings_language_hint")}</p>
             </div>
             <div>
+              <span id="theme-label" class="block text-xs font-mono text-slate-500 mb-2">${i18n.t("settings_theme_label")}</span>
+              <div class="theme-picker" role="radiogroup" aria-labelledby="theme-label">
+                ${THEMES.map(t => `<button type="button" role="radio" data-theme="${t}" class="theme-swatch">
+                  <span class="theme-swatch-art"><i></i><i></i><i></i><i></i></span>
+                  <span class="theme-swatch-name">${i18n.t(`theme_${t}`)}</span>
+                </button>`).join("")}
+              </div>
+            </div>
+            <div>
               <label class="block text-xs font-mono text-slate-500 mb-2">${i18n.t("settings_font_label")}</label>
               <select id="select-font" class="w-full max-w-xs bg-slate-900 border border-slate-700/40 px-3 py-2 text-xs font-mono text-slate-300 rounded focus:outline-none focus:border-slate-500">
                 <option value="inter">${i18n.t("settings_font_inter")}</option>
@@ -323,6 +341,16 @@ class SettingsApp {
           }
         }
         {
+          const swatches = content.querySelectorAll<HTMLButtonElement>(".theme-swatch");
+          const mark = () => swatches.forEach(b =>
+            b.setAttribute("aria-checked", String(b.dataset.theme === document.documentElement.dataset.theme)));
+          mark();
+          swatches.forEach(b => b.addEventListener("click", () => {
+            settingsStore.setSettings({ ...settingsStore.getSettings(), theme: b.dataset.theme });
+            mark();
+          }));
+        }
+        {
           const fontSelect = document.getElementById("select-font") as HTMLSelectElement | null;
           if (fontSelect) {
             fontSelect.value = this.draft.font || "inter";
@@ -330,7 +358,6 @@ class SettingsApp {
               const font = fontSelect.value;
               this.draft.font = font;
               this.base.font = font;
-              applyFontPreference(font);
               settingsStore.setSettings({ ...settingsStore.getSettings(), font });
               this.renderDirtyBar();
               Toast.show(i18n.t("settings_font_changed"), "success");
@@ -386,7 +413,7 @@ class SettingsApp {
             </div>
             <div class="flex space-x-2">
               <button id="btn-detect-paths" class="px-4 py-2 bg-slate-800 border border-slate-700/50 text-[10px] font-mono hover:bg-slate-700 rounded transition-colors text-slate-400 hover:text-slate-100">${i18n.t("settings_auto_detect")}</button>
-              <button id="btn-save-paths" class="px-4 py-2 bg-rust/80 border border-rust/50 text-[10px] font-mono font-bold hover:bg-rust rounded transition-colors text-slate-100">${i18n.t("settings_save")}</button>
+              <button id="btn-save-paths" class="px-4 py-2 bg-rust/80 border border-rust/50 text-[10px] font-mono font-bold hover:bg-rust rounded transition-colors text-white">${i18n.t("settings_save")}</button>
             </div>
           </div>
         `;
@@ -481,8 +508,13 @@ class SettingsApp {
           }
           document.getElementById("btn-clear-history")?.addEventListener("click", () => void this.handleClearHistory());
           document.getElementById("btn-clear-cache")?.addEventListener("click", () => void this.handleClearCache());
+          this.history = null;
           this.renderHistoryInfo();
         }
+        break;
+
+      case "reports":
+        void renderReports(content);
         break;
 
       case "about":
@@ -992,50 +1024,44 @@ class SettingsApp {
   // YIKICI İŞLEMLER (IS-55)
   // ============================================================
 
+  /** Geçmişi ana pencere yönetir; bilgi ondan istenir, temizleme ona bildirilir. */
   private renderHistoryInfo() {
     const info = document.getElementById("history-info");
     if (!info) return;
-    const profile = profileStore.getActiveProfile();
-    if (!profile) {
-      info.textContent = i18n.t("settings_history_no_profile");
+    if (!this.history) {
+      info.textContent = "";
+      void emit("history-info-request");
       return;
     }
-    const steps = (profile.history || []).length;
-    const redo = (profile.redo_history || []).length;
     info.textContent = i18n
       .t("settings_history_info")
-      .replace("{name}", profile.name)
-      .replace("{steps}", String(steps))
+      .replace("{name}", this.history.name)
+      .replace("{steps}", String(this.history.steps))
       .replace("{limit}", String(this.draft.historyLimit))
-      .replace("{redo}", String(redo));
+      .replace("{redo}", String(this.history.redo));
   }
 
   private async handleClearHistory() {
-    const profile = profileStore.getActiveProfile();
-    if (!profile) {
+    const h = this.history;
+    if (!h) {
       Toast.show(i18n.t("settings_no_active_profile"), "error");
       return;
     }
-    const steps = (profile.history || []).length;
-    const redo = (profile.redo_history || []).length;
     const result = await this.openDialog({
       title: i18n.t("settings_history_clear_title"),
-      message: i18n.t("settings_history_clear_message").replace("{name}", profile.name),
+      message: i18n.t("settings_history_clear_message").replace("{name}", h.name),
       detail: i18n
         .t("settings_history_clear_detail")
-        .replace("{steps}", String(steps))
-        .replace("{redo}", String(redo)),
+        .replace("{steps}", String(h.steps))
+        .replace("{redo}", String(h.redo)),
       buttons: [
         { label: i18n.t("settings_cancel"), value: "cancel", variant: "ghost", isDefault: true },
         { label: i18n.t("settings_history_clear_confirm"), value: "confirm", variant: "danger" }
       ]
     });
     if (result !== "confirm") return;
-
-    profileStore.clearHistory(profile.name);
-    profileStore.setRedoHistory(profile.name, []);
-    Toast.show(i18n.t("settings_history_cleared").replace("{name}", profile.name), "success");
-    this.renderHistoryInfo();
+    await emit("history-clear");
+    Toast.show(i18n.t("settings_history_cleared").replace("{name}", h.name), "success");
   }
 
   private async handleClearCache() {

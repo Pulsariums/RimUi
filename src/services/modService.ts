@@ -1,8 +1,7 @@
 import { i18n } from "./i18nService";
-import { ModMetadata, ModsConfig, CommunityRules } from "../types";
+import type { Incompatibility, ModMetadata, ModsConfig, SortResult } from "../types";
 import { safeInvoke } from "./tauriBridge";
 import { settingsStore } from "../store/settingsStore";
-import { normalizeModId, normalizeModIdList } from "../utils/modId";
 import { localDataDir, join } from "@tauri-apps/api/path";
 
 export interface DetectedPaths {
@@ -98,13 +97,6 @@ export class ModService {
   }
 
   /**
-   * Performs an advanced sort on the provided mods.
-   */
-  static async sortMods(mods: ModMetadata[], communityRules?: CommunityRules): Promise<ModMetadata[]> {
-    return safeInvoke<ModMetadata[]>("sort_mods", { mods, communityRules });
-  }
-
-  /**
    * Reads the active mods configuration from ModsConfig.xml.
    */
   static async readModsConfig(path: string): Promise<ModsConfig> {
@@ -116,20 +108,6 @@ export class ModService {
    */
   static async saveModsConfig(path: string, config: ModsConfig): Promise<void> {
     return safeInvoke<void>("save_mods_config", { path, config });
-  }
-
-  /**
-   * Exports all application data to a JSON file.
-   */
-  static async exportAppData(path: string, data: any): Promise<void> {
-    return safeInvoke<void>("export_app_data", { path, data });
-  }
-
-  /**
-   * Imports all application data from a JSON file.
-   */
-  static async importAppData(path: string): Promise<any> {
-    return safeInvoke<any>("import_app_data", { path });
   }
 
   /** Rastgele bir metin dosyasını okur (preset içe aktarma için) */
@@ -213,10 +191,6 @@ export class ModService {
     return safeInvoke<string>("translate_text", { text, target: targetLang });
   }
 
-  static async validateSorting(mods: ModMetadata[]): Promise<boolean> {
-    return safeInvoke<boolean>("validate_sorting", { mods });
-  }
-
   /**
    * ModsConfig.xml ve harici kaynak dışında bir klasörden mod tara
    * (harici kaynak ekleme akışı için).
@@ -236,30 +210,17 @@ export class ModService {
    * RimSort 4-Tier + Kahn's Algorithm ile aktif modları sıralar.
    * Sıralı package_id listesi döndürür; bağımlılık döngüsünde hata fırlatır.
    */
-  static async sortModsRimworld(activeMods: ModMetadata[]): Promise<string[]> {
-    const depsGraph: Record<string, string[]> = {};
-    const revDepsGraph: Record<string, string[]> = {};
-
-    for (const mod of activeMods) {
-      const id = normalizeModId(mod.package_id);
-      depsGraph[id] = normalizeModIdList(mod.dependencies || []);
-    }
-
-    // Ters graf: bir moda bağımlı olan modları topla
-    for (const mod of activeMods) {
-      const id = normalizeModId(mod.package_id);
-      for (const dep of (mod.dependencies || [])) {
-        const depId = normalizeModId(dep);
-        if (!revDepsGraph[depId]) revDepsGraph[depId] = [];
-        if (!revDepsGraph[depId].includes(id)) revDepsGraph[depId].push(id);
-      }
-    }
-
-    return safeInvoke<string[]>("sort_mods_rimworld", {
-      activePackageIds: Object.keys(depsGraph),
-      depsGraph,
-      revDepsGraph
+  static async sortModsRimworld(ids: string[], find: (id: string) => ModMetadata | undefined): Promise<SortResult> {
+    const mods = ids.map((id) => {
+      const m = find(id);
+      return { id, dependencies: m?.dependencies ?? [], loadBefore: m?.load_before ?? [], loadAfter: m?.load_after ?? [] };
     });
+    return safeInvoke<SortResult>("sort_mods_rimworld", { mods });
+  }
+
+  /** Topluluk kurallarını hazırlar (sıralama kullanır), bildirilen uyumsuzlukları döndürür. */
+  static async loadCommunityRules(): Promise<Incompatibility[]> {
+    return safeInvoke<Incompatibility[]>("load_community_rules");
   }
 
   /**

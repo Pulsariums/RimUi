@@ -1,6 +1,6 @@
-import { ModMetadata, ModGroup, ModProfile, HistoryEntry } from "../types";
+import { ModMetadata, ModGroup, ModProfile, HistoryType, Incompatibility } from "../types";
 import { profileStore } from "./profileStore";
-import { DLC_PACKAGE_IDS, normalizeModId, normalizeModIdList } from "../utils/modId";
+import { CORE_PACKAGE_ID, DLC_PACKAGE_IDS, normalizeModId, normalizeModIdList } from "../utils/modId";
 import { i18n } from "../services/i18nService";
 
 type Listener<T> = (data: T) => void;
@@ -10,6 +10,19 @@ type Listener<T> = (data: T) => void;
  * mod listesini okuyabilmesi için localStorage önbellek anahtarı.
  */
 export const MODS_CACHE_KEY = "rimwordl_mods_cache";
+
+/** Bırakma yeri: bu modun hemen öncesi veya sonrası. */
+export type DropPlace = { id: string; after: boolean };
+
+/** `ids` listeden çıkarılıp verilen yere konur; yer `ids` içindeyse o noktanın kendisi geçerlidir. */
+function placeInList(list: string[], ids: string[], place?: DropPlace): string[] {
+  const moving = new Set(ids);
+  const rest = list.filter(id => !moving.has(id));
+  const anchor = place ? list.indexOf(normalizeModId(place.id)) : -1;
+  if (!place || anchor < 0) return [...rest, ...ids];
+  const at = list.slice(0, anchor + (place.after ? 1 : 0)).filter(id => !moving.has(id)).length;
+  return [...rest.slice(0, at), ...ids, ...rest.slice(at)];
+}
 
 /** Raf kaynak filtresi — "all" dışındaki değerler modSource() ile eşleşir. */
 export type ShelfSource = "all" | "workshop" | "local" | "external" | "dlc" | "dead";
@@ -24,8 +37,8 @@ const SHELF_COLLATOR = new Intl.Collator("tr", { sensitivity: "base" });
  *  - `libraryOrder` : pasif rafın DOM sırası (tek kanonik dizi)
  *
  * Ayrı "workspace" / "görsel sıra" dizileri YOKTUR. Sürükleme, toplu taşıma
- * ve tek mod taşıma aynı `moveActiveIds` yolunu kullanır; her mutasyon
- * aktif profile `commitWorkspace` ile yazılır.
+ * ve tek mod taşıma aynı `placeActiveMods` yolunu kullanır; her mutasyon
+ * aktif profile `commit` ile yazılır.
  */
 class ModStore {
   constructor() {
@@ -300,9 +313,8 @@ class ModStore {
     this.syncLibraryOrder();
     this.buildCache();
     this.notifyMods();
-    this.notifyActiveMods();
+    this.commit("clean");
     this.notifyGroups();
-    this.persistWorkspace();
     this.persistGroups();
     this.schedulePersistMods();
   }
@@ -335,16 +347,21 @@ class ModStore {
     }
     this.buildCache();
     this.notifyMods();
-    this.persistWorkspace();
+    this.commit();
     this.schedulePersistMods();
   }
 
-  public setActiveProfileMods(mods: string[]) {
+  /** Listeyi bütün olarak değiştirir (sıralama, bağımlılık ekleme); tek geçmiş adımı. */
+  public replaceActiveMods(mods: string[], type: HistoryType) {
     this.activeMods = normalizeModIdList(mods);
     this.activeIdSet = new Set(this.activeMods);
     this.syncLibraryOrder();
-    this.notifyActiveMods();
-    this.persistWorkspace();
+    this.commit(type);
+  }
+
+  /** Kayıp mod ve sağlık bilgisini listeye göre yeniden yazar; liste değişmez. */
+  public refreshHealth(): void {
+    this.commit();
   }
 
   /** Profilden çalışma alanını yükle */
@@ -383,66 +400,98 @@ class ModStore {
     this.libraryOrder = next;
   }
 
-  /** Aktif profile çalışma alanını yazar (geçmiş adımı ÜRETMEDEN). */
-  private persistWorkspace(): void {
+  /** Oyun Core'suz açılmaz: listeden çıkarılırsa eski yerine, hiç yoksa başa konur. */
+  private keepCore(profile: ModProfile | undefined): void {
+    const core = this.modIdMap[CORE_PACKAGE_ID];
+    if (!core || core.isDead || this.activeMods.length === 0 || this.activeIdSet.has(CORE_PACKAGE_ID)) return;
+    this.activeMods.splice(Math.max(0, profile?.active_mods?.indexOf(CORE_PACKAGE_ID) ?? 0), 0, CORE_PACKAGE_ID);
+    this.activeIdSet = new Set(this.activeMods);
+    this.syncLibraryOrder();
+  }
+
+  /** Çalışma alanını seçili profile yazar, sonra arayüze haber verir. */
+  private commit(historyType?: HistoryType): void {
+    this.conflictCache = null;
     const profile = profileStore.getActiveProfile();
-    if (!profile) return;
-    profileStore.commitWorkspace(profile.id || profile.name, {
-      activeMods: this.activeMods,
-      deadMods: this.getMissingModIds(this.activeMods),
-      health: this.computeHealth(this.activeMods),
-      libraryOrder: this.libraryOrder
-    });
-  }
-
-  /** Aktif rafta sürükle-bırak — tek mod; tek taşıma yolu `moveActiveIds`. */
-  public reorderActiveVisual(draggedId: string, targetId: string): void {
-    this.moveActiveIds([draggedId], targetId);
-  }
-
-  /** Aktif rafta birden çok modu TEK history adımı olarak hedefe taşı */
-  public reorderActiveVisualBatch(draggedIds: string[], targetId: string): void {
-    this.moveActiveIds(draggedIds, targetId);
+    this.keepCore(profile);
+    if (profile) {
+      profileStore.commitWorkspace(profile.id || profile.name, {
+        activeMods: this.activeMods,
+        deadMods: this.getMissingModIds(this.activeMods),
+        health: this.computeHealth(this.activeMods),
+        libraryOrder: this.libraryOrder,
+        historyType
+      });
+    }
+    if (historyType) this.notifyActiveMods();
   }
 
   /**
-   * Aktif sıranın tek taşıma yolu: tek mod, toplu taşıma ve sürükleme buradan
-   * geçer. Tek snapshot / tek history adımı üretir.
+   * Modları aktif listeye verilen yere koyar (raf içi taşıma ve kütüphaneden ekleme);
+   * yer verilmezse sona. Tek geçmiş adımı.
    */
-  private moveActiveIds(draggedIds: string[], targetId: string): boolean {
-    if (draggedIds.length === 0 || !targetId) return false;
-    const ids = normalizeModIdList(draggedIds).filter(id => this.activeMods.includes(id));
-    const target = normalizeModId(targetId);
-    if (ids.length === 0) return false;
-
-    const remaining = this.activeMods.filter(id => !ids.includes(id));
-    const targetIdx = remaining.indexOf(target);
-    if (targetIdx < 0) return false;
-
-    this.takeSnapshot();
-    remaining.splice(targetIdx, 0, ...ids);
-    this.activeMods = remaining;
-    this.activeIdSet = new Set(this.activeMods);
-    this.syncLibraryOrder();
-    this.notifyActiveMods();
-    this.pushHistory("reorder", ids);
-    return true;
+  public placeActiveMods(modIds: string[], place?: DropPlace): void {
+    const ids = normalizeModIdList(modIds);
+    if (ids.length === 0) return;
+    const type: HistoryType = ids.every(id => this.activeIdSet.has(id)) ? "reorder" : ids.length > 1 ? "batch_toggle" : "toggle";
+    this.replaceActiveMods(placeInList(this.activeMods, ids, place), type);
   }
 
-  /** Kütüphane rafta görsel sıralama (sürükle-bırak) */
-  public reorderLibraryMods(draggedId: string, targetId: string): void {
-    const dragged = normalizeModId(draggedId);
-    const target = normalizeModId(targetId);
-    const draggedIdx = this.libraryOrder.indexOf(dragged);
-    const targetIdx = this.libraryOrder.indexOf(target);
-    if (draggedIdx < 0 || targetIdx < 0) return;
-
-    const [item] = this.libraryOrder.splice(draggedIdx, 1);
-    const newTargetIdx = this.libraryOrder.indexOf(target);
-    this.libraryOrder.splice(newTargetIdx, 0, item);
+  /** Kütüphane sırasını değiştirir; aktif olan modlar önce pasifleşir. */
+  public placeLibraryMods(modIds: string[], place?: DropPlace): void {
+    const ids = normalizeModIdList(modIds);
+    const leaving = ids.filter(id => this.activeIdSet.has(id));
+    if (leaving.length > 0) this.moveModsBetweenShelves(leaving, false);
+    if (!place) return;
+    this.libraryOrder = placeInList(this.libraryOrder, ids, place);
     this.notifyMods();
-    this.persistWorkspace();
+    this.commit();
   }
+
+  // ============================================================
+  // UYUMSUZLUKLAR — About.xml ve topluluk kuralları
+  // ============================================================
+
+  private communityConflicts: Incompatibility[] = [];
+  private conflictCache: { active: string[]; mods: ModMetadata[]; list: Incompatibility[] } | null = null;
+
+  public setCommunityConflicts(list: Incompatibility[]): void {
+    this.communityConflicts = list;
+    this.conflictCache = null;
+    this.notifyMods();
+  }
+
+  /** Modun aktif listede çakıştığı modların adları. */
+  public getConflictsOf(packageId: string): string[] {
+    const id = normalizeModId(packageId);
+    return this.getActiveConflicts()
+      .filter(c => c.a === id || c.b === id)
+      .map(c => {
+        const other = c.a === id ? c.b : c.a;
+        return this.findMod(other)?.name || other;
+      });
+  }
+
+  /** İkisi de aktif olan uyumsuz çiftler; her çift bir kez. */
+  public getActiveConflicts(): Incompatibility[] {
+    if (this.conflictCache?.active === this.activeMods && this.conflictCache.mods === this.mods) {
+      return this.conflictCache.list;
+    }
+    const found = new Map<string, Incompatibility>();
+    const add = (c: Incompatibility) => {
+      if (c.a === c.b || !this.activeIdSet.has(c.a) || !this.activeIdSet.has(c.b)) return;
+      const key = [c.a, c.b].sort().join("|");
+      if (!found.get(key)?.note) found.set(key, c);
+    };
+    for (const id of this.activeMods) {
+      for (const other of this.findMod(id)?.incompatible_with || []) add({ a: id, b: normalizeModId(other), note: "" });
+    }
+    this.communityConflicts.forEach(add);
+    const list = [...found.values()];
+    this.conflictCache = { active: this.activeMods, mods: this.mods, list };
+    return list;
+  }
+
 
   // ============================================================
   // PER-SHELF FİLTRE
@@ -543,7 +592,7 @@ class ModStore {
   }
 
   /** Kaynak sınıflandırması — ölü > DLC > harici > Steam atölye yolu > yerel. */
-  private modSource(mod: ModMetadata): Exclude<ShelfSource, "all"> {
+  public modSource(mod: ModMetadata): Exclude<ShelfSource, "all"> {
     if (mod.isDead === true) return "dead";
     if (mod.isDlc === true) return "dlc";
     if (mod.isExternal === true) return "external";
@@ -690,40 +739,6 @@ class ModStore {
     }
   }
 
-  /** Son workspace yedeği — history entry oluşturmak için */
-  private lastWorkspaceSnapshot: string[] = [];
-
-  /** Mutasyon öncesi snapshot al */
-  private takeSnapshot(): void {
-    this.lastWorkspaceSnapshot = [...this.activeMods];
-  }
-
-  /**
-   * Yeni geçmiş adımını çalışma alanı store'u yazar (tek kanal).
-   * `commitWorkspace` aktif modları, ölü listesini, sağlığı, kütüphane
-   * sırasını ve yeni adımı tek yazımda kaydeder; redo yığınını temizler.
-   */
-  private pushHistory(type: HistoryEntry['type'], changedIds: string[]): void {
-    const profile = profileStore.getActiveProfile();
-    if (!profile) return;
-
-    const entry: HistoryEntry = {
-      type,
-      changed_ids: changedIds.map(normalizeModId),
-      old_active_mods: [...this.lastWorkspaceSnapshot],
-      new_active_mods: [...this.activeMods],
-      timestamp: Date.now()
-    };
-
-    profileStore.commitWorkspace(profile.id || profile.name, {
-      activeMods: this.activeMods,
-      deadMods: this.getMissingModIds(this.activeMods),
-      health: this.computeHealth(this.activeMods),
-      libraryOrder: this.libraryOrder,
-      historyEntry: entry
-    });
-  }
-
   /** Toggle mod (tek mod — batch versiyonunu kullanır) */
   public toggleMod(packageId: string) {
     this.toggleMods([packageId]);
@@ -735,7 +750,6 @@ class ModStore {
     const ids = normalizeModIdList(packageIds);
     if (ids.length === 0) return;
 
-    this.takeSnapshot();
     for (const normalizedId of ids) {
       const idx = this.activeMods.indexOf(normalizedId);
       if (idx > -1) {
@@ -746,8 +760,7 @@ class ModStore {
     }
     this.activeIdSet = new Set(this.activeMods);
     this.syncLibraryOrder();
-    this.notifyActiveMods();
-    this.pushHistory(ids.length > 1 ? "batch_toggle" : "toggle", ids);
+    this.commit(ids.length > 1 ? "batch_toggle" : "toggle");
   }
 
   /** Tek modu raflar arası taşı (batch versiyonunu kullanır) */
@@ -761,7 +774,6 @@ class ModStore {
     const ids = normalizeModIdList(modIds);
     if (ids.length === 0) return;
 
-    this.takeSnapshot();
     this.activeMods = this.activeMods.filter(id => !ids.includes(id));
     if (targetActive) {
       let insertIdx = -1;
@@ -776,31 +788,20 @@ class ModStore {
     }
     this.activeIdSet = new Set(this.activeMods);
     this.syncLibraryOrder();
-    this.notifyActiveMods();
-    this.pushHistory(ids.length > 1 ? "batch_toggle" : "toggle", ids);
+    this.commit(ids.length > 1 ? "batch_toggle" : "toggle");
   }
 
   public moveGroupBetweenShelves(groupId: string, targetActive: boolean) {
     const group = this.groups.find(g => g.id === groupId);
     if (!group) return;
 
-    this.takeSnapshot();
-    const changed: string[] = [];
-    group.modIds.forEach(modId => {
-      const normalizedId = normalizeModId(modId);
-      const isActive = this.activeMods.includes(normalizedId);
-      if (targetActive && !isActive) {
-        this.activeMods.push(normalizedId);
-        changed.push(normalizedId);
-      } else if (!targetActive && isActive) {
-        this.activeMods = this.activeMods.filter(id => id !== normalizedId);
-        changed.push(normalizedId);
-      }
-    });
+    const members = new Set(group.modIds.map(normalizeModId));
+    this.activeMods = targetActive
+      ? [...this.activeMods, ...[...members].filter(id => !this.activeIdSet.has(id))]
+      : this.activeMods.filter(id => !members.has(id));
     this.activeIdSet = new Set(this.activeMods);
     this.syncLibraryOrder();
-    this.notifyActiveMods();
-    this.pushHistory("group_move", changed.length > 0 ? changed : group.modIds);
+    this.commit("group_move");
   }
 
   /** Sistem gruplarını döndür (otomatik) — memoize edilmiş */

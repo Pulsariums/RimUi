@@ -29,7 +29,10 @@ RimUI recherche les nouvelles versions au démarrage et dans Paramètres → À 
 - **Deux étagères** — Bibliothèque (passive) ↔ ordre de chargement actif ; glisser-déposer avec repère d'insertion orange.
 - **Recherche et filtres** — recherche plein texte, filtre de source (Tout / Workshop / Local / Externe / DLC / Mort), filtre de version RimWorld et tri par ordre de chargement, nom, auteur, dernière modification ou nombre de dépendances.
 - **Profils (presets)** — créer, enregistrer, appliquer, dupliquer, renommer, supprimer ; copie de travail séparée de Default ; import/export RimSort `.rmod`, RimPy `.json`, `ModsConfig.xml` ou `.txt`.
-- **Tri conscient des dépendances** — RimSort 4 niveaux + tri topologique ; résultat stable et déterministe, détection des cycles.
+- **Tri par règles** — règles des mods (`About.xml`), règles communautaires de RimSort et dépendances dans un seul graphe ; une liste correcte reste inchangée.
+- **Enregistrer et Lancer** — Default est la liste du jeu et ne change qu'à l'enregistrement ; les presets s'enregistrent seuls. Lancer trie, enregistre et ouvre le jeu.
+- **Rapports d'erreurs** — lit les journaux de RimWorld, nomme les mods responsables et explique le problème.
+- **Cinq thèmes** — bleu, graphite, forêt, papier et glace.
 - **Valider le tri** — toast de succès ; fenêtre des dépendances manquantes qui active les mods présents et télécharge les autres depuis le Workshop (badge DLC inclus) ; erreurs de cycle ; violations d'ordre avec suggestion SORT.
 - **Annuler / Rétablir** — historique persistant, 30 étapes par défaut.
 - **Workshop Steam** — recherche (tendances si la recherche est vide), filtres, détails en cache, lightbox de galerie avec zoom molette et glisser, file groupée, 1–100 téléchargements simultanés (3 par défaut), onglet mises à jour.

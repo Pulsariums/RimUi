@@ -1,82 +1,27 @@
-use crate::mod_engine::xml_parser::ModMetadata;
-use crate::mod_engine::dependency::sort_dependencies;
+//! Yükleme sırası. Kurallar tek grafta toplanır ve mevcut sıraya en yakın geçerli sıra üretilir:
+//! zaten doğru olan liste değişmez, elle verilen sıra yalnız bir kural gerektiriyorsa bozulur.
+
+use super::community_rules::CommunityRules;
 use serde::{Deserialize, Serialize};
 use std::cmp::Reverse;
-use std::collections::{BinaryHeap, HashMap, HashSet};
+use std::collections::{BinaryHeap, HashMap};
 
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
-pub struct CommunityRules {
-    /// Mapping of packageId -> ideal index or load order category
-    pub rules: HashMap<String, i32>,
-}
-
-/// Ultimate Sorter that applies community-based rules,
-/// categories, and alphabetical rules as fallbacks.
-/// Finally passes to `sort_dependencies` for micro-ordering of dependencies.
-pub fn ultimate_sort(
-    mut mods: Vec<ModMetadata>,
-    community_rules: Option<&CommunityRules>,
-) -> Result<Vec<ModMetadata>, String> {
-    // 1. Initial rough sort based on core / standard loading categories or community rules
-    // Standard RimWorld load order conventions:
-    // Core (ludeon.rimworld) always first.
-    // Royalty (ludeon.rimworld.royalty) second.
-    // Ideology (ludeon.rimworld.ideology) third.
-    // Biotech (ludeon.rimworld.biotech) fourth.
-    // Anomaly (ludeon.rimworld.anomaly) fifth.
-    // HugsLib next if present.
-    // Rest of the mods sorted alphabetically as fallback or by community rules index.
-
-    let get_mod_weight = |pkg_id: &str| -> i32 {
-        match pkg_id {
-            "ludeon.rimworld" => -100,
-            "ludeon.rimworld.royalty" => -90,
-            "ludeon.rimworld.ideology" => -80,
-            "ludeon.rimworld.biotech" => -70,
-            "ludeon.rimworld.anomaly" => -60,
-            "unlimitedhugs.hugslib" => -50,
-            other => {
-                if let Some(rules) = community_rules {
-                    if let Some(&weight) = rules.rules.get(other) {
-                        return weight;
-                    }
-                }
-                0 // Default weight
-            }
-        }
-    };
-
-    mods.sort_by(|a, b| {
-        let weight_a = get_mod_weight(&a.package_id.to_lowercase());
-        let weight_b = get_mod_weight(&b.package_id.to_lowercase());
-
-        if weight_a != weight_b {
-            weight_a.cmp(&weight_b)
-        } else {
-            // Alphabetical fallback
-            a.name.to_lowercase().cmp(&b.name.to_lowercase())
-        }
-    });
-
-    // 2. Perform DAG topological sort for precise dependency/before/after rules
-    sort_dependencies(&mods)
-}
-
-/// RimSort hardcoded Tier 0 modları (RimWorld Core + DLC'ler + Harmony)
-pub const TIER_ZERO_MODS: [&str; 8] = [
-    "ludeon.rimworld",
+const CORE: &str = "ludeon.rimworld";
+/// Resmî içerik kendi arasında çıkış sırasıyla yüklenir.
+const OFFICIAL: [&str; 6] = [
+    CORE,
     "ludeon.rimworld.royalty",
     "ludeon.rimworld.ideology",
     "ludeon.rimworld.biotech",
     "ludeon.rimworld.anomaly",
     "ludeon.rimworld.odyssey",
-    "brrainz.harmony",
-    "zetrith.prepatcher",
 ];
-
-/// RimSort hardcoded Tier 1 modları (Framework'ler)
-pub const TIER_ONE_MODS: [&str; 6] = [
+/// Core ile birlikte en başta durması gerekenler.
+const BASE: [&str; 3] = ["brrainz.harmony", "zetrith.prepatcher", "brrainz.visualexceptions"];
+/// Başka modların üzerine kurulduğu altyapılar.
+const FRAMEWORKS: [&str; 7] = [
     "unlimitedhugs.hugslib",
+    "oskarpotocki.vanillafactionsexpanded.core",
     "smashphil.vehicleframework",
     "adaptive.storage.framework",
     "aoba.framework",
@@ -84,296 +29,255 @@ pub const TIER_ONE_MODS: [&str; 6] = [
     "imranfish.xmlextensions",
 ];
 
-/// Kahn's Algorithm ile topolojik sıralama
-/// Başarılı olursa Ok(sorted), döngü varsa Err((from, to) pair'leri)
-///
-/// `order_index` düğümlerin istenen önceliğidir (aktif sıradaki indeks).
-/// Sıfır dereceli düğümler `BinaryHeap` üzerinden önce indeks, sonra kimlik
-/// sırasıyla çekilir; böylece aynı girdi her zaman aynı çıktıyı verir.
-pub fn topological_sort(
-    graph: &HashMap<String, Vec<String>>,
-    order_index: &HashMap<String, usize>,
-) -> Result<Vec<String>, Vec<(String, String)>> {
-    let mut in_degree: HashMap<String, usize> = HashMap::new();
-    let mut adjacency: HashMap<String, Vec<String>> = HashMap::new();
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SortMod {
+    pub id: String,
+    #[serde(default)]
+    pub dependencies: Vec<String>,
+    #[serde(default)]
+    pub load_before: Vec<String>,
+    #[serde(default)]
+    pub load_after: Vec<String>,
+}
 
-    // Tüm node'ları topla ve in_degree hesapla
-    for (node, deps) in graph {
-        in_degree.entry(node.clone()).or_insert(0);
-        adjacency.entry(node.clone()).or_default();
-        for dep in deps {
-            in_degree.entry(dep.clone()).or_insert(0);
-            adjacency.entry(dep.clone()).or_default().push(node.clone());
-            *in_degree.entry(node.clone()).or_insert(0) += 1;
+#[derive(Debug, Serialize)]
+pub struct SortResult {
+    pub order: Vec<String>,
+    /// Daha güçlü kurallarla döngü kurduğu için uygulanamayan (önce, sonra) çiftleri.
+    pub ignored: Vec<(String, String)>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Tier {
+    Base,
+    Framework,
+    Normal,
+    Last,
+}
+
+/// Oyun, aynı modun Workshop kopyasını listede `_steam` ekiyle yazar.
+fn key(id: &str) -> String {
+    let id = id.trim().to_lowercase();
+    id.strip_suffix("_steam").map(str::to_string).unwrap_or(id)
+}
+
+struct Graph {
+    next: Vec<Vec<usize>>,
+    ignored: Vec<(usize, usize)>,
+}
+
+impl Graph {
+    fn reaches(&self, from: usize, to: usize) -> bool {
+        let mut seen = vec![false; self.next.len()];
+        let mut stack = vec![from];
+        while let Some(n) = stack.pop() {
+            if n == to {
+                return true;
+            }
+            if !std::mem::replace(&mut seen[n], true) {
+                stack.extend(&self.next[n]);
+            }
+        }
+        false
+    }
+
+    /// Güçlü kurallar önce eklenir; döngü kuran zayıf kural atlanır.
+    fn add(&mut self, before: usize, after: usize) {
+        if before == after || self.next[before].contains(&after) {
+            return;
+        }
+        if self.reaches(after, before) {
+            self.ignored.push((before, after));
+        } else {
+            self.next[before].push(after);
         }
     }
 
-    // in_degree=0 olanları öncelik kuyruğuna ekle
-    let mut queue: BinaryHeap<Reverse<(usize, String)>> = BinaryHeap::new();
-    for (node, deg) in &in_degree {
-        if *deg == 0 {
-            let prio = order_index.get(node).copied().unwrap_or(usize::MAX);
-            queue.push(Reverse((prio, node.clone())));
+    /// En küçük `priority` önce çekilir; sıra her çalıştırmada aynıdır.
+    fn order<P: Ord + Copy>(&self, priority: &[P]) -> Vec<usize> {
+        let mut waiting = vec![0usize; self.next.len()];
+        for &to in self.next.iter().flatten() {
+            waiting[to] += 1;
         }
-    }
-
-    // Kahn's Algorithm
-    let mut sorted = Vec::new();
-    while let Some(Reverse((_, node))) = queue.pop() {
-        sorted.push(node.clone());
-        if let Some(neighbors) = adjacency.get(&node) {
-            for neighbor in neighbors {
-                if let Some(deg) = in_degree.get_mut(neighbor) {
-                    *deg -= 1;
-                    if *deg == 0 {
-                        let prio = order_index.get(neighbor).copied().unwrap_or(usize::MAX);
-                        queue.push(Reverse((prio, neighbor.clone())));
-                    }
+        let mut ready: BinaryHeap<_> =
+            (0..self.next.len()).filter(|&n| waiting[n] == 0).map(|n| Reverse((priority[n], n))).collect();
+        let mut out = Vec::with_capacity(self.next.len());
+        while let Some(Reverse((_, n))) = ready.pop() {
+            out.push(n);
+            for &to in &self.next[n] {
+                waiting[to] -= 1;
+                if waiting[to] == 0 {
+                    ready.push(Reverse((priority[to], to)));
                 }
             }
         }
+        out
     }
+}
 
-    // Cycle kontrolü
-    if sorted.len() != in_degree.len() {
-        let mut cycles = Vec::new();
-        for (node, deg) in &in_degree {
-            if *deg > 0 {
-                if let Some(deps) = graph.get(node) {
-                    for dep in deps {
-                        if in_degree.get(dep).copied().unwrap_or(0) > 0 {
-                            cycles.push((dep.clone(), node.clone()));
-                        }
-                    }
-                }
-            }
+pub fn sort(mods: &[SortMod], community: &CommunityRules) -> SortResult {
+    let keys: Vec<String> = mods.iter().map(|m| key(&m.id)).collect();
+    let index: HashMap<&str, usize> = keys.iter().enumerate().rev().map(|(i, k)| (k.as_str(), i)).collect();
+    let find = |id: &str| index.get(key(id).as_str()).copied();
+
+    let mut graph = Graph { next: vec![Vec::new(); mods.len()], ignored: Vec::new() };
+
+    // Güç sırası: bağımlılık > modun kendi kuralları > topluluk kuralları > resmî içerik sırası.
+    for (i, m) in mods.iter().enumerate() {
+        for dep in m.dependencies.iter().filter_map(|d| find(d)) {
+            graph.add(dep, i);
         }
-        // HashMap dolaşımı sırası değişebilir; hata çıktısı da deterministik olsun.
-        cycles.sort();
-        cycles.dedup();
-        return Err(cycles);
+    }
+    for (i, m) in mods.iter().enumerate() {
+        for other in m.load_after.iter().filter_map(|d| find(d)) {
+            graph.add(other, i);
+        }
+        for other in m.load_before.iter().filter_map(|d| find(d)) {
+            graph.add(i, other);
+        }
+    }
+    for (i, k) in keys.iter().enumerate() {
+        let Some(rule) = community.get(k) else { continue };
+        for other in rule.load_after.iter().filter_map(|d| find(d)) {
+            graph.add(other, i);
+        }
+        for other in rule.load_before.iter().filter_map(|d| find(d)) {
+            graph.add(i, other);
+        }
+    }
+    let official: Vec<usize> = OFFICIAL.iter().filter_map(|id| find(id)).collect();
+    for pair in official.windows(2) {
+        graph.add(pair[0], pair[1]);
     }
 
-    Ok(sorted)
-}
-
-// ===== YARDIMCI FONKSİYONLAR =====
-
-/// Grafı sadece aktif modlara göre filtrele
-fn filter_graph_to_active(
-    graph: &HashMap<String, Vec<String>>,
-    active_ids: &HashSet<String>,
-) -> HashMap<String, Vec<String>> {
-    graph
+    let mut tier: Vec<Tier> = keys
         .iter()
-        .filter(|(k, _)| active_ids.contains(*k))
-        .map(|(k, v)| {
-            (
-                k.clone(),
-                v.iter().filter(|d| active_ids.contains(*d)).cloned().collect(),
-            )
+        .map(|k| {
+            let rule = community.get(k);
+            if OFFICIAL.contains(&k.as_str()) || BASE.contains(&k.as_str()) {
+                Tier::Base
+            } else if FRAMEWORKS.contains(&k.as_str()) || rule.is_some_and(|r| r.load_top) {
+                Tier::Framework
+            } else if rule.is_some_and(|r| r.load_bottom) {
+                Tier::Last
+            } else {
+                Tier::Normal
+            }
         })
-        .collect()
-}
-
-/// Bilinen tier modlarını topla.
-/// Yalnız kendi listesindeki kimlikleri döndürür; bağımlılıkları genişletmez.
-fn collect_tier_mods(known: &[&str], active: &HashSet<String>) -> HashSet<String> {
-    known
-        .iter()
-        .filter(|known_id| active.contains(**known_id))
-        .map(|known_id| known_id.to_string())
-        .collect()
-}
-
-/// Tier 3 modları: Hiçbir modun bağımlılık listesinde olmayan (leaf) modlar
-fn collect_tier_three_mods(
-    active: &HashSet<String>,
-    rev_deps: &HashMap<String, Vec<String>>,
-) -> HashSet<String> {
-    active
-        .iter()
-        .filter(|id| {
-            // Hiçbir mod bu moda bağımlı değilse → Tier 3
-            !rev_deps.contains_key(*id) || rev_deps[*id].is_empty()
-        })
-        .cloned()
-        .collect()
-}
-
-/// Bir tier seti için alt-graf çıkar.
-/// Tier'daki her kimlik graf düğümü olarak garanti edilir; aksi halde bağımlılığı
-/// olmayan bir mod topolojik sıralamada hiç görünmez ve sonuç kümesi eksik kalır.
-fn extract_tier_subgraph(
-    full: &HashMap<String, Vec<String>>,
-    tier: &HashSet<String>,
-) -> HashMap<String, Vec<String>> {
-    tier.iter()
-        .map(|id| {
-            let deps = full
-                .get(id)
-                .map(|deps| {
-                    deps.iter()
-                        .filter(|dep| tier.contains(*dep))
-                        .cloned()
-                        .collect()
-                })
-                .unwrap_or_default();
-            (id.clone(), deps)
-        })
-        .collect()
-}
-
-/// Ana RimWorld 4-Tier sıralama
-///
-/// `active_order` çağıranın mevcut aktif sırasıdır; bağımsız modlar bu sırayı
-/// korur, aynı girdi her çağrıda aynı çıktıyı verir.
-pub fn rimworld_sort(
-    active_package_ids: &HashSet<String>,
-    active_order: &[String],
-    deps_graph: &HashMap<String, Vec<String>>,
-    rev_deps_graph: &HashMap<String, Vec<String>>,
-) -> Result<Vec<String>, Vec<(String, String)>> {
-    // Aktif sıradan deterministik öncelik indeksi kur (ilk görülen indeks geçerli).
-    let mut order_index: HashMap<String, usize> = HashMap::new();
-    for (index, id) in active_order.iter().enumerate() {
-        let key = id.trim().to_lowercase();
-        order_index.entry(key).or_insert(index);
-    }
-
-    // 1. Sadece aktif modları filtrele
-    let active_deps = filter_graph_to_active(deps_graph, active_package_ids);
-
-    // 2. Tier'ları oluştur — her mod TAM OLARAK tek tier'a girer.
-    let tier0 = collect_tier_mods(&TIER_ZERO_MODS, active_package_ids);
-
-    let mut tier1 = collect_tier_mods(&TIER_ONE_MODS, active_package_ids);
-    tier1.retain(|id| !tier0.contains(id));
-
-    let tier0_1: HashSet<String> = tier0.union(&tier1).cloned().collect();
-
-    let mut tier3 = collect_tier_three_mods(active_package_ids, rev_deps_graph);
-    tier3.retain(|id| !tier0_1.contains(id));
-
-    let mut tiered: HashSet<String> = tier0_1.clone();
-    tiered.extend(tier3.iter().cloned());
-
-    let tier2: HashSet<String> = active_package_ids
-        .difference(&tiered)
-        .cloned()
         .collect();
-
-    // 3. Her tier'ı sırayla sırala (Tier 0 → 1 → 2 → 3)
-    let mut result: Vec<String> = Vec::new();
-    let mut seen: HashSet<String> = HashSet::new();
-    let mut duplicates: Vec<String> = Vec::new();
-    for tier_set in [&tier0, &tier1, &tier2, &tier3] {
-        let tier_graph = extract_tier_subgraph(&active_deps, tier_set);
-        match topological_sort(&tier_graph, &order_index) {
-            Ok(sorted) => {
-                for id in sorted {
-                    if seen.insert(id.clone()) {
-                        result.push(id);
-                    } else if !duplicates.contains(&id) {
-                        duplicates.push(id);
-                    }
-                }
+    let topological = graph.order(&(0..mods.len()).collect::<Vec<_>>());
+    // En sona konan modun ardılları da sona gider.
+    for &n in &topological {
+        for &to in &graph.next[n] {
+            if tier[n] == Tier::Last && tier[to] == Tier::Normal {
+                tier[to] = Tier::Last;
             }
-            Err(cycles) => return Err(cycles),
+        }
+    }
+    // Öne konan bir modun öncesinde yüklenmesi gerekenler onunla birlikte öne gelir.
+    for &n in topological.iter().rev() {
+        for &to in &graph.next[n] {
+            tier[n] = tier[n].min(tier[to]);
         }
     }
 
-    // 4. Çıktıyı giriş kümesiyle doğrula: eksik, fazla veya mükerrer kimlik varsa sıralama durur.
-    let mut problems: Vec<(String, String)> = Vec::new();
-    let mut missing: Vec<String> = active_package_ids.difference(&seen).cloned().collect();
-    let mut extra: Vec<String> = seen.difference(active_package_ids).cloned().collect();
-    missing.sort();
-    extra.sort();
-    duplicates.sort();
-    for id in missing {
-        problems.push(("eksik".to_string(), id));
+    let priority: Vec<(Tier, usize)> = tier.into_iter().enumerate().map(|(i, t)| (t, i)).collect();
+    let name = |n: usize| mods[n].id.trim().to_lowercase();
+    SortResult {
+        order: graph.order(&priority).into_iter().map(name).collect(),
+        ignored: graph.ignored.iter().map(|&(a, b)| (name(a), name(b))).collect(),
     }
-    for id in extra {
-        problems.push(("fazla".to_string(), id));
-    }
-    for id in duplicates {
-        problems.push(("mukerrer".to_string(), id));
-    }
-    if !problems.is_empty() {
-        return Err(problems);
-    }
-
-    Ok(result)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::mod_engine::community_rules::Rule;
 
-    fn ids(values: &[&str]) -> Vec<String> {
-        values.iter().map(|v| v.to_string()).collect()
+    fn m(id: &str, deps: &[&str], after: &[&str], before: &[&str]) -> SortMod {
+        let v = |x: &[&str]| x.iter().map(|s| s.to_string()).collect();
+        SortMod { id: id.into(), dependencies: v(deps), load_after: v(after), load_before: v(before) }
     }
 
-    fn active_set(order: &[String]) -> HashSet<String> {
-        order.iter().cloned().collect()
-    }
-
-    #[test]
-    fn bagimsiz_modlar_aktif_sirayi_korur_ve_sonuc_deterministik() {
-        let active_order = ids(&["z.mod", "a.mod", "m.mod", "b.mod"]);
-        let set = active_set(&active_order);
-        let deps: HashMap<String, Vec<String>> = HashMap::new();
-        let rev: HashMap<String, Vec<String>> = HashMap::new();
-
-        let first = rimworld_sort(&set, &active_order, &deps, &rev)
-            .expect("bağımsız modlar sıralanabilmeliydi");
-        assert_eq!(first, active_order, "bağımsız modlar aktif sırayı korumalı");
-
-        for _ in 0..10 {
-            let again = rimworld_sort(&set, &active_order, &deps, &rev)
-                .expect("tekrar sıralama başarılı olmalı");
-            assert_eq!(again, first, "aynı girdi aynı çıktıyı vermeli");
-        }
+    fn order(mods: &[SortMod], rules: &CommunityRules) -> Vec<String> {
+        sort(mods, rules).order
     }
 
     #[test]
-    fn bagimlilik_once_gelir_ve_sonuc_deterministik() {
-        let active_order = ids(&["c.mod", "a.mod", "b.mod"]);
-        let set = active_set(&active_order);
+    fn dogru_liste_degismez_ve_kurallar_uygulanir() {
+        let mods = [
+            m("brrainz.harmony", &[], &[], &["ludeon.rimworld"]),
+            m("ludeon.rimworld", &[], &[], &[]),
+            m("z.mod", &["brrainz.harmony"], &[], &[]),
+            m("a.mod", &[], &["z.mod"], &[]),
+        ];
+        let ids: Vec<_> = mods.iter().map(|m| m.id.clone()).collect();
+        assert_eq!(order(&mods, &Default::default()), ids);
 
-        let mut deps: HashMap<String, Vec<String>> = HashMap::new();
-        deps.insert("c.mod".to_string(), vec!["b.mod".to_string()]);
-        let mut rev: HashMap<String, Vec<String>> = HashMap::new();
-        rev.insert("b.mod".to_string(), vec!["c.mod".to_string()]);
-
-        let first = rimworld_sort(&set, &active_order, &deps, &rev)
-            .expect("bağımlılık sıralaması başarılı olmalı");
-        let b = first.iter().position(|id| id == "b.mod").expect("b.mod çıktıda olmalı");
-        let c = first.iter().position(|id| id == "c.mod").expect("c.mod çıktıda olmalı");
-        assert!(b < c, "b.mod, c.mod'dan önce gelmeli: {:?}", first);
-
-        for _ in 0..10 {
-            let again = rimworld_sort(&set, &active_order, &deps, &rev)
-                .expect("tekrar sıralama başarılı olmalı");
-            assert_eq!(again, first, "aynı girdi aynı çıktıyı vermeli");
-        }
+        let shuffled = [mods[3].clone(), mods[2].clone(), mods[1].clone(), mods[0].clone()];
+        assert_eq!(order(&shuffled, &Default::default()), ids);
     }
 
     #[test]
-    fn dongu_hatasi_deterministik_doner() {
-        let active_order = ids(&["y.mod", "x.mod"]);
-        let set = active_set(&active_order);
+    fn core_oncesi_mod_ilgisiz_modlari_core_onune_gecirmez() {
+        let mods = [
+            m("rastgele.mod", &[], &[], &[]),
+            m("ludeon.rimworld", &[], &[], &[]),
+            m("hizli.yukleme", &[], &[], &["ludeon.rimworld"]),
+        ];
+        assert_eq!(order(&mods, &Default::default()), ["hizli.yukleme", "ludeon.rimworld", "rastgele.mod"]);
+    }
 
-        let mut deps: HashMap<String, Vec<String>> = HashMap::new();
-        deps.insert("x.mod".to_string(), vec!["y.mod".to_string()]);
-        deps.insert("y.mod".to_string(), vec!["x.mod".to_string()]);
+    #[test]
+    fn dongude_zayif_kural_atlanir() {
+        let mods = [m("a", &["b"], &[], &[]), m("b", &[], &["a"], &[])];
+        let r = sort(&mods, &Default::default());
+        assert_eq!(r.order, ["b", "a"]);
+        assert_eq!(r.ignored, [("a".to_string(), "b".to_string())]);
+    }
 
-        let first = rimworld_sort(&set, &active_order, &deps, &HashMap::new())
-            .expect_err("döngü hata dönmeli");
-        for _ in 0..10 {
-            let again = rimworld_sort(&set, &active_order, &deps, &HashMap::new())
-                .expect_err("döngü hata dönmeli");
-            assert_eq!(again, first, "döngü hatası da deterministik olmalı");
+    #[test]
+    fn topluluk_kurali_ve_sona_yukleme() {
+        let mut rules = CommunityRules::new();
+        rules.insert("rocketman".into(), Rule { load_bottom: true, ..Default::default() });
+        rules.insert("x".into(), Rule { load_after: vec!["y".into()], ..Default::default() });
+        let mods = [m("rocketman_steam", &[], &[], &[]), m("x", &[], &[], &[]), m("y", &[], &[], &[])];
+        assert_eq!(order(&mods, &rules), ["y", "x", "rocketman_steam"]);
+    }
+
+    #[test]
+    fn rastgele_listeler_kurallara_uyar_ve_ikinci_siralama_degistirmez() {
+        let mut seed = 42u64;
+        let mut rnd = |n: usize| {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            (seed >> 33) as usize % n
+        };
+        for _ in 0..300 {
+            let n = 2 + rnd(40);
+            let mods: Vec<SortMod> = (0..n)
+                .map(|i| {
+                    let mut pick = || (0..rnd(3)).map(|_| format!("m{}", rnd(n))).collect::<Vec<_>>();
+                    SortMod { id: format!("m{i}"), dependencies: pick(), load_before: pick(), load_after: pick() }
+                })
+                .collect();
+            let first = sort(&mods, &Default::default());
+            assert_eq!(first.order.len(), n);
+            let at: HashMap<_, _> = first.order.iter().enumerate().map(|(i, id)| (id.clone(), i)).collect();
+            let check = |before: &String, after: &String| {
+                let skipped = before == after || first.ignored.contains(&(before.clone(), after.clone()));
+                assert!(skipped || at[before] < at[after]);
+            };
+            for m in &mods {
+                m.dependencies.iter().chain(&m.load_after).for_each(|d| check(d, &m.id));
+                m.load_before.iter().for_each(|b| check(&m.id, b));
+            }
+            let again: Vec<SortMod> = first.order.iter().map(|id| mods.iter().find(|m| &m.id == id).unwrap().clone()).collect();
+            let second = sort(&again, &Default::default());
+            // Döngü varsa hangi zayıf kuralın atlanacağı sıraya bağlıdır.
+            if first.ignored.is_empty() {
+                assert_eq!(second.order, first.order);
+            }
         }
     }
 }

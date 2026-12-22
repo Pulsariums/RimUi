@@ -29,7 +29,10 @@ RimUI busca versiones nuevas al iniciar y en Ajustes → Acerca de. La instalaci
 - **Dos estantes** — Biblioteca (pasiva) ↔ orden de carga activo; arrastrar y soltar con marcador de inserción naranja.
 - **Búsqueda y filtros** — búsqueda de texto completo, filtro de origen (Todo / Workshop / Local / Externo / DLC / Muerto), filtro de versión de RimWorld y orden por orden de carga, nombre, autor, última modificación o número de dependencias.
 - **Perfiles (presets)** — crear, guardar, aplicar, duplicar, renombrar, eliminar; copia de trabajo separada de Default; importar/exportar RimSort `.rmod`, RimPy `.json`, `ModsConfig.xml` o `.txt`.
-- **Ordenación consciente de dependencias** — RimSort 4 niveles + orden topológico; resultado estable y determinista, detección de ciclos.
+- **Orden por reglas** — reglas de los mods (`About.xml`), reglas comunitarias de RimSort y dependencias en un solo grafo; una lista correcta no cambia.
+- **Guardar e Iniciar** — Default es la lista del juego y solo cambia al guardar; los presets se guardan solos. Iniciar ordena, guarda y abre el juego.
+- **Informes de errores** — lee los registros de RimWorld, nombra los mods responsables y explica el problema.
+- **Cinco temas** — azul, grafito, bosque, papel y hielo.
 - **Validar orden** — aviso de éxito; diálogo de dependencias faltantes que activa las presentes y descarga el resto del Workshop (incluye etiqueta DLC); errores de ciclo; violaciones de orden con sugerencia SORT.
 - **Deshacer / Rehacer** — historial persistente, 30 pasos por defecto.
 - **Workshop de Steam** — búsqueda (tendencias con búsqueda vacía), filtros, detalles en caché, lightbox de galería con zoom de rueda y arrastre, cola por lotes, 1–100 descargas simultáneas (3 por defecto), pestaña de actualizaciones.

@@ -1,5 +1,6 @@
 import { confirmDelete } from "../shared/ConfirmModal";
 import { modStore, settingsStore } from "../../store";
+import type { DropPlace } from "../../store/modStore";
 import type { ShelfSort, ShelfSource } from "../../store";
 import { ModItem, closeCardMenu } from "./ModItem";
 import { ModDetailPanel } from "./ModDetailPanel";
@@ -12,6 +13,15 @@ interface DragState {
   type: "mod" | "group";
   id: string;
   sourceContainer: HTMLElement;
+}
+
+interface DropTarget {
+  shelf: HTMLElement;
+  /** Çizginin yanında duracağı kart; `place` ile birlikte gelir. */
+  card?: HTMLElement;
+  place?: DropPlace;
+  /** Mod bu gruba eklenecek. */
+  group?: HTMLElement;
 }
 
 export class ModList {
@@ -328,7 +338,7 @@ export class ModList {
     this.ghostElement = source.cloneNode(true) as HTMLElement;
     this.ghostElement.style.position = 'fixed';
     this.ghostElement.style.pointerEvents = 'none';
-    this.ghostElement.style.width = source.offsetWidth + 'px';
+    this.ghostElement.style.width = `${Math.min(source.offsetWidth, 280)}px`;
     this.ghostElement.style.zIndex = '100';
     // left/top 0 — hareket transform ile (compositor) yapılır, layout yok
     this.ghostElement.style.left = '0px';
@@ -358,71 +368,61 @@ export class ModList {
   // DROP INDICATOR
   // ============================================================
 
-  private moveDropIndicator(clientX: number, clientY: number, precomputed?: Element[]): void {
-    if (!this.dropIndicator) return;
+  /**
+   * İmlecin altındaki bırakma yerini bulur. Çizgi de bırakma da bunu kullanır:
+   * çizgi nerede görünüyorsa mod oraya konur.
+   */
+  private findDropTarget(x: number, y: number): DropTarget | null {
+    const shelf = [this.activeShelf, this.inactiveShelf].find(s => {
+      const r = s?.getBoundingClientRect();
+      return !!r && x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+    });
+    const drag = this.dragState;
+    if (!shelf || !drag) return null;
+    if (drag.type === 'group') return { shelf };
 
-    // Client koordinatlarına göre en yakın mod-card veya group-header'ı bul.
-    // precomputed verilirse (RAF içinde tek hit-test) yeniden elementsFromPoint YAPMA.
-    const elementsUnder = precomputed ?? document.elementsFromPoint(clientX, clientY);
-    let target: HTMLElement | null = null;
-    for (const el of elementsUnder) {
-      const card = (el as HTMLElement).closest('.mod-card, .group-header') as HTMLElement;
-      if (card) { target = card; break; }
+    const hit = (document.elementFromPoint(x, y) as HTMLElement | null)?.closest<HTMLElement>('.mod-card, .group-header');
+    if (hit?.classList.contains('group-header') && shelf.contains(hit)) {
+      const id = hit.dataset.groupId ?? '';
+      if (id && !this.isSystemGroup(id)) return { shelf, group: hit };
     }
 
-    // Doğrudan hedef yoksa (kart arası boşluk / listenin altı) imlecin içinde
-    // bulunduğu raftaki kartlardan Y'ye göre hedef seç — çizgi kaybolmasın.
-    if (!target) {
-      let shelf: HTMLElement | null = null;
-      for (const el of elementsUnder) {
-        const s = (el as HTMLElement).closest('.mod-shelf') as HTMLElement | null;
-        if (s) { shelf = s; break; }
-      }
-      if (!shelf) {
-        this.clearDropIndicator();
-        return;
-      }
+    // Sıra yalnız yükleme sırasında gösterilen rafta anlamlıdır.
+    const active = shelf === this.activeShelf;
+    if (modStore.getShelfSort(active) !== "load" || (!active && drag.sourceContainer !== shelf)) return { shelf };
 
-      const shelfChildren = Array.from(
-        shelf.querySelectorAll('.mod-card, .group-header')
-      ) as HTMLElement[];
-
-      // İlk orta noktası imlecin altında kalan kart hedef olur
-      for (const child of shelfChildren) {
-        const childRect = child.getBoundingClientRect();
-        if (clientY < childRect.top + childRect.height / 2) {
-          target = child;
-          break;
-        }
-      }
-      // Hiçbiri imlecin altında değilse son kart
-      if (!target && shelfChildren.length > 0) {
-        target = shelfChildren[shelfChildren.length - 1];
-      }
-      if (!target) {
-        this.clearDropIndicator();
-        return;
+    let card = hit?.classList.contains('mod-card') && shelf.contains(hit) ? hit : null;
+    if (!card) {
+      // Kart arası boşluk, grup başlığı veya liste sonu: imlecin hemen altındaki kart, yoksa son kart.
+      for (const c of shelf.querySelectorAll<HTMLElement>('.mod-card')) {
+        const r = c.getBoundingClientRect();
+        if (r.height === 0) continue;
+        card = c;
+        if (r.bottom > y) break;
       }
     }
+    if (!card) return { shelf };
+    const r = card.getBoundingClientRect();
+    return { shelf, card, place: { id: card.dataset.packageId ?? '', after: y > r.top + r.height / 2 } };
+  }
 
-    const rect = target.getBoundingClientRect();
-    const parent = target.parentElement;
-    if (!parent) {
-      this.clearDropIndicator();
-      return;
-    }
+  private isSystemGroup(id: string): boolean {
+    return id.startsWith('__') || modStore.getSystemGroups().some(g => g.id === id);
+  }
 
-    // Farklı parent'a taşınacaksa önce çıkar
-    if (this.dropIndicator.parentNode && this.dropIndicator.parentNode !== parent) {
-      this.dropIndicator.remove();
-    }
-
-    // Her zaman bir çizgi konumu var: hedefin dikey orta noktasına göre üst/alt
-    if (clientY < rect.top + rect.height / 2) {
-      parent.insertBefore(this.dropIndicator, target);
-    } else {
-      parent.insertBefore(this.dropIndicator, target.nextSibling);
-    }
+  /** Bırakma yerini çizgiyle veya raf/grup vurgusuyla gösterir. */
+  private showDropTarget(target: DropTarget | null): void {
+    this.clearDragHighlights();
+    const line = this.dropIndicator;
+    if (line) line.hidden = !target?.card;
+    if (!target) return;
+    (target.group ?? target.shelf).classList.add(target.group ? 'group-drop-target' : 'shelf-drag-over');
+    if (!line || !target.card) return;
+    const r = target.card.getBoundingClientRect();
+    const s = target.shelf.getBoundingClientRect();
+    const edge = target.place?.after ? r.bottom + 2 : r.top - 2;
+    line.style.width = `${r.width}px`;
+    line.style.transform = `translate(${r.left}px, ${Math.min(Math.max(edge, s.top), s.bottom) - 1.5}px)`;
   }
 
   // ============================================================
@@ -634,6 +634,13 @@ export class ModList {
     this.scheduleRender();
   }
 
+  private selectOnly(id: string): void {
+    if (this.selectedMods.size === 1 && this.selectedMods.has(id)) return;
+    this.selectedMods.clear();
+    this.selectedMods.add(id);
+    this.scheduleRender();
+  }
+
   // Tüm seçimi temizle
   private clearSelection(): void {
     this.selectedMods.clear();
@@ -702,12 +709,9 @@ export class ModList {
       return;
     }
 
-    // Normal tık: seçili olmayan moda tıklandıysa seçimi temizle,
-    // her normal tıkta Shift anchor'ını o moda sabitle
     if (!e.ctrlKey && !e.shiftKey && targetModId) {
-      if (!this.selectedMods.has(targetModId)) {
-        this.clearSelection();
-      }
+      // Tıklanan mod seçilir; çoklu seçimin içindeyse seçim sürüklenebilsin diye korunur.
+      if (!this.selectedMods.has(targetModId)) this.selectOnly(targetModId);
       this.shiftSelectAnchor = targetModId;
     }
 
@@ -792,14 +796,14 @@ export class ModList {
       sourceContainer: sourceShelf || this.activeShelf
     };
 
-    // Drop indicator oluştur — hemen DOM'a ekle ki ilk pointermove'u beklemesin
+    // Çizgi rafların dışında durur: liste yeniden çizilse de kaybolmaz, kartları itmez.
     this.dropIndicator = document.createElement('div');
     this.dropIndicator.className = 'drop-indicator';
-    const initialParent = this.pointerTarget.parentElement;
-    if (initialParent) initialParent.insertBefore(this.dropIndicator, this.pointerTarget);
+    this.dropIndicator.hidden = true;
+    document.body.appendChild(this.dropIndicator);
   }
 
-  /** RAF'ta çalışan sürükleme görsel güncellemesi — frame başına TEK elementsFromPoint */
+  /** RAF'ta çalışan sürükleme görsel güncellemesi — kare başına tek hedef hesabı */
   private processDragFrame(): void {
     this.dragRafId = null;
     const pos = this.pendingPointerPos;
@@ -807,38 +811,21 @@ export class ModList {
 
     // Ghost element'in pozisyonunu güncelle — transform (compositor-only, layout YOK)
     if (this.ghostElement) {
-      this.ghostElement.style.transform = `translate(${pos.x - 20}px, ${pos.y - 20}px) rotate(2deg) scale(1.02)`;
+      this.ghostElement.style.transform = `translate(${pos.x + 14}px, ${pos.y + 10}px) rotate(2deg) scale(1.02)`;
     }
 
-    // H5: Auto-scroll — fare görünür alanın alt/üst %5'ine yaklaşınca scroll et
-    const scrollSpeed = 12;
-    const scrollZone = 50; // px
-    const shelves = [this.activeShelf, this.inactiveShelf];
-    for (const shelf of shelves) {
-      if (!shelf) continue;
-      const sRect = shelf.getBoundingClientRect();
-      if (pos.y < sRect.top + scrollZone) {
-        shelf.scrollTop -= scrollSpeed;
-      } else if (pos.y > sRect.bottom - scrollZone) {
-        shelf.scrollTop += scrollSpeed;
-      }
-    }
+    const target = this.findDropTarget(pos.x, pos.y);
+    this.showDropTarget(target);
 
-    // Tek hit-test — hem drop zone highlight hem drop indicator için paylaşılır
-    const elementsUnder = document.elementsFromPoint(pos.x, pos.y);
-
-    // Drop zone highlight (önceki highlight'ı temizle — çoklu highlight olmasın)
-    this.clearDragHighlights();
-    for (const el of elementsUnder) {
-      const shelf = (el as HTMLElement).closest('.mod-shelf') as HTMLElement;
-      if (shelf) {
-        shelf.classList.add('shelf-drag-over');
-        break;
-      }
-    }
-
-    // Drop indicator'ı tek hit-test sonucuyla taşı
-    this.moveDropIndicator(pos.x, pos.y, elementsUnder);
+    // İmleç rafın kenarındayken, hareket etmese de liste kaymaya devam eder.
+    const shelf = target?.shelf;
+    if (!shelf) return;
+    const rect = shelf.getBoundingClientRect();
+    const zone = 50;
+    const step = pos.y < rect.top + zone ? -12 : pos.y > rect.bottom - zone ? 12 : 0;
+    const top = shelf.scrollTop;
+    if (step) shelf.scrollTop += step;
+    if (shelf.scrollTop !== top) this.dragRafId = requestAnimationFrame(() => this.processDragFrame());
   }
 
   private handlePointerUp = (e: PointerEvent): void => {
@@ -875,90 +862,8 @@ export class ModList {
     const dragState = this.dragState;
 
     if (!cancelled && this.isPointerDragging && dragState && e) {
-      // Drop işlemini gerçekleştir — pointer'ın gerçek konumundan hedef tespiti
-      const elementsUnder = document.elementsFromPoint(e.clientX, e.clientY);
-
-      let targetShelf: HTMLElement | null = null;
-      let targetMod: HTMLElement | null = null;
-      let targetGroupHeader: HTMLElement | null = null;
-
-      for (const el of elementsUnder) {
-        const shelf = (el as HTMLElement).closest('.mod-shelf') as HTMLElement | null;
-        if (shelf && !targetShelf) targetShelf = shelf;
-        const modCard = (el as HTMLElement).closest('.mod-card') as HTMLElement | null;
-        if (modCard && !targetMod) targetMod = modCard;
-        const groupHeader = (el as HTMLElement).closest('.group-header') as HTMLElement | null;
-        if (groupHeader && !targetGroupHeader) targetGroupHeader = groupHeader;
-      }
-
-      // Hedef shelf bulunamazsa, görünürdeki tüm shelf'leri dene (fallback)
-      if (!targetShelf) {
-        const allShelves = document.querySelectorAll('.mod-shelf');
-        for (const shelf of allShelves) {
-          const rect = shelf.getBoundingClientRect();
-          if (
-            e.clientX >= rect.left && e.clientX <= rect.right &&
-            e.clientY >= rect.top && e.clientY <= rect.bottom
-          ) {
-            targetShelf = shelf as HTMLElement;
-            break;
-          }
-        }
-      }
-
-      if (targetShelf) {
-        const targetShelfIsActive = targetShelf === this.activeShelf;
-        const sourceShelfIsActive = dragState.sourceContainer === this.activeShelf;
-        const sameShelf = targetShelfIsActive === sourceShelfIsActive;
-        const targetModId = targetMod?.dataset.packageId ? normalizeModId(targetMod.dataset.packageId) : null;
-        const isGroupDrag = dragState.type === 'group';
-
-        const targetGroupId = targetGroupHeader?.dataset.groupId ?? '';
-        const isSystemTargetGroup =
-          !!targetGroupId &&
-          (targetGroupId.startsWith('__') || modStore.getSystemGroups().some(g => g.id === targetGroupId));
-
-        // Grup sürüklemesi yalnız grup kimliğini taşır; mod sürüklemesi seçimi taşır.
-        const idsToMove = isGroupDrag
-          ? [dragState.id]
-          : (this.selectedMods.size > 1 ? Array.from(this.selectedMods) : [dragState.id]);
-
-        if (isGroupDrag) {
-          // Aynı raf içinde grup sırası modelde tutulmaz; yalnız raf değişimi uygulanır.
-          if (!sameShelf) {
-            modStore.moveGroupBetweenShelves(dragState.id, targetShelfIsActive);
-          }
-        } else if (targetGroupId && !isSystemTargetGroup) {
-          // Grup başlığına bırakma = modu gruba üye yap (raf sonuna taşıma değil)
-          idsToMove.forEach(id => modStore.addModToGroup(targetGroupId, id));
-          if (!sameShelf) {
-            modStore.moveModsBetweenShelves(idsToMove, targetShelfIsActive);
-          }
-        } else if (sameShelf) {
-          // Aynı rafın boş alanına bırakma "farklı raf" dalına düşmez; sıra değişmez.
-          if (targetModId && targetModId !== dragState.id) {
-            if (targetShelfIsActive) {
-              if (idsToMove.length > 1) {
-                modStore.reorderActiveVisualBatch(idsToMove, targetModId);
-              } else {
-                modStore.reorderActiveVisual(idsToMove[0], targetModId);
-              }
-            } else {
-              // Kütüphane sırası: her mod hedef kartın önüne yerleştirilir
-              idsToMove.forEach(id => modStore.reorderLibraryMods(id, targetModId));
-            }
-          }
-        } else {
-          // Farklı raf — çoklu seçim TEK history adımı
-          modStore.moveModsBetweenShelves(idsToMove, targetShelfIsActive, targetModId ?? undefined);
-        }
-
-        // Detay panelini güncelle (sadece tek mod için)
-        if (!isGroupDrag && idsToMove.length === 1) {
-          const targetMeta = modStore.findMod(dragState.id);
-          if (targetMeta) this.detailPanel.showMod(targetMeta);
-        }
-      }
+      const target = this.findDropTarget(e.clientX, e.clientY);
+      if (target) this.applyDrop(dragState, target);
     }
 
     // Pointer state'i temizle
@@ -973,6 +878,33 @@ export class ModList {
     this.detachPointerListeners();
     this.releasePointerCapture();
     this.clearDragState();
+  }
+
+  private applyDrop(drag: DragState, { shelf, group, place }: DropTarget): void {
+    const toActive = shelf === this.activeShelf;
+    const sameShelf = shelf === drag.sourceContainer;
+    if (drag.type === 'group') {
+      // Grup sırası modelde tutulmaz; yalnız raf değişimi uygulanır.
+      if (!sameShelf) modStore.moveGroupBetweenShelves(drag.id, toActive);
+      return;
+    }
+
+    // Seçim tıklama sırasıyla dolar; taşınanlar listedeki sıralarını korur.
+    const order = modStore.getModsForShelf(!sameShelf ? !toActive : toActive).map(m => normalizeModId(m.package_id));
+    const ids = this.selectedMods.size > 1 && this.selectedMods.has(drag.id)
+      ? [...order.filter(id => this.selectedMods.has(id)), ...[...this.selectedMods].filter(id => !order.includes(id))]
+      : [drag.id];
+
+    if (group) ids.forEach(id => modStore.addModToGroup(group.dataset.groupId ?? '', id));
+    if (toActive ? !sameShelf || place : place) {
+      if (toActive) modStore.placeActiveMods(ids, place);
+      else modStore.placeLibraryMods(ids, place);
+    } else if (!sameShelf) {
+      modStore.moveModsBetweenShelves(ids, toActive);
+    }
+
+    const meta = ids.length === 1 ? modStore.findMod(drag.id) : undefined;
+    if (meta) this.detailPanel.showMod(meta);
   }
 
   private detachPointerListeners(): void {
@@ -1015,11 +947,11 @@ export class ModList {
   }
 
   private clearDragHighlights(): void {
-    document.querySelectorAll('.shelf-drag-over').forEach(el => el.classList.remove('shelf-drag-over'));
+    document.querySelectorAll('.shelf-drag-over, .group-drop-target').forEach(el => el.classList.remove('shelf-drag-over', 'group-drop-target'));
   }
 
   private clearDropIndicator(): void {
-    document.querySelectorAll('.drop-indicator').forEach(el => el.remove());
+    this.dropIndicator?.remove();
     this.dropIndicator = null;
   }
 
@@ -1064,7 +996,7 @@ export class ModList {
 
       // Sayıları güncelle — "görünür / toplam"
       const selCount = this.selectedMods.size;
-      const selSuffix = selCount > 0 ? ` · ${i18n.t("shelf_selected_suffix").replace("{n}", String(selCount))}` : '';
+      const selSuffix = selCount > 1 ? ` · ${i18n.t("shelf_selected_suffix").replace("{n}", String(selCount))}` : '';
       const activeIdSet = new Set(activeIds.map(id => normalizeModId(id)));
       const libraryTotal = allMods.filter(m => !activeIdSet.has(normalizeModId(m.package_id))).length;
       const libEl = document.getElementById('library-count');
@@ -1091,9 +1023,9 @@ export class ModList {
     const selCount = this.selectedMods.size;
     document.querySelectorAll('.shelf-toolbar').forEach(tb => {
       tb.innerHTML = '';
-      // Seçim yokken boş toolbar satırı görünmesin (turuncu sol çizgi dahil)
-      (tb as HTMLElement).style.display = selCount === 0 ? "none" : "";
-      if (selCount === 0) return;
+      // Toplu işlem satırı yalnız çoklu seçimde açılır; tek tık listeyi kaydırmaz
+      (tb as HTMLElement).style.display = selCount < 2 ? "none" : "";
+      if (selCount < 2) return;
 
       const hint = document.createElement('span');
       hint.className = 'text-[9px] font-mono uppercase tracking-wider text-rust-light';
@@ -1136,7 +1068,7 @@ export class ModList {
     btn.className = `px-2 py-1 text-[9px] font-mono uppercase tracking-wider rounded-sm border transition-colors ${
       danger
         ? 'text-red-400 border-red-800 hover:bg-red-900 hover:text-red-200'
-        : 'text-slate-300 border-slate-600 hover:bg-rust hover:text-white hover:border-rust'
+        : 'text-slate-300 border-slate-600 hover:bg-rust hover:text-slate-50 hover:border-rust'
     }`;
     btn.textContent = label;
     return btn;
@@ -1352,7 +1284,6 @@ export class ModList {
     for (let i = existing.length - 1; i >= 0; i--) {
       const child = existing[i] as HTMLElement;
       // Drop indicator'ı sürükleme sırasında silme (key'i yok, açık koruma)
-      if (child.classList.contains('drop-indicator')) continue;
       const key =
         child.dataset.packageId ? `mod:${normalizeModId(child.dataset.packageId)}` :
         child.dataset.groupId ? `group:${child.dataset.groupId}` :
@@ -1397,6 +1328,8 @@ export class ModList {
         }
         if (this.isPointerDragging || this.dragState !== null) return;
         e.stopPropagation();
+        // Çoklu seçimde sürüklemeden bırakılan tık, yalnız o modu seçili bırakır.
+        if (!(e as MouseEvent).ctrlKey && !(e as MouseEvent).metaKey && !(e as MouseEvent).shiftKey) this.selectOnly(modId);
         const meta = modStore.findMod(mod.package_id);
         if (meta) this.detailPanel.showMod(meta);
       });
@@ -1494,11 +1427,11 @@ export class ModList {
 
   private createGroupHeaderElement(group: ModGroup, targetActive: boolean, expanded: boolean): HTMLElement {
     const isSystem = group.isSystem === true;
-    const borderColor = targetActive ? 'border-rust/60' : 'border-blue-500/40';
+    const borderColor = targetActive ? 'border-rust/60' : 'border-slate-600';
     
     // Sistem grupları farklı renk
     const bgColor = isSystem
-      ? (group.id === '__dead__' ? 'bg-red-900' : 'bg-blue-900')
+      ? (group.id === '__dead__' ? 'bg-red-900' : 'bg-slate-700')
       : 'bg-slate-800';
     const cursorClass = isSystem ? 'cursor-default' : 'cursor-pointer';
 
@@ -1596,7 +1529,7 @@ export class ModList {
 
     // Yeniden adlandır
     const renameItem = document.createElement('div');
-    renameItem.className = 'px-3 py-2 text-[10px] font-mono text-slate-300 hover:bg-rust hover:text-white cursor-pointer transition-colors flex items-center gap-2';
+    renameItem.className = 'px-3 py-2 text-[10px] font-mono text-slate-300 hover:bg-rust hover:text-slate-50 cursor-pointer transition-colors flex items-center gap-2';
     renameItem.innerHTML = `<svg class="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" stroke-linecap="round" stroke-linejoin="round"/></svg> ${i18n.t('menu_rename_group')}`;
     renameItem.addEventListener('click', async () => {
       menu.remove();

@@ -1,29 +1,46 @@
-import { ModProfile, ModGroup, HistoryEntry, ProfileLibraryFile } from "../types";
+import { ModProfile, ModGroup, HistoryEntry, HistoryType, ProfileLibraryFile } from "../types";
 import { settingsStore } from "./settingsStore";
 import { Toast } from "../components/shared/Toast";
 import { ProfileService } from "../services";
 import { localDataDir, join } from "@tauri-apps/api/path";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { normalizeModId, normalizeModIdList } from "../utils/modId";
+import { applyDelta, diffLists, invertDelta, isEmptyDelta, sameList } from "../utils/listDelta";
 
 type Listener<T> = (data: T) => void;
 
 const STORAGE_KEY = "rimwordl_profiles";
 /** Kanonik profil kütüphanesi dosyası (uygulama veri dizininde). */
 const PROFILE_LIBRARY_FILE = "profiles.json";
-const PROFILE_LIBRARY_VERSION = 1;
-
-/** modStore'un ürettiği olaylar dışında kalan snapshot türleri. */
-export type ProfileSnapshotType = "apply" | "preset_save";
+/** 2: tarihçe tam liste yerine fark saklar. */
+const PROFILE_LIBRARY_VERSION = 2;
 
 interface WorkspaceCommit {
   activeMods: string[];
   deadMods?: string[];
   health?: "normal" | "has_kayip" | "bozuk";
   libraryOrder?: string[];
-  /** Verilirse geçmişe eklenir ve redo (future) yığını temizlenir. */
-  historyEntry?: HistoryEntry;
+  /** Verilirse listedeki fark tarihçeye eklenir ve redo yığını temizlenir. */
+  historyType?: HistoryType;
 }
 
+/** Default'un oyuna yazılmış hâli; taslak bundan ayrıdır. */
+type SavedDefault = Pick<ModProfile, "active_mods" | "dead_mods" | "health" | "history" | "redo_history">;
+
+/** Sürüm 1 tarihçesi: her adımda iki tam liste. */
+interface LegacyHistoryEntry {
+  type: string;
+  old_active_mods: string[];
+  new_active_mods: string[];
+  timestamp: number;
+}
+
+/**
+ * Preset ve Default farklı yaşar:
+ *  - Preset'te her değişiklik anında kaydedilir.
+ *  - Default oyundaki gerçek listedir. Değişiklikler yalnız bellekte taslaktır;
+ *    `saveDefault` çağrılınca (oyuna yazılınca) kalıcı olur.
+ */
 class ProfileStore {
   private profiles: ModProfile[] = [];
   /** Son seçili profil adı (kullanıcıya gösterilen ad). */
@@ -38,12 +55,7 @@ class ProfileStore {
   private writeChain: Promise<void> = Promise.resolve();
   private lastErrorAt = 0;
   private lastErrorMessage = "";
-  /**
-   * Bir profilin aktif listesinin son yazımdan ÖNCEKİ hâli.
-   * `recordSnapshot` UYGULA/PRESETE KAYDET adımını doğru eski durumla
-   * kaydedebilsin diye tutulur (yazım sırası eski hâli ezdiğinde kullanılır).
-   */
-  private previousActiveMods: Map<string, string[]> = new Map();
+  private savedDefault: SavedDefault | null = null;
 
   private listeners: Listener<ModProfile[]>[] = [];
 
@@ -65,6 +77,61 @@ class ProfileStore {
   // ============================================================
   // KALICILIK — JSON kanonik, localStorage açılış önbelleği
   // ============================================================
+
+  /** Profil dosyası okunup bellek hazır olunca çözülür. */
+  public ready(): Promise<void> {
+    return this.initDone;
+  }
+
+  /** Dosyayı yalnız ana pencere yazar; diğer pencerelerin kopyası eski kalabilir. */
+  private static isWriter(): boolean {
+    return ProfileStore.isTauriRuntime() && getCurrentWindow().label === "main";
+  }
+
+  /** Bellekteki profiller yüklendikten sonra: eski tarihçeyi çevir, Default'un kayıtlı hâlini ayır. */
+  private adoptLoaded(): void {
+    for (const p of this.profiles) this.migrateHistory(p);
+    this.captureSavedDefault();
+  }
+
+  private migrateHistory(profile: ModProfile): void {
+    const entries = (profile.history || []) as unknown as (HistoryEntry | LegacyHistoryEntry)[];
+    if (!entries.some(e => "old_active_mods" in e)) return;
+    // Zincir sondan başa kurulur; mevcut listeye bağlanmayan eski adımlar geri alınamaz, atılır.
+    const migrated: HistoryEntry[] = [];
+    let cursor = normalizeModIdList(profile.active_mods || []);
+    for (const entry of [...entries].reverse()) {
+      if (!("old_active_mods" in entry)) break;
+      if (!sameList(normalizeModIdList(entry.new_active_mods), cursor)) break;
+      const before = normalizeModIdList(entry.old_active_mods);
+      const delta = diffLists(before, cursor);
+      if (!isEmptyDelta(delta)) {
+        const type = entry.type === "apply" || entry.type === "preset_save" ? "game" : (entry.type as HistoryType);
+        migrated.unshift({ type, timestamp: entry.timestamp, ...delta });
+      }
+      cursor = before;
+    }
+    profile.history = migrated;
+    profile.redo_history = [];
+  }
+
+  private captureSavedDefault(): void {
+    const d = this.getDefaultProfile();
+    this.savedDefault = d
+      ? {
+          active_mods: [...(d.active_mods || [])],
+          dead_mods: [...(d.dead_mods || [])],
+          health: d.health,
+          history: [...(d.history || [])],
+          redo_history: [...(d.redo_history || [])]
+        }
+      : null;
+  }
+
+  /** Diske giden görünüm: Default'un taslağı değil, kayıtlı hâli yazılır. */
+  private persistedProfiles(): ModProfile[] {
+    return this.profiles.map(p => (p.isDefault && this.savedDefault ? { ...p, ...this.savedDefault } : p));
+  }
 
   private static isTauriRuntime(): boolean {
     return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -91,6 +158,7 @@ class ProfileStore {
     if (!this.lastSelectedName || !this.findProfile(this.lastSelectedName)) {
       this.lastSelectedName = this.getDefaultProfile()?.name ?? this.profiles[0].name;
     }
+    this.adoptLoaded();
   }
 
   /** Kanonik JSON dosyasını okur; yoksa localStorage'dan bir kez göç ettirir. */
@@ -122,6 +190,7 @@ class ProfileStore {
         if (!this.lastSelectedName || !this.findProfile(this.lastSelectedName)) {
           this.lastSelectedName = this.getDefaultProfile()?.name ?? this.profiles[0].name;
         }
+        this.adoptLoaded();
         this.saveToCache();
         this.notify();
         return;
@@ -133,6 +202,7 @@ class ProfileStore {
         this.profiles = [single];
         this.lastSelectedName = single.name;
         this.ensureProfileIds();
+        this.adoptLoaded();
         this.saveToCache();
         this.notify();
         await this.writeLibraryNow();
@@ -160,9 +230,11 @@ class ProfileStore {
 
   /** localStorage önbelleğini yazar (açılışta hızlı yükleme için). */
   private saveToCache(): void {
+    if (ProfileStore.isTauriRuntime() && !ProfileStore.isWriter()) return;
     try {
+      // Tarihçe yalnız dosyada durur; önbellek açılışta listeyi göstermek içindir.
       localStorage.setItem(STORAGE_KEY, JSON.stringify({
-        profiles: this.profiles,
+        profiles: this.persistedProfiles().map(p => ({ ...p, history: [], redo_history: [] })),
         lastSelected: this.lastSelectedName
       }));
     } catch (err) {
@@ -173,7 +245,7 @@ class ProfileStore {
   /** Dosya yazmasını debounce eder; yazım hatası kullanıcıya bildirilir. */
   private persist(): void {
     this.saveToCache();
-    if (!this.libraryFilePath) return;
+    if (!this.libraryFilePath || !ProfileStore.isWriter()) return;
     if (this.writeTimer !== null) return;
     this.writeTimer = window.setTimeout(() => {
       this.writeTimer = null;
@@ -183,13 +255,23 @@ class ProfileStore {
 
   /** Dosyaya hemen yazar (ilk yükleme sırasında da güvenle çağrılır). */
   private async writeLibraryNow(): Promise<void> {
-    if (!this.libraryFilePath) return;
+    if (!this.libraryFilePath || !ProfileStore.isWriter()) return;
     const library: ProfileLibraryFile = {
       schemaVersion: PROFILE_LIBRARY_VERSION,
-      profiles: this.profiles,
+      profiles: this.persistedProfiles(),
       lastSelected: this.lastSelectedName
     };
     await ProfileService.saveProfileLibrary(this.libraryFilePath, library);
+  }
+
+  /** Bekleyen yazımı hemen bitirir (pencere kapanmadan önce). */
+  public async flush(): Promise<void> {
+    if (this.writeTimer !== null) {
+      window.clearTimeout(this.writeTimer);
+      this.writeTimer = null;
+      void this.enqueueFileWrite();
+    }
+    await this.writeChain;
   }
 
   private enqueueFileWrite(): Promise<void> {
@@ -375,75 +457,125 @@ class ProfileStore {
   }
 
   /**
-   * Aktif listeyi ezmeden HEMEN önce önceki hâli saklar.
-   * `recordSnapshot` bu değeri `old_active_mods` olarak kullanır; böylece
-   * önce `saveActiveToProfile` çağrılsa bile geri alma noktası kaybolmaz.
-   */
-  private rememberPreviousActive(profile: ModProfile): void {
-    this.previousActiveMods.set(
-      profile.id || profile.name,
-      normalizeModIdList(profile.active_mods || [])
-    );
-  }
-
-  /**
-   * Aktif çalışma alanını presete kaydeder (auto-save / undo-redo yazımı).
-   *
-   * `groups` parametresi bilinçli olarak YOK SAYILIR: hedef profil kendi
-   * gruplarını korur, aktif çalışma alanının grupları başka profile
-   * bulaştırılmaz. Grup değişiklikleri `saveGroupsToProfile` ile yazılır.
-   */
-  public saveActiveToProfile(
-    key: string,
-    activeMods: string[],
-    _groups?: ModGroup[],
-    deadMods?: string[],
-    health?: "normal" | "has_kayip" | "bozuk",
-    history?: HistoryEntry[],
-    libraryOrder?: string[]
-  ): boolean {
-    const profile = this.findProfile(key);
-    if (!profile) return false;
-    this.rememberPreviousActive(profile);
-    profile.active_mods = normalizeModIdList(activeMods);
-    if (deadMods !== undefined) profile.dead_mods = deadMods.map(normalizeModId);
-    if (health !== undefined) profile.health = health;
-    if (history !== undefined) {
-      const limit = Math.max(1, this.getHistoryLimit());
-      profile.history = history.slice(-limit);
-    }
-    if (libraryOrder !== undefined) profile.library_order = normalizeModIdList(libraryOrder);
-    profile.updated_at = Date.now();
-    this.persist();
-    this.notify();
-    return true;
-  }
-
-  /**
-   * Çalışma alanının tek yazma yolu: aktif modlar, ölü listesi, sağlık,
-   * kütüphane sırası ve (varsa) yeni geçmiş adımı tek seferde yazılır.
-   * Yeni geçmiş adımı redo (future) yığınını temizler.
+   * Listenin tek yazma yolu. Preset'te kalıcıdır; Default'ta taslağı değiştirir.
+   * `historyType` verilirse yalnız fark tarihçeye eklenir; fark yoksa adım oluşmaz.
    */
   public commitWorkspace(key: string, data: WorkspaceCommit): boolean {
     const profile = this.findProfile(key);
     if (!profile) return false;
 
-    this.rememberPreviousActive(profile);
-    profile.active_mods = normalizeModIdList(data.activeMods);
+    const next = normalizeModIdList(data.activeMods);
+    const delta = diffLists(profile.active_mods || [], next);
+    if (!isEmptyDelta(delta)) {
+      if (data.historyType) {
+        this.pushStep(profile, { type: data.historyType, timestamp: Date.now(), ...delta });
+      } else {
+        // Tarihçesiz değişiklik eski adımların dayandığı listeyi bozar.
+        profile.history = [];
+      }
+      profile.redo_history = [];
+    }
+    profile.active_mods = next;
     if (data.deadMods !== undefined) profile.dead_mods = data.deadMods.map(normalizeModId);
     if (data.health !== undefined) profile.health = data.health;
     if (data.libraryOrder !== undefined) profile.library_order = normalizeModIdList(data.libraryOrder);
+    this.touch(profile);
+    return true;
+  }
 
-    if (data.historyEntry) {
-      const limit = Math.max(1, this.getHistoryLimit());
-      profile.history = [...(profile.history || []), data.historyEntry].slice(-limit);
-      profile.redo_history = [];
-    }
+  private pushStep(target: Pick<ModProfile, "history">, entry: HistoryEntry): void {
+    target.history = [...(target.history || []), entry].slice(-Math.max(1, this.getHistoryLimit()));
+  }
 
+  private touch(profile: ModProfile): void {
     profile.updated_at = Date.now();
     this.persist();
     this.notify();
+  }
+
+  /** Bir adım geri alır; yapılamıyorsa `false`. */
+  public undo(key: string): boolean {
+    return this.step(key, "history", "redo_history", true);
+  }
+
+  /** Geri alınan adımı yineler; yapılamıyorsa `false`. */
+  public redo(key: string): boolean {
+    return this.step(key, "redo_history", "history", false);
+  }
+
+  private step(key: string, from: "history" | "redo_history", to: "history" | "redo_history", invert: boolean): boolean {
+    const profile = this.findProfile(key);
+    const entry = profile?.[from]?.slice(-1)[0];
+    if (!profile || !entry) return false;
+    const next = applyDelta(profile.active_mods || [], invert ? invertDelta(entry) : entry);
+    if (!next) {
+      // Adım mevcut listeye uymuyor: yanlış liste üretmek yerine bu yığını bırak.
+      profile[from] = [];
+      this.touch(profile);
+      return false;
+    }
+    profile[from] = profile[from]!.slice(0, -1);
+    profile[to] = [...(profile[to] || []), entry].slice(-Math.max(1, this.getHistoryLimit()));
+    profile.active_mods = next;
+    this.touch(profile);
     return true;
+  }
+
+  // ============================================================
+  // DEFAULT: TASLAK VE OYUNDAKİ LİSTE
+  // ============================================================
+
+  /** Default'un oyunda kayıtlı listesi. */
+  public getSavedDefaultMods(): string[] {
+    return this.savedDefault?.active_mods ?? [];
+  }
+
+  /** Default'ta oyuna yazılmamış taslak var mı? */
+  public isDefaultDirty(): boolean {
+    const d = this.getDefaultProfile();
+    return !!d && !!this.savedDefault && !sameList(d.active_mods || [], this.savedDefault.active_mods);
+  }
+
+  /** Taslak oyuna yazıldı: artık Default'un kayıtlı hâli budur. */
+  public saveDefault(): void {
+    const d = this.getDefaultProfile();
+    if (!d) return;
+    this.captureSavedDefault();
+    this.touch(d);
+  }
+
+  /** Taslağı atar, oyundaki listeye döner. */
+  public discardDefaultDraft(): void {
+    const d = this.getDefaultProfile();
+    if (!d || !this.savedDefault) return;
+    Object.assign(d, this.savedDefault);
+    this.captureSavedDefault();
+    this.touch(d);
+  }
+
+  /**
+   * Oyundaki liste değişti (oyun içinden veya bir preset yazılarak). Taslak varsa
+   * (veya `keepDraft`) ekrandaki listeye dokunulmaz, yalnız kayıtlı hâl güncellenir. Taslağın değişip değişmediğini döndürür.
+   */
+  public adoptGameList(mods: string[], keepDraft = false): boolean {
+    const d = this.getDefaultProfile();
+    if (!d || !this.savedDefault) return false;
+    const next = normalizeModIdList(mods);
+    if (keepDraft || this.isDefaultDirty()) {
+      const delta = diffLists(this.savedDefault.active_mods, next);
+      if (!isEmptyDelta(delta)) {
+        this.pushStep(this.savedDefault, { type: "game", timestamp: Date.now(), ...delta });
+        this.savedDefault.redo_history = [];
+        this.savedDefault.active_mods = next;
+        this.touch(d);
+      }
+      return false;
+    }
+    const changed = !sameList(d.active_mods || [], next);
+    // İlk okumada geri dönülecek bir liste yoktur.
+    if (changed) this.commitWorkspace(d.id || d.name, { activeMods: next, historyType: d.active_mods?.length ? "game" : undefined });
+    this.saveDefault();
+    return changed;
   }
 
   /** Profil gruplarını yazar (modStore grup düzenlemelerinin tek kanalı). */
@@ -460,54 +592,17 @@ class ProfileStore {
     return true;
   }
 
-  /**
-   * modStore'un üretmediği olaylar (UYGULA / PRESETE KAYDET) için tek
-   * snapshot adımı ekler. Çalışma alanı düzenlemeleri burayı kullanmaz;
-   * onların geçmişi yalnız modStore'dan yazılır.
-   */
-  public recordSnapshot(
-    key: string,
-    type: ProfileSnapshotType,
-    newActiveMods: string[],
-    changedIds: string[] = []
-  ): boolean {
-    const profile = this.findProfile(key);
-    if (!profile) return false;
-    if (type !== "apply" && type !== "preset_save") return false;
-
-    // Çağıranın hemen öncesinde yaptığı yazımın önceki hâli; yoksa mevcut hâl.
-    const profileKey = profile.id || profile.name;
-    const previous = this.previousActiveMods.get(profileKey) ??
-      normalizeModIdList(profile.active_mods || []);
-    this.previousActiveMods.delete(profileKey);
-
-    const limit = Math.max(1, this.getHistoryLimit());
-    const entry: HistoryEntry = {
-      type,
-      changed_ids: changedIds.map(normalizeModId),
-      old_active_mods: [...previous],
-      new_active_mods: normalizeModIdList(newActiveMods),
-      timestamp: Date.now()
-    };
-    profile.history = [...(profile.history || []), entry].slice(-limit);
-    // Yeni düzenleme redo (future) yığınını temizler.
-    profile.redo_history = [];
-    profile.active_mods = normalizeModIdList(newActiveMods);
-    profile.updated_at = Date.now();
-    this.persist();
-    this.notify();
-    return true;
-  }
-
   /** Profilin geçmiş kaydını temizle. */
   public clearHistory(key: string): boolean {
     const profile = this.findProfile(key);
     if (!profile) return false;
     profile.history = [];
     profile.redo_history = [];
-    profile.updated_at = Date.now();
-    this.persist();
-    this.notify();
+    if (profile.isDefault && this.savedDefault) {
+      this.savedDefault.history = [];
+      this.savedDefault.redo_history = [];
+    }
+    this.touch(profile);
     return true;
   }
 
@@ -516,23 +611,12 @@ class ProfileStore {
     const profile = this.findProfile(key);
     if (!profile) return false;
     const deadSet = new Set((profile.dead_mods || []).map(normalizeModId));
-    profile.active_mods = (profile.active_mods || []).filter(id => !deadSet.has(normalizeModId(id)));
-    profile.dead_mods = [];
-    profile.health = "normal";
-    profile.updated_at = Date.now();
-    this.persist();
-    this.notify();
-    return true;
-  }
-
-  /** Redo yığınını kalıcı olarak yaz (uygulama kapanınca da korunur). */
-  public setRedoHistory(key: string, entries: HistoryEntry[]): boolean {
-    const profile = this.findProfile(key);
-    if (!profile) return false;
-    profile.redo_history = entries;
-    profile.updated_at = Date.now();
-    this.persist();
-    return true;
+    return this.commitWorkspace(key, {
+      activeMods: (profile.active_mods || []).filter(id => !deadSet.has(normalizeModId(id))),
+      deadMods: [],
+      health: "normal",
+      historyType: "clean"
+    });
   }
 
   // ============================================================

@@ -74,6 +74,14 @@ fn linux_export_roots() -> Vec<PathBuf> {
     roots
 }
 
+/// Uygulamanın kendi veri dizini; yoksa oluşturulur.
+pub fn ensure_app_data_dir() -> Option<PathBuf> {
+    let base = linux_data_dir().or_else(|| std::env::var_os("LOCALAPPDATA").map(PathBuf::from))?;
+    let dir = base.join(APP_DATA_DIR_NAMES[0]);
+    std::fs::create_dir_all(&dir).ok()?;
+    Some(dir)
+}
+
 /// Uygulama veri dizinleri (var olmayanlar atlanır).
 pub fn app_data_roots() -> Vec<PathBuf> {
     let mut roots = Vec::new();

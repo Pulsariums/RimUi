@@ -195,7 +195,7 @@ export class ModDetailPanel {
     if (dependents.length > 0) {
       const showButton = document.createElement("button");
       showButton.type = "button";
-      showButton.className = "shrink-0 px-2 py-1 text-[9px] font-mono uppercase tracking-wider rounded-sm border border-slate-600 text-slate-300 hover:bg-rust hover:text-white hover:border-rust transition-colors";
+      showButton.className = "shrink-0 px-2 py-1 text-[9px] font-mono uppercase tracking-wider rounded-sm border border-slate-600 text-slate-300 hover:bg-rust hover:text-slate-50 hover:border-rust transition-colors";
       showButton.textContent = i18n.t("detail_dependents_show");
       showButton.addEventListener("click", () => this.showDependentsDialog(mod, dependents));
       dependentsSection.value.appendChild(showButton);

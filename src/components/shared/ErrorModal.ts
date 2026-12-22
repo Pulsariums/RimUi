@@ -62,7 +62,7 @@ export class ErrorModal {
         ${cycleHtml}
         <div class="flex flex-col sm:flex-row justify-end space-y-2 sm:space-y-0 sm:space-x-2 mt-6">
           ${message.length > 300 ?
-            `<button id="btn-toggle-expand" class="px-4 py-2 bg-slate-700 text-white rounded-md hover:bg-slate-600 border border-slate-600 focus:outline-none focus:ring-2 focus:ring-slate-500 transition-colors duration-200 text-sm">
+            `<button id="btn-toggle-expand" class="px-4 py-2 bg-slate-700 text-slate-50 rounded-md hover:bg-slate-600 border border-slate-600 focus:outline-none focus:ring-2 focus:ring-slate-500 transition-colors duration-200 text-sm">
               <svg id="expand-icon" class="w-3.5 h-3.5 inline-block mr-2 align-text-bottom" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 8V4m0 0h4M4 4l5 5m11-5h-4m4 0v4m0 0l-5-5M4 16v4m0 0h4m-4 0l5-5m11 5h-4m4 0v-4m0 0l-5 5"/></svg>
               <span id="expand-label">${i18n.t('error_expand')}</span>
             </button>` : ''
@@ -70,7 +70,7 @@ export class ErrorModal {
           <button id="btn-send-report" class="px-4 py-2 bg-slate-800 text-rust-light rounded-md hover:bg-slate-700 border border-rust/40 focus:outline-none focus:ring-2 focus:ring-rust/50 transition-colors duration-200 text-sm">
             <svg class="w-3.5 h-3.5 inline-block mr-2 align-text-bottom" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z"/></svg>${i18n.t('error_report_btn')}
           </button>
-          <button id="btn-copy-error" class="px-4 py-2 bg-slate-700 text-white rounded-md hover:bg-slate-600 border border-slate-600 focus:outline-none focus:ring-2 focus:ring-slate-500 transition-colors duration-200 text-sm">
+          <button id="btn-copy-error" class="px-4 py-2 bg-slate-700 text-slate-50 rounded-md hover:bg-slate-600 border border-slate-600 focus:outline-none focus:ring-2 focus:ring-slate-500 transition-colors duration-200 text-sm">
             <svg class="w-3.5 h-3.5 inline-block mr-2 align-text-bottom" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M8 7v8a2 2 0 002 2h6M8 7V5a2 2 0 012-2h4.586a1 1 0 01.707.293l4.414 4.414a1 1 0 01.293.707V15a2 2 0 01-2 2h-2M8 7H6a2 2 0 00-2 2v10a2 2 0 002 2h8a2 2 0 002-2v-2"/></svg>${i18n.t('btn_copy')}
           </button>
           <button id="btn-error-close" class="px-4 py-2 bg-red-700/80 text-white rounded-md hover:bg-red-700 focus:outline-none focus:ring-2 focus:ring-red-500 transition-colors duration-200 text-sm">

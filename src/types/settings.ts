@@ -12,6 +12,7 @@ export interface AppSettings {
   historyLimit?: number;
   /** Arayüz yazı tipi: inter | system | mono */
   font?: string;
+  theme?: string;
 }
 
 export interface ExtraModSource {

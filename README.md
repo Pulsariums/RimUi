@@ -29,7 +29,10 @@ RimUI checks for a new release on startup and under Settings → About. **Instal
 - **Two shelves** — Library (passive) ↔ active load order; drag and drop with an orange insertion marker.
 - **Search and filters** — full-text search, source filter (All / Workshop / Local / External / DLC / Dead), RimWorld version filter, and sorting by load order, name, author, last modified or dependency count.
 - **Profiles (presets)** — create, save, apply, duplicate, rename, delete; the working copy stays separate from Default; import/export as RimSort `.rmod`, RimPy `.json`, `ModsConfig.xml` or `.txt`.
-- **Dependency-aware sorting** — RimSort 4-tier + topological ordering; stable, deterministic output and cycle detection.
+- **Dependency-aware sorting** — mod rules (`About.xml`), RimSort community rules and dependencies in one graph; a correct list is left unchanged and conflicting rules are skipped.
+- **Save and Launch** — Default is the game's own list and changes only when you save; presets save every change by themselves. Launch sorts, saves and starts the game.
+- **Error reports** — reads RimWorld's logs, names the responsible mods and explains each problem.
+- **Five themes** — blue, graphite, forest, paper and ice.
 - **Validate sorting** — success toast; a missing-dependency dialog activates what is already in the library and downloads the rest from the Workshop (DLC badge included); cycle errors; order violations with a SORT suggestion.
 - **Undo / Redo** — persistent history, 30 steps by default.
 - **Steam Workshop** — search (trending on an empty query), filters, cached details, gallery lightbox with wheel zoom and drag, batch queue, 1–100 concurrent downloads (3 by default), updates tab.

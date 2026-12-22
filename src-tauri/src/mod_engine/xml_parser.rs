@@ -26,6 +26,15 @@ pub struct ModMetadata {
     pub dependency_names: HashMap<String, String>,
     pub load_after: Vec<String>,
     pub load_before: Vec<String>,
+    /// About.xml `incompatibleWith`.
+    #[serde(default)]
+    pub incompatible_with: Vec<String>,
+    /// Bağımlılık -> onun yerine geçebilen paketler (`alternativePackageIds`, 1.6).
+    #[serde(default)]
+    pub dependency_alternatives: HashMap<String, Vec<String>>,
+    /// Oyun sürümü ("1.6") -> yalnız o sürümde geçerli listeler; `resolve_version` uygular.
+    #[serde(skip)]
+    pub by_version: HashMap<String, VersionRules>,
     pub dir_path: String,
     #[serde(default, rename = "isDead")]
     pub is_dead: bool,
@@ -33,6 +42,93 @@ pub struct ModMetadata {
     pub is_dlc: bool,
     #[serde(default, rename = "isExternal")]
     pub is_external: bool,
+}
+
+/// `...ByVersion` listeleri. Dolu alan, o sürümde ana listenin yerine geçer.
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct VersionRules {
+    pub dependencies: Option<Vec<String>>,
+    pub load_after: Option<Vec<String>>,
+    pub load_before: Option<Vec<String>>,
+    pub incompatible_with: Option<Vec<String>>,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Section {
+    Dependencies,
+    LoadAfter,
+    LoadBefore,
+    Incompatible,
+}
+
+impl Section {
+    /// Etiketin hangi listeyi açtığı ve sürüme göre mi ayrıldığı.
+    fn from_tag(tag: &str) -> Option<(Self, bool)> {
+        let (base, by_version) = match tag.strip_suffix("byversion") {
+            Some(base) => (base, true),
+            None => (tag, false),
+        };
+        let section = match base {
+            "dependencies" | "moddependencies" => Self::Dependencies,
+            "loadafter" | "forceloadafter" => Self::LoadAfter,
+            "loadbefore" | "forceloadbefore" => Self::LoadBefore,
+            "incompatiblewith" => Self::Incompatible,
+            _ => return None,
+        };
+        Some((section, by_version))
+    }
+}
+
+/// "v1.6", "1.6" ve "1.6.4518 rev123" biçimlerini "1.6"ya indirger.
+pub fn minor_version(raw: &str) -> Option<String> {
+    let raw = raw.trim().trim_start_matches(['v', 'V']);
+    let mut parts = raw.split(|c: char| !c.is_ascii_digit()).filter(|p| !p.is_empty());
+    raw.starts_with(|c: char| c.is_ascii_digit()).then_some(())?;
+    Some(format!("{}.{}", parts.next()?, parts.next()?))
+}
+
+impl ModMetadata {
+    fn list_mut(&mut self, section: Section, version: Option<&str>) -> &mut Vec<String> {
+        let Some(version) = version else {
+            return match section {
+                Section::Dependencies => &mut self.dependencies,
+                Section::LoadAfter => &mut self.load_after,
+                Section::LoadBefore => &mut self.load_before,
+                Section::Incompatible => &mut self.incompatible_with,
+            };
+        };
+        let rules = self.by_version.entry(version.to_string()).or_default();
+        match section {
+            Section::Dependencies => &mut rules.dependencies,
+            Section::LoadAfter => &mut rules.load_after,
+            Section::LoadBefore => &mut rules.load_before,
+            Section::Incompatible => &mut rules.incompatible_with,
+        }
+        .get_or_insert_with(Vec::new)
+    }
+
+    /// Sürüme özel listeleri kurulu oyuna göre ana listelere işler.
+    pub fn resolve_version(&mut self, game: Option<&str>) {
+        let parts = |v: &str| v.split('.').map(|p| p.parse::<u32>().unwrap_or(0)).collect::<Vec<_>>();
+        // Oyun sürümü okunamadıysa en yeni sürümün listeleri geçerli sayılır.
+        let newest = || self.by_version.keys().max_by_key(|v| parts(v)).cloned();
+        let Some(rules) = game.map(str::to_string).or_else(newest).and_then(|v| self.by_version.remove(&v)) else {
+            return;
+        };
+        if let Some(v) = rules.dependencies {
+            self.dependencies = v;
+        }
+        if let Some(v) = rules.load_after {
+            self.load_after = v;
+        }
+        if let Some(v) = rules.load_before {
+            self.load_before = v;
+        }
+        if let Some(v) = rules.incompatible_with {
+            self.incompatible_with = v;
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -79,9 +175,10 @@ pub fn parse_about_xml<P: AsRef<Path>>(path: P) -> Result<ModMetadata, String> {
     
     // For nested lists like <supportedVersions>, <dependencies>, <loadAfter>, <loadBefore>
     let mut in_supported_versions = false;
-    let mut in_dependencies = false;
-    let mut in_load_after = false;
-    let mut in_load_before = false;
+    let mut section: Option<Section> = None;
+    let mut section_by_version = false;
+    let mut section_version: Option<String> = None;
+    let mut in_alternatives = false;
     let mut in_url = false;
     let mut in_description = false;
     // Şu an okunan <li> içindeki bağımlılığın packageId'si (displayName ve
@@ -96,14 +193,21 @@ pub fn parse_about_xml<P: AsRef<Path>>(path: P) -> Result<ModMetadata, String> {
                 
                 match name.as_str() {
                     "supportedversions" => in_supported_versions = true,
-                    "dependencies" | "moddependencies" | "moddependenciesbyversion" => {
-                        in_dependencies = true
-                    }
-                    "loadafter" => in_load_after = true,
-                    "loadbefore" => in_load_before = true,
+                    "alternativepackageids" => in_alternatives = true,
                     "url" => in_url = true,
                     "description" => in_description = true,
-                    _ => {}
+                    tag => {
+                        if let Some((opened, by_version)) = Section::from_tag(tag) {
+                            section = Some(opened);
+                            section_by_version = by_version;
+                            section_version = None;
+                        } else if let (Some(open), true, None) = (section, section_by_version, &section_version) {
+                            if let Some(version) = minor_version(tag) {
+                                metadata.list_mut(open, Some(&version));
+                                section_version = Some(version);
+                            }
+                        }
+                    }
                 }
             }
             Ok(Event::End(ref e)) => {
@@ -112,15 +216,17 @@ pub fn parse_about_xml<P: AsRef<Path>>(path: P) -> Result<ModMetadata, String> {
                 
                 match name.as_str() {
                     "supportedversions" => in_supported_versions = false,
-                    "dependencies" | "moddependencies" | "moddependenciesbyversion" => {
-                        in_dependencies = false
-                    }
-                    "loadafter" => in_load_after = false,
-                    "loadbefore" => in_load_before = false,
+                    "alternativepackageids" => in_alternatives = false,
                     "url" => in_url = false,
                     "description" => in_description = false,
-                    "li" => current_dependency_id = None,
-                    _ => {}
+                    "li" if !in_alternatives => current_dependency_id = None,
+                    tag => {
+                        if Section::from_tag(tag).is_some() {
+                            section = None;
+                        } else if minor_version(tag).is_some() {
+                            section_version = None;
+                        }
+                    }
                 }
             }
             Ok(Event::Text(ref e)) => {
@@ -130,6 +236,7 @@ pub fn parse_about_xml<P: AsRef<Path>>(path: P) -> Result<ModMetadata, String> {
                     continue;
                 }
 
+                let in_dependencies = section == Some(Section::Dependencies);
                 if let Some(tag) = current_tag.last() {
             match tag.as_str() {
                 "packageid" if !in_dependencies => {
@@ -162,24 +269,20 @@ pub fn parse_about_xml<P: AsRef<Path>>(path: P) -> Result<ModMetadata, String> {
                             if !trimmed.is_empty() {
                                 if in_supported_versions {
                                     metadata.supported_versions.push(trimmed);
-                                } else if in_dependencies {
-                                    // Sometimes dependency is a complex struct or text.
-                                    // Let's check parent tags or if it's just plain text.
-                                    // In RimWorld, dependency li can be: <li>packageId</li> or <li> <packageId>...
-                                    let dependency = trimmed.to_lowercase();
-                                    if !dependency.is_empty()
-                                        && !metadata.dependencies.contains(&dependency)
-                                    {
-                                        metadata.dependencies.push(dependency.clone());
+                                } else if in_alternatives {
+                                    if let Some(dep) = &current_dependency_id {
+                                        metadata
+                                            .dependency_alternatives
+                                            .entry(dep.clone())
+                                            .or_default()
+                                            .push(trimmed.to_lowercase());
                                     }
-                                    // Aynı li içinde gelen URL eşlemesi bu kimliğe bağlanır.
-                                    if !dependency.is_empty() {
-                                        current_dependency_id = Some(dependency);
+                                } else if let Some(open) = section {
+                                    let id = trimmed.to_lowercase();
+                                    if in_dependencies {
+                                        current_dependency_id = Some(id.clone());
                                     }
-                                } else if in_load_after {
-                                    metadata.load_after.push(trimmed.to_lowercase());
-                                } else if in_load_before {
-                                    metadata.load_before.push(trimmed.to_lowercase());
+                                    metadata.list_mut(open, section_version.as_deref()).push(id);
                                 }
                             }
                         }
@@ -187,9 +290,9 @@ pub fn parse_about_xml<P: AsRef<Path>>(path: P) -> Result<ModMetadata, String> {
                         "dependency" | "packageid" if in_dependencies => {
                             let trimmed = text.trim().to_lowercase();
                             if !trimmed.is_empty() {
-                                if !metadata.dependencies.contains(&trimmed) {
-                                    metadata.dependencies.push(trimmed.clone());
-                                }
+                                metadata
+                                    .list_mut(Section::Dependencies, section_version.as_deref())
+                                    .push(trimmed.clone());
                                 current_dependency_id = Some(trimmed);
                             }
                         }
@@ -245,11 +348,29 @@ pub fn parse_about_xml<P: AsRef<Path>>(path: P) -> Result<ModMetadata, String> {
     // Bağımlılık listesini temizle: boş kayıt ve modun kendi kimliği çıkar,
     // kalanlar sıralanıp mükerrerler tekilleştirilir.
     let self_package_id = metadata.package_id.clone();
-    metadata
-        .dependencies
-        .retain(|id| !id.is_empty() && id != &self_package_id);
-    metadata.dependencies.sort();
-    metadata.dependencies.dedup();
+    let clean = |list: &mut Vec<String>| {
+        list.retain(|id| !id.is_empty() && id != &self_package_id);
+        list.sort();
+        list.dedup();
+    };
+    for list in [
+        &mut metadata.dependencies,
+        &mut metadata.load_after,
+        &mut metadata.load_before,
+        &mut metadata.incompatible_with,
+    ] {
+        clean(list);
+    }
+    for rules in metadata.by_version.values_mut() {
+        for list in [
+            &mut rules.dependencies,
+            &mut rules.load_after,
+            &mut rules.load_before,
+            &mut rules.incompatible_with,
+        ] {
+            list.iter_mut().for_each(clean);
+        }
+    }
 
     // Kendi kimliğini ve boş anahtarları eşlemelerden temizle.
     for map in [
@@ -422,6 +543,26 @@ mod tests {
     }
 
     #[test]
+    fn surume_ozel_kurallar_ve_alternatif_bagimlilik() {
+        let xml = r#"<ModMetaData><packageId>a.b</packageId><name>A</name>
+  <modDependencies><li><packageId>Core.Lib</packageId><alternativePackageIds><li>Fork.Lib</li></alternativePackageIds><displayName>Lib</displayName></li></modDependencies>
+  <modDependenciesByVersion><v1.4><li><packageId>old.lib</packageId></li></v1.4></modDependenciesByVersion>
+  <loadAfter><li>X</li></loadAfter><loadAfterByVersion><v1.6><li>Y</li></v1.6></loadAfterByVersion>
+  <forceLoadBefore><li>Z</li></forceLoadBefore><incompatibleWith><li>Bad.Mod</li></incompatibleWith>
+</ModMetaData>"#;
+        let path = write_temp_about("byversion", xml);
+        let mut m = parse_about_xml(&path).unwrap();
+        cleanup(&path);
+        m.resolve_version(Some("1.6"));
+        assert_eq!(m.dependencies, ["core.lib"]);
+        assert_eq!(m.dependency_alternatives["core.lib"], ["fork.lib"]);
+        assert_eq!(m.dependency_names["core.lib"], "Lib");
+        assert_eq!((m.load_after, m.load_before), (vec!["y".to_string()], vec!["z".to_string()]));
+        assert_eq!(m.incompatible_with, ["bad.mod"]);
+        assert_eq!(minor_version("1.6.4518 rev12").as_deref(), Some("1.6"));
+    }
+
+    #[test]
     fn mod_dependencies_icindeki_package_id_kendi_kimligi_ezmez() {
         let xml = r#"<?xml version="1.0" encoding="utf-8"?>
 <ModMetaData>
@@ -444,7 +585,7 @@ mod tests {
     }
 
     #[test]
-    fn mod_dependencies_by_version_tum_surumleri_birlestirir() {
+    fn surum_bilinmiyorsa_en_yeni_surum_gecerlidir() {
         let xml = r#"<?xml version="1.0" encoding="utf-8"?>
 <ModMetaData>
   <packageId>test.mod</packageId>
@@ -462,11 +603,12 @@ mod tests {
         let result = parse_about_xml(&path);
         cleanup(&path);
 
-        let metadata = result.expect("About.xml ayrıştırılmalıydı");
+        let mut metadata = result.expect("About.xml ayrıştırılmalıydı");
+        metadata.resolve_version(None);
         assert_eq!(metadata.package_id, "test.mod");
         assert_eq!(
             metadata.dependencies,
-            vec!["a.b".to_string(), "c.d".to_string()]
+            vec!["a.b".to_string()]
         );
     }
 
@@ -528,7 +670,8 @@ mod tests {
         let result = parse_about_xml(&path);
         cleanup(&path);
 
-        let metadata = result.expect("About.xml ayrıştırılmalıydı");
+        let mut metadata = result.expect("About.xml ayrıştırılmalıydı");
+        metadata.resolve_version(Some("1.6"));
         assert_eq!(metadata.dependencies, vec!["a.b".to_string()]);
         assert_eq!(
             metadata

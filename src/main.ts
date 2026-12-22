@@ -4,7 +4,7 @@ import { profileStore } from "./store/profileStore";
 import { modStore } from "./store/modStore";
 import { ModService } from "./services/modService";
 import { modRefStore } from "./services/modRefStore";
-import { isDlcModId, normalizeModId } from "./utils/modId";
+import { isDlcModId, normalizeModId, normalizeModIdList } from "./utils/modId";
 import { ModList } from "./components/mod-list/ModList";
 import { ModDetailPanel } from "./components/mod-list/ModDetailPanel";
 import { Toast } from "./components/shared/Toast";
@@ -15,14 +15,15 @@ import { enhanceSelects } from "./ui/select";
 import { windowManager } from "./services/windowManager";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { invoke } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
+import { emit, listen } from "@tauri-apps/api/event";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { buildExportContent, ExportFormat, formatExtension, parseModList, resolveImportEntries, suggestedFileName } from "./services/modListIO";
-import type { ModsConfig, ModMetadata, HistoryEntry, ModProfile, ModGroup } from "./types";
+import { diffLists, sameList } from "./utils/listDelta";
+import type { ModsConfig, ModMetadata, ModGroup } from "./types";
 
 type MissingDep = { dep: string; requiredBy: string[]; workshopId?: string; name?: string };
-type OrderIssue = { mod: string; before: string; reason: "dependency" | "loadAfter" | "loadBefore" };
+type OrderIssue = { mod: string; before: string; pair: string; reason: "dependency" | "loadAfter" | "loadBefore" };
 
 class App {
   private detailPanel: ModDetailPanel;
@@ -32,8 +33,8 @@ class App {
   private exportConfig: ModsConfig | null = null;
   /** UYGULA çift tıklama kilidi (IS-27) */
   private applying = false;
-  /** Oyun açılışında RimWorld'ün ModsConfig'i sıfırlamasını kısa süre yok say. */
-  private launchGuardUntil = 0;
+  /** BAŞLAT'a art arda basılınca oyun iki kez açılmasın. */
+  private launching = false;
   /** İlk tarama bitmeden aktif ID'leri hayalete çevirme. */
   private libraryReady = false;
   /** Pencere kapatma akışı bir kez çalışsın (IS-26) */
@@ -58,6 +59,11 @@ class App {
     // ModService.detectRimworldPaths() ile doldurulur; geçerli ayar ezilmez.
     await this.ensureRimworldPaths();
 
+    // Tarama beklenmeden kayıtlı liste görünsün; bundan önce hiçbir şey profile yazılmaz.
+    await profileStore.ready();
+    const startProfile = profileStore.getActiveProfile();
+    if (startProfile) modStore.loadWorkspaceFromProfile(startProfile);
+
     // 🔴 ÖNCE: Profil listesini dinle ve UI'i güncelle (scan_mods'tan önce!)
     profileStore.subscribeList((profileNames: string[]) => {
       this.renderPresets(profileNames);
@@ -76,38 +82,14 @@ class App {
     // SONRA: Modları tara (chunked - kademeli UI yükleme)
     const finalSettings = settingsStore.getSettings();
     if (finalSettings.rimworld_mods_path && finalSettings.db_path) {
-      // Seçili profili yükle; Default seçiliyse ModsConfig.xml'i ona yansıt.
-      // IS-29: Bu kontrol ARTIK tarama bitmeden çalışmaz; kullanıcı önce listeyi görür.
+      // Oyundaki liste her açılışta dosyadan okunur ve Default'a işlenir; seçili preset'e dokunulmaz.
       const syncActiveProfile = async () => {
-        try {
-          const lastSelected = profileStore.getLastSelectedName();
-          const lastProfile = lastSelected
-            ? profileStore.getProfiles().find(p => p.name === lastSelected)
-            : undefined;
-
-          if (lastProfile && !lastProfile.isDefault) {
-            // Seçili profil geçerlidir; BAŞLAT onu ModsConfig.xml'e yazar. Disk farkı kullanıcıya sorulmaz.
-            modStore.loadWorkspaceFromProfile(lastProfile);
-          } else if (finalSettings.rimworld_config_path) {
-            // Default (veya profil yok): diski Default'a yansıt
-            const config = await ModService.readModsConfig(finalSettings.rimworld_config_path);
-            const diskMods = config.active_mods.map(m => m.toLowerCase());
-            const defaultProfile = profileStore.getProfiles().find(p => p.isDefault);
-            if (defaultProfile) {
-              profileStore.selectProfile(defaultProfile.name);
-              defaultProfile.active_mods = diskMods;
-              modStore.loadWorkspaceFromProfile(defaultProfile);
-              profileStore.saveActiveToProfile(defaultProfile.name, diskMods);
-            }
-          }
-
-          this.updateProfileLabel(profileStore.getSelectedName());
-        } catch (err) {
-          console.warn("[DEBUG main.ts] ModsConfig.xml okunamadi:", err);
-        } finally {
-          this.updateApplyButtonState();
-          this.updatePresetActionButtons();
-        }
+        if (!profileStore.getActiveProfile()) profileStore.selectProfile(profileStore.getDefaultName());
+        await this.readGameList();
+        const active = profileStore.getActiveProfile();
+        if (active) modStore.loadWorkspaceFromProfile(active);
+        this.updateProfileLabel(profileStore.getSelectedName());
+        this.updateApplyButtonState();
       };
 
       let profileSyncStarted = false;
@@ -212,6 +194,11 @@ class App {
     // RimSort Watchdog
     this.setupModsConfigWatcher();
 
+    // Topluluk kuralları: sıralama ve uyumsuzluk uyarıları kullanır; inmezse son kopyayla sürer.
+    void ModService.loadCommunityRules()
+      .then(list => modStore.setCommunityConflicts(list))
+      .catch(err => console.warn("Topluluk kurallari yuklenemedi:", err));
+
     // SteamCMD penceresi indirme bitince yayın yapar → kütüphaneyi arka planda tazele
     listen("mods-library-changed", () => { void this.refreshLibraryQuiet(); }).catch(() => {});
 
@@ -234,7 +221,6 @@ class App {
       this.updateProfileLabel();
       this.updateApplyButtonState();
       this.renderPresets(profileStore.getProfileNames());
-      this.updatePresetActionButtons();
     });
     i18n.applyI18n();
     // Ayarlar penceresinden dil değişince Tauri olayıyla anında güncelle
@@ -252,11 +238,9 @@ class App {
       this.persistActiveRefs();
       this.ensureActiveGhosts();
       this.renderPresets(profileStore.getProfileNames());
-      this.updatePresetActionButtons();
       this.updateUndoRedoButtons();
       this.updateApplyButtonState();
     });
-    this.updatePresetActionButtons();
     this.updateApplyButtonState();
 
     await this.setupUIListeners();
@@ -562,57 +546,56 @@ class App {
     }
   }
 
-  // RimSort Watchdog: ModsConfig.xml değişikliklerini dinle
+  /** ModsConfig.xml'i okuyup Default'a işler. */
+  private async readGameList(): Promise<boolean> {
+    const path = settingsStore.getSettings().rimworld_config_path;
+    if (!path) return false;
+    try {
+      const config = await ModService.readModsConfig(path);
+      if (this.adoptGameList(config.active_mods, false) === "reset") {
+        Toast.show(i18n.t("toast_game_reset_startup"), "warning");
+      }
+      return true;
+    } catch (err) {
+      console.warn("ModsConfig.xml okunamadi:", err);
+      return false;
+    }
+  }
+
+  /**
+   * Oyundaki listeyi Default'a işler. RimWorld mod yükleme hatasında listeyi
+   * yalnız resmî içeriğe sıfırlar; `keepOnReset` ile önceki liste taslak olarak ekranda kalır.
+   */
+  private adoptGameList(rawMods: string[], keepOnReset: boolean): "same" | "changed" | "reset" {
+    const next = normalizeModIdList(rawMods);
+    const previous = profileStore.getSavedDefaultMods();
+    // Boş liste yarım yazılmış veya bozuk dosyadır: oyun Core'suz liste yazmaz.
+    if (next.length === 0 || sameList(previous, next)) return "same";
+    const official = (id: string) => id.startsWith("ludeon.");
+    const reset = next.every(official) && !previous.every(official);
+    profileStore.adoptGameList(next, reset && keepOnReset);
+    return reset ? "reset" : "changed";
+  }
+
+  /** ModsConfig.xml program dışından değişirse Default'a yansıtır; seçili preset değişmez. */
   private setupModsConfigWatcher() {
     let debounceTimer: number | undefined;
-    let latestConfig: ModsConfig | null = null;
-
     listen<ModsConfig>("mods-config-changed", (event) => {
-      latestConfig = event.payload;
-      if (debounceTimer !== undefined) window.clearTimeout(debounceTimer);
-
-      // Atomic write tek yazmada birden fazla event üretir; sonuncuyu uygula.
+      window.clearTimeout(debounceTimer);
+      // Atomik yazma tek işte birden fazla olay üretir; sonuncusu geçerlidir.
       debounceTimer = window.setTimeout(() => {
-        debounceTimer = undefined;
-        const config = latestConfig;
-        latestConfig = null;
-        if (!config) return;
-
-        // RimWorld, mod yükleme hatasında ModsConfig.xml'i yalnız Core'a
-        // sıfırlayıp yeniden başlıyor. Bu sırada kullanıcının aktif listesini
-        // silme; önceki workspace/profile korunur.
-        const rawActive = config.active_mods;
-        const coreOnly = rawActive.length === 1 &&
-          rawActive[0].toLowerCase() === "ludeon.rimworld";
-        if (coreOnly && Date.now() < this.launchGuardUntil) {
-          console.warn("RimWorld, mod yükleme hatası nedeniyle ModsConfig.xml'i sıfırladı; mevcut liste korundu.");
-          Toast.show(i18n.t("toast_game_reset_config"), "warning");
-          return;
-        }
-
-        const allMods = modStore.getMods();
-        const validActiveMods = config.active_mods.filter(id =>
-          allMods.some(m => m.package_id.toLowerCase() === id.toLowerCase())
-        );
-
-        // Aynı liste zaten yüklüyse toast/profil yazımı üretme.
-        const current = modStore.getActiveProfileMods();
-        const sameList = current.length === validActiveMods.length &&
-          current.every((id, i) => id === validActiveMods[i]);
-        if (sameList) return;
-
-        console.log("ModsConfig.xml degisti (watchdog), aktif modlar:", validActiveMods.length);
-        modStore.setActiveProfileMods(validActiveMods);
-
-        // Aktif profili de güncelle — tutarlılık zinciri (profil eski kalmamalı)
-        const activeProfile = profileStore.getActiveProfile();
-        if (activeProfile) {
-          profileStore.saveActiveToProfile(activeProfile.name, validActiveMods);
-        }
-
+        const result = this.adoptGameList(event.payload.active_mods, true);
+        if (result === "same") return;
+        const active = profileStore.getActiveProfile();
+        if (active?.isDefault) modStore.loadWorkspaceFromProfile(active);
+        this.updateApplyButtonState();
+        this.renderPresets(profileStore.getProfileNames());
+        const key = result === "reset"
+          ? "toast_game_reset_config"
+          : active?.isDefault && this.isGamePending() ? "toast_config_changed_draft" : "toast_config_changed";
         Toast.show(
-          i18n.t("toast_config_changed").replace("{count}", String(validActiveMods.length)),
-          "info"
+          i18n.t(key).replace("{count}", String(profileStore.getSavedDefaultMods().length)),
+          result === "reset" ? "warning" : "info"
         );
       }, 250);
     }).catch(err => {
@@ -621,21 +604,14 @@ class App {
   }
 
   // ModsConfig.xml'e kaydet (BAŞLAT butonu için)
-  private async saveWorkspaceToModsConfig() {
+  private async saveWorkspaceToModsConfig(activeMods: string[]): Promise<boolean> {
     const settings = settingsStore.getSettings();
     if (!settings.rimworld_config_path) {
       Toast.show(i18n.t("toast_config_path_missing"), "error");
       return false;
     }
 
-    // IS-27: Otomatik sıralama UYGULA'dan çıkarıldı; sıralama yalnız SIRALA'da.
-    // Kullanıcının elle kurduğu sıra olduğu gibi yazılır.
-    const activeMods = modStore.getActiveProfileMods();
-    if (activeMods.length === 0) {
-      Toast.show(i18n.t("toast_active_empty_apply"), "warning");
-      return false;
-    }
-
+    // Sıra olduğu gibi yazılır; sıralama yalnız SIRALA'da yapılır.
     let currentVersion: string | undefined;
     let currentKnownExpansions: string[] = [];
 
@@ -661,36 +637,25 @@ class App {
   }
 
   /**
-   * "UYGULA" — workspace'i ModsConfig.xml'e yazar ve Default profiline işler.
-   * Default'un geçmişine yeni bir 'apply' adımı ekler (30 limit).
-   * IS-27: boş liste yazmaz, çift tıklama tek yazma üretir.
+   * Ekrandaki listeyi oyuna yazar (KAYDET ve BAŞLAT'ın ortak adımı). Default seçiliyse
+   * taslak kalıcı olur; preset seçiliyse Default yalnız oyundaki listeyi izler.
    */
   private async handleApplyToGame(): Promise<boolean> {
     if (this.applying) return false;
     if (modStore.getActiveProfileMods().length === 0) {
       Toast.show(i18n.t("toast_active_empty_launch"), "warning");
-      this.updateApplyButtonState();
       return false;
     }
 
     this.applying = true;
     try {
-      const saved = await this.saveWorkspaceToModsConfig();
-      if (!saved) return false;
-
-      const workspace = modStore.getActiveProfileMods();
-      const defaultProfile = profileStore.getProfiles().find(p => p.isDefault);
-      if (defaultProfile) {
-        profileStore.saveActiveToProfile(
-          defaultProfile.name,
-          workspace,
-          modStore.getGroupsForProfile()
-        );
-        profileStore.recordSnapshot(defaultProfile.name, 'apply', workspace);
-      }
-      Toast.show(i18n.t('toast_applied'), "success");
+      const written = [...modStore.getActiveProfileMods()];
+      if (!(await this.saveWorkspaceToModsConfig(written))) return false;
+      const active = profileStore.getActiveProfile();
+      if (active?.isDefault && sameList(active.active_mods || [], written)) profileStore.saveDefault();
+      else profileStore.adoptGameList(written);
+      Toast.show(i18n.t("toast_applied"), "success");
       this.renderPresets(profileStore.getProfileNames());
-      this.updatePresetActionButtons();
       return true;
     } finally {
       this.applying = false;
@@ -698,95 +663,51 @@ class App {
     }
   }
 
-  /**
-   * "PRESETE KAYDET" — workspace'i aktif presete yazar ve preset'in kendi
-   * geçmişine 'preset_save' adımı ekler (kayıtlı son hali olur).
-   * Dönüş: yazma başarılı mı? (IS-41 "Kaydet ve geç" bu sonuca bağlıdır.)
-   */
-  private handleSavePreset(): boolean {
-    const activeProfile = profileStore.getActiveProfile();
-    if (!activeProfile || activeProfile.isDefault) {
-      Toast.show(i18n.t('toast_no_active_preset'), "info");
-      return false;
-    }
-    const workspace = modStore.getActiveProfileMods();
-    const ok = profileStore.saveActiveToProfile(
-      activeProfile.name,
-      workspace,
-      modStore.getGroupsForProfile()
-    );
-    if (!ok) return false;
-    profileStore.recordSnapshot(activeProfile.name, 'preset_save', workspace);
-    Toast.show(i18n.t('toast_preset_saved').replace('{name}', activeProfile.name).replace('{count}', String(workspace.length)), "success");
-    this.renderPresets(profileStore.getProfileNames());
-    this.updatePresetActionButtons();
-    return true;
-  }
-
-  /**
-   * Aktif çalışma alanını seçili pakete yazar. Default pakette de çalışır
-   * (Default'un kaydı oyun dosyasına yazılan son durumdur).
-   */
-  private saveWorkspaceToActiveProfile(profile?: ModProfile): boolean {
-    const active = profile ?? profileStore.getActiveProfile();
-    if (!active) return false;
-    if (active.isDefault) {
-      return profileStore.saveActiveToProfile(active.name, modStore.getActiveProfileMods());
-    }
-    return this.handleSavePreset();
-  }
-
-  /**
-   * "KAYDET & UYGULA" — presete kaydeder + Default'a yeni aşama olarak uygular.
-   */
-  private async handleSaveAndApplyPreset(): Promise<void> {
-    const activeProfile = profileStore.getActiveProfile();
-    if (!activeProfile || activeProfile.isDefault) {
-      Toast.show(i18n.t('toast_no_active_preset'), "info");
-      return;
-    }
-    if (!this.handleSavePreset()) return;
-    const ok = await this.handleApplyToGame();
-    if (ok) {
-      Toast.show(i18n.t('toast_preset_applied').replace('{name}', activeProfile.name), "success");
+  /** BAŞLAT: bağımlılıkları tamamlar, sıralar, gerekiyorsa oyuna yazar ve oyunu açar. */
+  private async handleLaunch(): Promise<void> {
+    if (this.launching) return;
+    this.launching = true;
+    try {
+      const exe = settingsStore.getSettings().rimworld_exe_path;
+      if (!exe) {
+        Toast.show(i18n.t("toast_exe_path_missing"), "error");
+        return;
+      }
+      const activated = this.autoActivateInstalledDependencies();
+      if (activated.length > 0) {
+        Toast.show(i18n.t("deps_auto_activated").replace("{n}", String(activated.length)), "info");
+      }
+      const missing = this.collectMissingDependencies();
+      if (missing.length > 0 && !(await this.showMissingDepsDialog(missing, true))) return;
+      const moved = await this.sortActiveMods();
+      if (moved) Toast.show(i18n.t("toast_sorted").replace("{n}", String(moved)), "info");
+      if (this.isGamePending() && !(await this.handleApplyToGame())) return;
+      try {
+        await ModService.launchGame(exe);
+      } catch (err) {
+        Toast.show(i18n.t("toast_launch_failed") + " " + err, "error");
+      }
+    } finally {
+      this.launching = false;
     }
   }
 
-  /** Workspace ile profilin kayıtlı içeriği birebir eşleşiyor mu? */
-  private isWorkspaceSynced(profile: ModProfile | undefined): boolean {
-    if (!profile) return false;
-    const saved = (profile.active_mods || []).map(id => id.toLowerCase());
-    const workspace = modStore.getActiveProfileMods().map(id => id.toLowerCase());
-    if (saved.length !== workspace.length) return false;
-    for (let i = 0; i < saved.length; i++) {
-      if (saved[i] !== workspace[i]) return false;
-    }
-    return true;
+  /** Ekrandaki liste oyundakinden farklı mı? KAYDET, BAŞLAT ve preset ışıkları buna bakar. */
+  private isGamePending(): boolean {
+    return !sameList(modStore.getActiveProfileMods(), profileStore.getSavedDefaultMods());
   }
 
-  /**
-   * Kaydet menüsündeki paket satırları yalnız Default dışı pakette görünür.
-   * `hidden!` bilinçli: `.context-menu-item` display:flex kuralını ezmek için.
-   */
-  private updatePresetActionButtons(): void {
-    const activeProfile = profileStore.getActiveProfile();
-    const isDefault = !activeProfile || activeProfile.isDefault || activeProfile.name === 'Default';
-    const btnSave = document.getElementById('btn-save-preset');
-    const btnApply = document.getElementById('btn-save-apply-preset');
-    btnSave?.classList.toggle('hidden!', isDefault);
-    btnApply?.classList.toggle('hidden!', isDefault);
-  }
-
-  /** IS-27: boş listede UYGULA devre dışı + açıklayıcı tooltip. */
+  /** KAYDET yalnız oyuna yazılacak fark varken açıktır; ipucu nedenini söyler. */
   private updateApplyButtonState(): void {
-    const empty = modStore.getActiveProfileMods().length === 0;
-    for (const id of ["btn-save-config", "btn-save-main"]) {
-      const btn = document.getElementById(id) as HTMLButtonElement | null;
-      if (!btn) continue;
-      btn.disabled = empty;
-      btn.title = empty
-        ? i18n.t("save_empty_title")
-        : i18n.t("save_main_title");
+    const btn = document.getElementById("btn-save-main") as HTMLButtonElement | null;
+    if (btn) {
+      const empty = modStore.getActiveProfileMods().length === 0;
+      const pending = this.isGamePending();
+      const isDefault = profileStore.getActiveProfile()?.isDefault ?? true;
+      btn.disabled = empty || !pending;
+      btn.title = i18n.t(
+        empty ? "save_empty_title" : !pending ? "save_clean_title" : isDefault ? "save_main_title" : "save_preset_title"
+      );
     }
   }
 
@@ -900,9 +821,11 @@ class App {
         btn.appendChild(healthDot);
       }
 
-      // Aktif preset göstergesi — yeşil: senkron (kullanımda), sarı: değiştirildi
-      if (activeProfileName === presetName) {
-        const synced = this.isWorkspaceSynced(profileData);
+      // Seçili preset ışığı — yeşil: oyunda bu liste var, sarı: henüz oyuna yazılmadı.
+      // Default'un kaydedilmemiş taslağı başka preset seçiliyken de sarı görünür.
+      const draft = !!profileData?.isDefault && profileStore.isDefaultDirty();
+      if (activeProfileName === presetName || draft) {
+        const synced = !draft && !this.isGamePending();
         const activeDot = document.createElement("span");
         activeDot.className = "preset-active-dot";
         activeDot.style.width = "8px";
@@ -914,16 +837,13 @@ class App {
         activeDot.style.backgroundColor = synced ? "#34d399" : "#fbbf24";
         activeDot.style.boxShadow = synced ? "0 0 6px #34d399" : "0 0 6px #fbbf24";
         btn.appendChild(activeDot);
-        ariaLabel = `${presetName} (${i18n.t('preset_in_use')}${synced ? '' : ` - ${i18n.t('preset_modified')}`})`;
-        btn.classList.add('preset-active');
+        ariaLabel = `${presetName} (${i18n.t(synced ? 'preset_in_use' : draft ? 'preset_modified' : 'preset_not_in_game')})`;
+        if (activeProfileName === presetName) btn.classList.add('preset-active');
       }
 
       btn.setAttribute("aria-label", ariaLabel);
 
-      // Tıklayınca profili yükle — IS-41: kirli çalışma varsa önce onay sorulur.
-      btn.addEventListener("click", () => {
-        void this.switchToProfile(presetName);
-      });
+      btn.addEventListener("click", () => this.switchToProfile(presetName));
 
       // Sağ tık menüsü
       btn.addEventListener("contextmenu", (e) => {
@@ -936,64 +856,16 @@ class App {
     });
   }
 
-  /**
-   * IS-41 — Paket geçişi. Kaydedilmemiş çalışma varsa üç seçenekli dialog:
-   * [Kaydet ve geç] [Geç ve kaybet] [Vazgeç]. Escape vazgeçer.
-   */
-  private async switchToProfile(targetName: string): Promise<void> {
-    const active = profileStore.getActiveProfile();
-    const alreadySelected = profileStore.getSelectedName() === targetName;
-    // Aynı pakete tıklamak kaydedilmemiş çalışmayı silmez.
-    if (alreadySelected) return;
-
-    if (active && !this.isWorkspaceSynced(active)) {
-      const decision = await this.showUnsavedSwitchDialog(active, targetName);
-      if (decision === "cancel") return;
-      if (decision === "save") {
-        if (!this.saveWorkspaceToActiveProfile(active)) return;
-      } else if (decision === "discard") {
-        this.recordDiscardedWorkspace(active);
-      }
-    }
-
+  /** Seçimi değiştirir. Preset zaten kayıtlıdır; Default'un taslağı bellekte kalır, dönünce yerindedir. */
+  private switchToProfile(targetName: string): void {
+    if (profileStore.getSelectedName() === targetName) return;
     const profile = profileStore.getProfiles().find(p => p.name === targetName);
     if (!profile) return;
     profileStore.selectProfile(profile.name);
     modStore.loadWorkspaceFromProfile(profile);
     this.updateProfileLabel(profile.name);
-    this.updatePresetActionButtons();
     this.updateApplyButtonState();
     this.renderPresets(profileStore.getProfileNames());
-  }
-
-  /**
-   * IS-41 — "Geç ve kaybet": eski çalışma undo yığınına yazılır; geri al
-   * bildirimi eski paketi yeniden seçip çalışmayı döndürür.
-   */
-  private recordDiscardedWorkspace(active: ModProfile): void {
-    const dirty = [...modStore.getActiveProfileMods()];
-    const saved = [...(active.active_mods || [])];
-    profileStore.commitWorkspace(active.name, {
-      activeMods: saved,
-      historyEntry: {
-        type: "apply",
-        changed_ids: [],
-        old_active_mods: dirty,
-        new_active_mods: saved,
-        timestamp: Date.now()
-      }
-    });
-    this.showUndoToast(i18n.t("toast_changes_skipped").replace("{name}", active.name), () => {
-      const fresh = profileStore.getProfiles().find(p => p.name === active.name);
-      if (!fresh) return;
-      profileStore.saveActiveToProfile(fresh.name, dirty);
-      profileStore.selectProfile(fresh.name);
-      modStore.loadWorkspaceFromProfile(fresh);
-      this.updateProfileLabel(fresh.name);
-      this.updatePresetActionButtons();
-      this.renderPresets(profileStore.getProfileNames());
-      Toast.show(i18n.t("toast_undo_restored"), "success");
-    });
   }
 
   // Özel Sağ Tık Menüsünü Göster
@@ -1064,7 +936,6 @@ class App {
         const fresh = profileStore.getProfiles().find(p => p.name === candidate);
         if (fresh) modStore.loadWorkspaceFromProfile(fresh);
         this.updateProfileLabel(candidate);
-        this.updatePresetActionButtons();
         this.renderPresets(profileStore.getProfileNames());
         Toast.show(i18n.t('toast_preset_duplicated').replace('{name}', candidate), "success");
       }
@@ -1327,7 +1198,6 @@ class App {
       close();
       if (profileStore.getSelectedName() === val) this.updateProfileLabel(val);
       this.renderPresets(profileStore.getProfileNames());
-      this.updatePresetActionButtons();
       Toast.show(i18n.t("toast_renamed") + " " + val, "success");
     });
     input.addEventListener("keydown", (e) => {
@@ -1381,7 +1251,6 @@ class App {
         modStore.loadWorkspaceFromProfile(next);
         this.updateProfileLabel(next.name);
       }
-      this.updatePresetActionButtons();
       this.updateApplyButtonState();
       this.renderPresets(profileStore.getProfileNames());
       Toast.show(i18n.t("toast_preset_deleted") + " " + profileName, "info");
@@ -1565,7 +1434,6 @@ class App {
       const fresh = profileStore.getProfiles().find(p => p.name === name);
       if (fresh) modStore.loadWorkspaceFromProfile(fresh);
       this.updateProfileLabel(name);
-      this.updatePresetActionButtons();
       this.updateApplyButtonState();
       this.renderPresets(profileStore.getProfileNames());
       Toast.show(i18n.t('toast_preset_created').replace('{name}', name), "success");
@@ -1605,95 +1473,23 @@ class App {
     });
   }
 
-  /** Kalıcı redo yığınına push et (geçmiş limitiyle sınırlı) */
-  private pushRedo(entry: HistoryEntry): void {
-    const profile = profileStore.getActiveProfile();
-    if (!profile) return;
-    const limit = Math.max(1, profileStore.getHistoryLimit());
-    const next = [...(profile.redo_history || []), entry].slice(-limit);
-    profileStore.setRedoHistory(profile.name, next);
+  private handleUndo(): void {
+    this.stepHistory("undo");
   }
 
-  /** Kalıcı redo yığınından pop al */
-  private popRedo(): HistoryEntry | undefined {
-    const profile = profileStore.getActiveProfile();
-    if (!profile || !profile.redo_history || profile.redo_history.length === 0) return undefined;
-    const entry = profile.redo_history[profile.redo_history.length - 1];
-    profileStore.setRedoHistory(profile.name, profile.redo_history.slice(0, -1));
-    return entry;
+  private handleRedo(): void {
+    this.stepHistory("redo");
   }
 
-  private handleUndo() {
+  private stepHistory(direction: "undo" | "redo"): void {
     const profile = profileStore.getActiveProfile();
-    if (!profile || !profile.history || profile.history.length === 0) {
-      Toast.show(i18n.t('toast_undo_empty'), "info");
+    if (!profile || !profileStore[direction](profile.id || profile.name)) {
+      Toast.show(i18n.t(direction === "undo" ? "toast_undo_empty" : "toast_redo_empty"), "info");
       return;
     }
-    
-    // Son history entry'i pop et
-    const lastEntry = profile.history.pop()!;
-    
-    // Mevcut state'i kalıcı redo yığınına push'la
-    const currentEntry: HistoryEntry = {
-      type: lastEntry.type,
-      changed_ids: lastEntry.changed_ids,
-      old_active_mods: [...(profile.active_mods || [])],
-      new_active_mods: lastEntry.old_active_mods,
-      timestamp: Date.now()
-    };
-    this.pushRedo(currentEntry);
-
-    // Undo: eski hale dön
-    const deadMods = lastEntry.old_active_mods.filter(id =>
-      !modStore.getMods().some(m => m.package_id.toLowerCase() === id && !m.isDead)
-    );
-    
-    profileStore.saveActiveToProfile(
-      profile.name,
-      lastEntry.old_active_mods,
-      profile.groups,
-      deadMods,
-      deadMods.length > 0 ? "has_kayip" : "normal",
-      profile.history // zaten pop ettik
-    );
     modStore.loadWorkspaceFromProfile(profile);
-    Toast.show(i18n.t('toast_undone'), "info");
-  }
-
-  private handleRedo() {
-    const profile = profileStore.getActiveProfile();
-    const redoEntry = this.popRedo();
-    if (!profile || !redoEntry) {
-      Toast.show(i18n.t('toast_redo_empty'), "info");
-      return;
-    }
-
-    // Mevcut state'i history'ye geri push'la (undo'yu bozmamak için)
-    const currentHistory = profile.history || [];
-    const revertEntry: HistoryEntry = {
-      type: redoEntry.type,
-      changed_ids: redoEntry.changed_ids,
-      old_active_mods: [...(profile.active_mods || [])],
-      new_active_mods: redoEntry.new_active_mods,
-      timestamp: Date.now()
-    };
-    const newHistory = [...currentHistory, revertEntry].slice(-100);
-
-    // Redo: yeni hale geç
-    const deadMods = redoEntry.new_active_mods.filter((id: string) =>
-      !modStore.getMods().some(m => m.package_id.toLowerCase() === id && !m.isDead)
-    );
-
-    profileStore.saveActiveToProfile(
-      profile.name,
-      redoEntry.new_active_mods,
-      profile.groups,
-      deadMods,
-      deadMods.length > 0 ? "has_kayip" : "normal",
-      newHistory
-    );
-    modStore.loadWorkspaceFromProfile(profile);
-    Toast.show(i18n.t('toast_redone'), "info");
+    modStore.refreshHealth();
+    Toast.show(i18n.t(direction === "undo" ? "toast_undone" : "toast_redone"), "info");
   }
 
   /** Undo/Redo butonlarının aktif/disabled durumunu günceller */
@@ -1730,11 +1526,11 @@ class App {
 
       for (const dep of m.dependencies || []) {
         const d = normalizeModId(dep);
-        if (!d || d === mid || activeSet.has(d) || toActivate.has(d)) continue;
-        const lib = modStore.findMod(d);
-        if (!lib || lib.isDead) continue; // kurulu değil/ölü: eksik bağımlılık akışına bırakılır
-        // isDlc olan kurulu pasif bağımlılıklar da aktifleştirilir
-        toActivate.add(d);
+        const options = [d, ...(m.dependency_alternatives?.[d] || [])];
+        if (!d || d === mid || options.some(o => activeSet.has(o) || toActivate.has(o))) continue;
+        const lib = options.map(o => modStore.findMod(o)).find(o => o && !o.isDead);
+        if (!lib) continue; // kurulu değil/ölü: eksik bağımlılık akışına bırakılır
+        toActivate.add(normalizeModId(lib.package_id));
         queue.push(lib);
       }
     }
@@ -1760,9 +1556,10 @@ class App {
       if (!mid) continue;
       for (const dep of m.dependencies || []) {
         const d = normalizeModId(dep);
-        if (!d || activeSet.has(d) || d === mid) continue;
-        const lib = modStore.findMod(d);
-        if (lib && !lib.isDead) continue; // kurulu ve canlı: autoActivate kapsamında
+        const options = [d, ...(m.dependency_alternatives?.[d] || [])];
+        if (!d || d === mid || options.some(o => activeSet.has(o))) continue;
+        // Kurulu ve canlı olan autoActivate kapsamındadır.
+        if (options.some(o => { const lib = modStore.findMod(o); return lib && !lib.isDead; })) continue;
         const entry = missingMap.get(d) ?? { requiredBy: [] };
         const wid = m.dependency_workshop_ids?.[d] ?? m.dependency_workshop_ids?.[dep];
         const dname = m.dependency_names?.[d] ?? m.dependency_names?.[dep];
@@ -1782,49 +1579,39 @@ class App {
     }));
   }
 
-  /** Aktif modları bağımlılık sırasına göre sıralar (oyunu başlatmaz) */
+  /** SIRALA düğmesi: kurulu bağımlılıkları ekler, sıralar ve sonucu bildirir. */
   private async handleSortMods(): Promise<void> {
     const activated = this.autoActivateInstalledDependencies();
     if (activated.length > 0) {
       Toast.show(i18n.t("deps_auto_activated").replace("{n}", String(activated.length)), "info");
     }
-
-    const activeIds = modStore.getActiveProfileMods();
-    if (activeIds.length === 0) {
-      Toast.show(i18n.t('toast_no_active_mods'), "info");
+    if (modStore.getActiveProfileMods().length === 0) {
+      Toast.show(i18n.t("toast_no_active_mods"), "info");
       return;
     }
-    const beforeSet = new Set(activeIds.map(id => id.toLowerCase()));
-    const metas = activeIds
-      .map(id => modStore.findMod(id))
-      .filter((m): m is ModMetadata => !!m);
-    try {
-      const sorted = await ModService.sortModsRimworld(metas);
-
-      // IS-27: Sıralama çıktısı giriş kimlik kümesiyle birebir eşleşmezse yazma.
-      const afterSet = new Set(sorted.map(id => id.toLowerCase()));
-      const missing = [...beforeSet].filter(id => !afterSet.has(id));
-      const extra = [...afterSet].filter(id => !beforeSet.has(id));
-      if (sorted.length === 0 || missing.length > 0 || extra.length > 0 || sorted.length !== activeIds.length) {
-        await this.showSortMismatchDialog(missing, extra);
-        return;
-      }
-
-      modStore.setActiveProfileMods(sorted);
-      Toast.show(i18n.t('toast_sorted'), "success");
-    } catch (err: any) {
-      Toast.show(i18n.t('toast_sorted_fail'), "warning");
-    }
+    const moved = await this.sortActiveMods();
+    if (moved === null) Toast.show(i18n.t("toast_sorted_fail"), "warning");
+    else if (moved === 0) Toast.show(i18n.t("toast_sorted_already"), "success");
+    else Toast.show(i18n.t("toast_sorted").replace("{n}", String(moved)), "success");
   }
 
-  /** Sıralama kümesi değiştiyse farkı gösterir; hiçbir şey yazılmaz. */
-  private async showSortMismatchDialog(missing: string[], extra: string[]): Promise<void> {
-    const lines: string[] = [];
-    if (missing.length > 0) lines.push(`${i18n.t('sort_mismatch_missing')}: ${missing.slice(0, 10).join(", ")}${missing.length > 10 ? " …" : ""}`);
-    if (extra.length > 0) lines.push(`${i18n.t('sort_mismatch_extra')}: ${extra.slice(0, 10).join(", ")}${extra.length > 10 ? " …" : ""}`);
-    if (lines.length === 0) lines.push(i18n.t("sort_mismatch_empty"));
-    lines.push(i18n.t("sort_mismatch_kept"));
-    await this.showInfoDialog(i18n.t("sort_mismatch_title"), lines);
+  /**
+   * Aktif listeyi kurallara göre sıralar. Zaten doğru olan liste değişmez.
+   * Yeri değişen mod sayısını, sıralanamadıysa `null` döndürür.
+   */
+  private async sortActiveMods(): Promise<number | null> {
+    const before = [...modStore.getActiveProfileMods()];
+    try {
+      const { order } = await ModService.sortModsRimworld(before, id => modStore.findMod(id));
+      const known = new Set(before);
+      if (order.length !== before.length || !order.every(id => known.has(id))) return null;
+      if (sameList(order, before)) return 0;
+      modStore.replaceActiveMods(order, "sort");
+      return diffLists(before, order).added.length;
+    } catch (err) {
+      console.warn("Siralama basarisiz:", err);
+      return null;
+    }
   }
 
   /** Bilgi dialogu — yalnız Tamam düğmesi; Escape ve arka plan güvenli kapatır. */
@@ -1918,6 +1705,7 @@ class App {
       orderIssues.push({
         mod: m.name || m.package_id,
         before: modStore.findMod(beforeId)?.name || beforeId,
+        pair: reason === "loadBefore" ? `${mid}|${beforeId}` : `${beforeId}|${mid}`,
         reason
       });
     };
@@ -1946,67 +1734,33 @@ class App {
       }
     }
 
-    // Döngü tespiti — yalnız aktif modlar; dep→mod, loadAfter→mod, mod→loadBefore
-    const graph = new Map<string, Set<string>>();
-    const addEdge = (from: string, to: string) => {
-      if (!from || !to || from === to) return;
-      if (!graph.has(from)) graph.set(from, new Set());
-      graph.get(from)!.add(to);
-    };
-    for (const m of metas) {
-      const mid = normalizeModId(m.package_id);
-      if (!mid) continue;
-      for (const dep of m.dependencies || []) addEdge(normalizeModId(dep), mid);
-      for (const after of m.load_after || []) addEdge(normalizeModId(after), mid);
-      for (const before of m.load_before || []) addEdge(mid, normalizeModId(before));
-    }
-
-    const colors = new Map<string, 0 | 1 | 2>();
-    const stack: string[] = [];
-    let cyclePath: string[] = [];
-    const visit = (node: string): boolean => {
-      colors.set(node, 1);
-      stack.push(node);
-      for (const next of graph.get(node) || []) {
-        if (!activeSet.has(next)) continue;
-        const c = colors.get(next) ?? 0;
-        if (c === 0) {
-          if (visit(next)) return true;
-        } else if (c === 1) {
-          const start = stack.indexOf(next);
-          cyclePath = [...stack.slice(start), next];
-          return true;
-        }
-      }
-      stack.pop();
-      colors.set(node, 2);
-      return false;
-    };
-    for (const id of activeIds.map(normalizeModId)) {
-      if ((colors.get(id) ?? 0) === 0 && visit(id)) break;
-    }
+    // Birbiriyle çelişen kurallar sıralamayla giderilemez; ihlal sayılmaz.
+    const { ignored } = await ModService.sortModsRimworld(activeIds, id => modStore.findMod(id)).catch(() => ({ ignored: [] }));
+    const unsolvable = new Set(ignored.map(([before, after]) => `${before}|${after}`));
+    const fixable = orderIssues.filter(o => !unsolvable.has(o.pair));
 
     if (missing.length > 0) {
       await this.showMissingDepsDialog(missing);
       return;
     }
-    if (cyclePath.length > 0) {
-      const path = cyclePath.map(id => modStore.findMod(id)?.name || id);
-      await this.showValidationErrorDialog("validate_cycle_title", [
-        path.join(" → "),
-        i18n.t("validate_cycle_desc")
-      ]);
+    if (fixable.length > 0) {
+      await this.showOrderIssuesDialog(fixable);
       return;
     }
-    if (orderIssues.length > 0) {
-      await this.showOrderIssuesDialog(orderIssues);
+    const conflicts = modStore.getActiveConflicts();
+    if (conflicts.length > 0) {
+      const name = (id: string) => modStore.findMod(id)?.name || id;
+      await this.showInfoDialog(
+        i18n.t("conflict_title"),
+        conflicts.map(c => `${name(c.a)} ↔ ${name(c.b)}${c.note ? `: ${c.note}` : ""}`)
+      );
       return;
     }
     Toast.show(i18n.t("toast_validated"), "success");
   }
 
-  /** Eksik bağımlılıklar: kütüphanede olan aktifleştirilir, olmayan indirilir. */
-  private showMissingDepsDialog(missing: MissingDep[]): Promise<void> {
+  /** Eksik bağımlılıklar: kütüphanede olan aktifleştirilir, olmayan indirilir. `forLaunch` ile açılınca "yine de başlat" sunar ve sonucu döndürür. */
+  private showMissingDepsDialog(missing: MissingDep[], forLaunch = false): Promise<boolean> {
     return new Promise((resolve) => {
       const overlay = document.createElement("div");
       overlay.className = "industrial-popup-overlay";
@@ -2028,7 +1782,7 @@ class App {
       const closeBtn = overlay.querySelector("#vd-missing-close") as HTMLButtonElement;
       const recheckBtn = overlay.querySelector("#vd-missing-recheck") as HTMLButtonElement;
       closeBtn.textContent = i18n.t("validate_close");
-      recheckBtn.textContent = i18n.t("validate_recheck");
+      recheckBtn.textContent = i18n.t(forLaunch ? "launch_anyway" : "validate_recheck");
 
       const list = overlay.querySelector("#vd-missing-list") as HTMLElement;
       let firstAction: HTMLButtonElement | null = null;
@@ -2122,58 +1876,20 @@ class App {
         list.appendChild(row);
       }
 
-      const done = () => {
+      const done = (launch = false) => {
         document.removeEventListener("keydown", onKey);
         overlay.remove();
-        resolve();
+        resolve(launch);
       };
       const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") done(); };
       document.addEventListener("keydown", onKey);
-      closeBtn.addEventListener("click", done);
+      closeBtn.addEventListener("click", () => done());
       recheckBtn.addEventListener("click", () => {
-        done();
-        void this.handleValidateSorting();
+        done(forLaunch);
+        if (!forLaunch) void this.handleValidateSorting();
       });
       overlay.addEventListener("click", (e) => { if (e.target === overlay) done(); });
       (firstAction ?? closeBtn).focus();
-    });
-  }
-
-  /** Tek TAMAM düğmeli hata dialogu (döngü vb.). */
-  private showValidationErrorDialog(titleKey: string, lines: string[]): Promise<void> {
-    return new Promise((resolve) => {
-      const overlay = document.createElement("div");
-      overlay.className = "industrial-popup-overlay";
-      overlay.innerHTML = `
-        <div class="industrial-popup w-[430px] max-w-[calc(100vw-48px)]" role="dialog" aria-modal="true">
-          <h3 id="vd-error-title"></h3>
-          <div id="vd-error-body" class="text-xs text-slate-400 leading-relaxed space-y-1"></div>
-          <div class="industrial-popup-actions">
-            <button type="button" class="btn-confirm" id="vd-error-ok">${i18n.t('btn_ok')}</button>
-          </div>
-        </div>`;
-      document.body.appendChild(overlay);
-
-      (overlay.querySelector("#vd-error-title") as HTMLElement).textContent = i18n.t(titleKey);
-      const body = overlay.querySelector("#vd-error-body") as HTMLElement;
-      for (const line of lines) {
-        const p = document.createElement("p");
-        p.className = "m-0 break-words";
-        p.textContent = line;
-        body.appendChild(p);
-      }
-
-      const okBtn = overlay.querySelector("#vd-error-ok") as HTMLButtonElement;
-      const done = () => {
-        document.removeEventListener("keydown", onKey);
-        overlay.remove();
-        resolve();
-      };
-      const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") done(); };
-      document.addEventListener("keydown", onKey);
-      okBtn.addEventListener("click", done);
-      overlay.addEventListener("click", (e) => { if (e.target === overlay) done(); });
-      okBtn.focus();
     });
   }
 
@@ -2251,16 +1967,13 @@ class App {
         return;
       }
       
-      try {
-        const config = await ModService.readModsConfig(settings.rimworld_config_path);
-        const diskMods = config.active_mods.map(m => m.toLowerCase());
-        activeProfile.active_mods = diskMods;
-        modStore.loadWorkspaceFromProfile(activeProfile);
-        profileStore.saveActiveToProfile(activeProfile.name, diskMods);
-        Toast.show(i18n.t("toast_default_refreshed"), "success");
-      } catch (err) {
-        Toast.show(i18n.t("toast_config_read_failed") + " " + err, "error");
+      // Taslak atılmaz, geri alınabilir bir adım olarak oyundaki liste yüklenir.
+      if (!(await this.readGameList())) {
+        Toast.show(i18n.t("toast_config_read_failed"), "error");
+        return;
       }
+      if (this.isGamePending()) modStore.replaceActiveMods(profileStore.getSavedDefaultMods(), "game");
+      Toast.show(i18n.t("toast_default_refreshed"), "success");
     });
   }
 
@@ -2268,7 +1981,6 @@ class App {
     // İç scroll'lar dahil her kaydırmada preset hover etiketi gizlenir
     window.addEventListener("scroll", () => this.hidePresetHoverLabel(), true);
 
-    const btnSaveConfig = document.getElementById("btn-save-config");
     const btnSaveMain = document.getElementById("btn-save-main");
     const btnOpenSteamcmd = document.getElementById("btn-open-steamcmd");
     const btnOpenSettings = document.getElementById("btn-open-settings");
@@ -2285,8 +1997,9 @@ class App {
 
     // Default yenileme butonu
     this.setupDefaultRefreshButton();
+    this.setupHistoryBridge();
 
-    // Komut çubuğu menüleri (IS-24 Kaydet ▾, IS-25 ⋮)
+    // Komut çubuğu menüleri (⋮)
     this.setupCommandMenus();
 
     // Komut merkezi araç butonları (undo/redo/sort/update/validate)
@@ -2297,28 +2010,11 @@ class App {
     document.getElementById("btn-validate")?.addEventListener("click", () => this.handleValidateSorting());
     this.updateUndoRedoButtons();
 
-    // UYGULA — tek kaydet düğmesinin varsayılan eylemi (IS-24)
     if (btnSaveMain) {
       btnSaveMain.addEventListener("click", () => {
         void this.handleApplyToGame();
       });
     }
-    if (btnSaveConfig) {
-      btnSaveConfig.addEventListener("click", () => {
-        void this.handleApplyToGame();
-      });
-    }
-
-    // Kaydet menüsündeki paket satırları — sadece Default dışındaki aktif profilde görünür
-    const btnSavePreset = document.getElementById("btn-save-preset");
-    const btnSaveApplyPreset = document.getElementById("btn-save-apply-preset");
-    if (btnSavePreset) {
-      btnSavePreset.addEventListener("click", () => this.handleSavePreset());
-    }
-    if (btnSaveApplyPreset) {
-      btnSaveApplyPreset.addEventListener("click", () => { void this.handleSaveAndApplyPreset(); });
-    }
-
     if (btnOpenSteamcmd) {
       btnOpenSteamcmd.addEventListener("click", () => {
         console.log("[SteamCMD] butona tiklandi");
@@ -2333,44 +2029,7 @@ class App {
       });
     }
 
-    // BAŞLAT butonu yeni mantık
-    if (btnLaunchGame) {
-      btnLaunchGame.addEventListener("click", async () => {
-        console.log("Oyun baslatiliyor...");
-        // 0. Bağımlılık ön kontrolü: kurulu pasif bağımlılıkları aktifleştir
-        const activated = this.autoActivateInstalledDependencies();
-        if (activated.length > 0) {
-          Toast.show(i18n.t("deps_auto_activated").replace("{n}", String(activated.length)), "info");
-          await this.handleSortMods();
-        }
-
-        const missing = this.collectMissingDependencies();
-        if (missing.length > 0) {
-          await this.showMissingDepsDialog(missing);
-          return; // eksik bağımlılık varken oyunu başlatma
-        }
-
-        // 1. Workspace'i ModsConfig.xml'e yaz + Default'a işle
-        const saved = await this.handleApplyToGame();
-        if (!saved) return;
-
-        // Oyun açılışında config'i sıfırlarsa watchdog'un listeyi silmesini engelle.
-        this.launchGuardUntil = Date.now() + 20000;
-
-        // 2. Oyunu başlat
-        const settings = settingsStore.getSettings();
-        if (settings.rimworld_exe_path) {
-          try {
-            await ModService.launchGame(settings.rimworld_exe_path);
-          } catch (err) {
-            console.error("Oyun baslatilamadi:", err);
-            Toast.show(i18n.t("toast_launch_failed") + " " + err, "error");
-          }
-        } else {
-          Toast.show(i18n.t("toast_exe_path_missing"), "error");
-        }
-      });
-    }
+    btnLaunchGame?.addEventListener("click", () => { void this.handleLaunch(); });
 
     if (btnAddPreset) {
       btnAddPreset.addEventListener("click", () => this.showNewPresetModal());
@@ -2386,9 +2045,6 @@ class App {
       btnWindowClose.addEventListener("click", () => { void this.requestClose(appWindow); });
     }
 
-    // IS-26: kirli çalışmada pencere kapatma onaya bağlanır.
-    // Sınır: Tauri `onCloseRequested` bu pencerede kullanılabiliyor; OS oturum
-    // kapatma (system shutdown) ayrı bir olaydır ve burada yakalanmaz.
     // Güncelleme kuruldu: kaydedilmemiş liste varsa önce sorulur, sonra yeniden başlatılır.
     void listen("restart-request", () => {
       void appWindow.setFocus().catch(() => {});
@@ -2397,8 +2053,6 @@ class App {
 
     appWindow.onCloseRequested((event) => {
       if (this.closing) return;
-      const active = profileStore.getActiveProfile();
-      if (!active || this.isWorkspaceSynced(active)) return; // temiz: normal kapanış
       event.preventDefault();
       void this.requestClose(appWindow);
     }).catch((err) => {
@@ -2406,13 +2060,10 @@ class App {
     });
 
     this.updateApplyButtonState();
-    this.updatePresetActionButtons();
   }
 
-  /** IS-24 / IS-25 — Kaydet ▾ ve ⋮ menülerinin aç/kapa davranışı. */
+  /** ⋮ menüsünün aç/kapa davranışı. */
   private setupCommandMenus(): void {
-    const saveToggle = document.getElementById("btn-save-menu-toggle");
-    const saveMenu = document.getElementById("save-menu");
     const moreToggle = document.getElementById("btn-command-more");
     const moreMenu = document.getElementById("command-more-menu");
 
@@ -2422,24 +2073,14 @@ class App {
       toggle.setAttribute("aria-expanded", open ? "true" : "false");
     };
     const closeAll = () => {
-      setOpen(saveMenu, saveToggle, false);
       setOpen(moreMenu, moreToggle, false);
     };
 
-    saveToggle?.addEventListener("click", (e) => {
-      e.stopPropagation();
-      const willOpen = !!saveMenu?.classList.contains("hidden");
-      closeAll();
-      setOpen(saveMenu, saveToggle, willOpen);
-    });
     moreToggle?.addEventListener("click", (e) => {
       e.stopPropagation();
       const willOpen = !!moreMenu?.classList.contains("hidden");
       closeAll();
       setOpen(moreMenu, moreToggle, willOpen);
-    });
-    saveMenu?.addEventListener("click", (e) => {
-      if ((e.target as HTMLElement).closest("button")) setOpen(saveMenu, saveToggle, false);
     });
     moreMenu?.addEventListener("click", (e) => {
       if ((e.target as HTMLElement).closest("button")) setOpen(moreMenu, moreToggle, false);
@@ -2453,24 +2094,36 @@ class App {
   // IS-26 — KİRLİ ÇALIŞMADA KAPATMA / KAYDETME ONAYLARI
   // ============================================================
 
-  /** Kapatma isteği — temizse doğrudan kapatır, kirliyse üç seçenekli dialog açar. */
+  /** Yalnız Default'un taslağı kaydedilmemiş olabilir; preset'ler her an kayıtlıdır. */
   private async requestClose(
     appWindow: ReturnType<typeof getCurrentWindow>,
     finish: () => Promise<void> = () => appWindow.close()
   ): Promise<void> {
     if (this.closing) return;
-    const active = profileStore.getActiveProfile();
-    if (!active || this.isWorkspaceSynced(active)) {
-      this.closing = true;
-      await finish();
-      return;
+    if (profileStore.isDefaultDirty()) {
+      this.switchToProfile(profileStore.getDefaultName());
+      const decision = await this.showCloseConfirmDialog();
+      if (decision === "cancel") return;
+      if (decision === "save" && !(await this.handleApplyToGame())) return;
     }
-
-    const decision = await this.showCloseConfirmDialog(active);
-    if (decision === "cancel") return;
-    if (decision === "save" && !this.saveWorkspaceToActiveProfile(active)) return;
     this.closing = true;
+    await profileStore.flush().catch(err => console.warn("Profil yazimi bitmedi:", err));
     await finish();
+  }
+
+  /** Ayarlar penceresi geçmişi buradan okur ve temizletir; profili tek pencere yönetir. */
+  private setupHistoryBridge(): void {
+    const report = () => {
+      const p = profileStore.getActiveProfile();
+      if (p) void emit("history-info", { name: p.name, steps: p.history?.length ?? 0, redo: p.redo_history?.length ?? 0 });
+    };
+    void listen("history-info-request", report);
+    void listen("history-clear", () => {
+      const selected = profileStore.getSelectedName();
+      if (selected) profileStore.clearHistory(selected);
+      this.updateUndoRedoButtons();
+      report();
+    });
   }
 
   /** Çalışan SteamCMD indirme sayısı — SteamCMD penceresi sayaç yazmıyorsa 0. */
@@ -2484,7 +2137,7 @@ class App {
     return Math.max(stored, runtime);
   }
 
-  private showCloseConfirmDialog(active: ModProfile): Promise<"save" | "discard" | "cancel"> {
+  private showCloseConfirmDialog(): Promise<"save" | "discard" | "cancel"> {
     return new Promise((resolve) => {
       const overlay = document.createElement("div");
       overlay.className = "industrial-popup-overlay";
@@ -2504,7 +2157,7 @@ class App {
 
       const descEl = overlay.querySelector("#close-desc");
       if (descEl) {
-        descEl.textContent = i18n.t("popup_unsaved_exit_desc").replace("{name}", active.name);
+        descEl.textContent = i18n.t("popup_unsaved_exit_desc");
       }
       const running = this.getRunningDownloadCount();
       const downloadsEl = overlay.querySelector("#close-downloads");
@@ -2534,51 +2187,7 @@ class App {
     });
   }
 
-  /** IS-41 — Paket geçişinde kaydedilmemiş çalışma için üç seçenekli dialog. */
-  private showUnsavedSwitchDialog(active: ModProfile, targetName: string): Promise<"save" | "discard" | "cancel"> {
-    return new Promise((resolve) => {
-      const overlay = document.createElement("div");
-      overlay.className = "industrial-popup-overlay";
-      overlay.innerHTML = `
-        <div class="industrial-popup w-[430px] max-w-[calc(100vw-48px)]" role="dialog" aria-modal="true">
-          <h3>${i18n.t('popup_unsaved_title')}</h3>
-          <p id="switch-desc" class="text-xs text-slate-400 leading-relaxed mb-2"></p>
-          <p class="text-[10px] font-mono text-slate-400 mb-0">${i18n.t('popup_esc_cancel')}</p>
-          <div class="industrial-popup-actions">
-            <button type="button" class="btn-confirm" id="switch-save">${i18n.t('btn_save_switch')}</button>
-            <button type="button" class="btn-cancel" id="switch-discard">${i18n.t('btn_discard_switch')}</button>
-            <button type="button" class="btn-cancel" id="switch-cancel">${i18n.t('btn_cancel')}</button>
-          </div>
-        </div>`;
-      document.body.appendChild(overlay);
-
-      const descEl = overlay.querySelector("#switch-desc");
-      if (descEl) {
-        descEl.textContent = i18n.t("popup_unsaved_switch_desc").replace("{name}", active.name).replace("{target}", targetName);
-      }
-
-      const done = (value: "save" | "discard" | "cancel") => {
-        document.removeEventListener("keydown", onKey);
-        overlay.remove();
-        resolve(value);
-      };
-      const onKey = (e: KeyboardEvent) => {
-        if (e.key === "Escape") {
-          e.preventDefault();
-          done("cancel");
-        }
-      };
-      document.addEventListener("keydown", onKey);
-      overlay.querySelector("#switch-save")?.addEventListener("click", () => done("save"));
-      overlay.querySelector("#switch-discard")?.addEventListener("click", () => done("discard"));
-      overlay.querySelector("#switch-cancel")?.addEventListener("click", () => done("cancel"));
-      overlay.addEventListener("click", (e) => { if (e.target === overlay) done("cancel"); });
-      // Varsayılan: kaydedilebilir paket varsa "Kaydet ve geç".
-      (overlay.querySelector("#switch-save") as HTMLButtonElement | null)?.focus();
-    });
-  }
-
-  /** IS-41 — "Geç ve kaybet" bildirimi: "Geri al" eski çalışmayı döndürür. */
+  /** "Geri al" düğmeli bildirim. */
   private showUndoToast(message: string, onUndo: () => void): void {
     let container = document.getElementById("toast-container");
     if (!container) {
@@ -2634,45 +2243,23 @@ class App {
     const confirmed = await this.showCleanMissingDialog(presetName, affected);
     if (!confirmed) return;
 
-    const beforeMods = [...(profile.active_mods || [])];
-    const beforeDead = [...(profile.dead_mods || [])];
-    const beforeHealth = profile.health;
-
-    profileStore.saveActiveToProfile(profile.name, beforeMods);
     profileStore.cleanMissing(profile.name);
-
-    const cleaned = profileStore.getProfiles().find(p => p.name === presetName);
-    const afterMods = [...(cleaned?.active_mods || [])];
-    profileStore.recordSnapshot(profile.name, 'apply', afterMods);
-
-    if (profileStore.getSelectedName() === presetName && cleaned) {
-      modStore.loadWorkspaceFromProfile(cleaned);
-      this.updateApplyButtonState();
-    }
-    this.renderPresets(profileStore.getProfileNames());
-
+    this.reloadIfSelected(presetName);
     this.showUndoToast(i18n.t("toast_clean_count").replace("{n}", String(affected.length)), () => {
-      const current = profileStore.getProfiles().find(p => p.name === presetName);
-      if (!current) return;
-      const history = [...(current.history || [])];
-      // Bu temizlik adımını geçmişten çıkar ki Ctrl+Z aynı adımı tekrar uygulamasın.
-      if (history.length > 0) history.pop();
-      profileStore.saveActiveToProfile(
-        presetName,
-        beforeMods,
-        undefined,
-        beforeDead,
-        beforeHealth || "normal",
-        history
-      );
-      if (profileStore.getSelectedName() === presetName) {
-        const restored = profileStore.getProfiles().find(p => p.name === presetName);
-        if (restored) modStore.loadWorkspaceFromProfile(restored);
-        this.updateApplyButtonState();
-      }
-      this.renderPresets(profileStore.getProfileNames());
+      if (!profileStore.undo(presetName)) return;
+      this.reloadIfSelected(presetName);
       Toast.show(i18n.t("toast_clean_undone"), "success");
     });
+  }
+
+  /** Profil dışarıdan değiştiyse ve seçiliyse ekranı yeniler. */
+  private reloadIfSelected(name: string): void {
+    const profile = profileStore.getProfiles().find(p => p.name === name);
+    if (profile && profileStore.getSelectedName() === name) {
+      modStore.loadWorkspaceFromProfile(profile);
+      modStore.refreshHealth();
+    }
+    this.renderPresets(profileStore.getProfileNames());
   }
 
   private showCleanMissingDialog(presetName: string, affected: string[]): Promise<boolean> {
@@ -2773,13 +2360,7 @@ class App {
         activeMods: merged,
         deadMods: deadMerged,
         health,
-        historyEntry: {
-          type: "import",
-          changed_ids: additions,
-          old_active_mods: before,
-          new_active_mods: merged,
-          timestamp: Date.now()
-        }
+        historyType: "import"
       });
 
       if (profileStore.getSelectedName() === presetName) {

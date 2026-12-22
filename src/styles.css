@@ -1,5 +1,6 @@
 @import "tailwindcss";
 @import "./ui/library.css";
+@import "./ui/themes.css";
 
 /* Yerel Inter (variable, 100-900) — latin + latin-ext
    Kaynak: Google Fonts CSS2 (family=Inter:wght@100..900), dosyalar src/assets/fonts/.
@@ -22,47 +23,23 @@
   unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }
 
-/* Tailwind'in mavi slate skalası RimUI'nin nötr paletine bağlıdır; tüm slate-* sınıfları buradan renk alır. */
+/* Renk değerleri ui/themes.css içindedir; buradaki adlar yalnız Tailwind sınıflarını üretir. */
 @theme static {
-  --color-slate-50: #f3f4f6;
-  --color-slate-100: #e8eaed;
-  --color-slate-200: #d1d5db;
-  --color-slate-300: #bcc1c9;
-  --color-slate-400: #a0a6b0;
-  --color-slate-500: #8a8f98;
-  --color-slate-600: #4a4f59;
-  --color-slate-700: #2d3139;
-  --color-slate-800: #1c1e22;
-  --color-slate-900: #131518;
-  --color-slate-950: #0a0b0d;
-}
-
-@theme {
-  --color-void: #0a0b0d;
-  --color-steel: #1c1e22;
-  --color-iron: #2d3139;
-  --color-rust: #b35d2d;
-  --color-rust-light: #d17a4d;
-  --color-text-main: #d1d5db;
-  --color-text-muted: #8a8f98;
-  --color-danger: #8b2e2e;
-  --color-success: #4a7a4a;
+  --color-void: #808080;
+  --color-steel: #808080;
+  --color-iron: #808080;
+  --color-rust: #808080;
+  --color-rust-light: #808080;
+  --color-text-main: #808080;
+  --color-text-muted: #808080;
+  --color-danger: #808080;
+  --color-success: #808080;
   --radius-industrial: 2px;
   --font-sans: 'Inter', 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
   --font-mono: 'Consolas', 'Cascadia Mono', 'Courier New', ui-monospace, monospace;
 }
 
 :root {
-  /* CSS değişkenleri — @theme üzerinden Tailwind sınıflarıyla da erişilebilir */
-  --color-void: #0a0b0d;
-  --color-steel: #1c1e22;
-  --color-iron: #2d3139;
-  --color-rust: #b35d2d;
-  --color-rust-light: #d17a4d;
-  --color-text-main: #d1d5db;
-  --color-text-muted: #8a8f98;
-  --color-danger: #8b2e2e;
-  --color-success: #4a7a4a;
   --radius-industrial: 2px;
   /* Katman ölçeği — tüm z-index değerleri buradan gelir */
   --z-titlebar: 50;
@@ -118,8 +95,7 @@ body {
 .app-loading-title,
 .shelf-skeleton-text,
 .shelf-skeleton-stage,
-.shelf-loading-count,
-.mod-source-badge {
+.shelf-loading-count {
   line-height: 1.4;
 }
 
@@ -185,7 +161,7 @@ body {
   white-space: nowrap;
   overflow: hidden;
   z-index: 10;
-  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.4);
+  box-shadow: 0 2px 4px rgb(0 0 0 / calc(0.4 * var(--shadow)));
   transition: width 0.18s cubic-bezier(0.16, 1, 0.3, 1),
               background-color 0.15s ease,
               border-color 0.15s ease,
@@ -194,7 +170,7 @@ body {
 
 /* Hover durumunda buton 32 px kalır; isim fixed katmanda gösterilir */
 .preset-btn:hover {
-  box-shadow: 4px 4px 12px rgba(0, 0, 0, 0.6);
+  box-shadow: 4px 4px 12px rgb(0 0 0 / calc(0.6 * var(--shadow)));
   z-index: 20;
 }
 
@@ -260,7 +236,7 @@ body {
   opacity: 0;
   transform: translateX(-4px);
   transition: opacity 0.12s ease, transform 0.12s ease;
-  box-shadow: 4px 4px 12px rgba(0, 0, 0, 0.6);
+  box-shadow: 4px 4px 12px rgb(0 0 0 / calc(0.6 * var(--shadow)));
 }
 
 .preset-hover-label.is-visible {
@@ -297,12 +273,12 @@ body {
   position: fixed;
   z-index: var(--z-context);
   min-width: 160px;
-  background: linear-gradient(180deg, #1c1e22 0%, #15171b 100%);
-  border: 1px solid rgba(179,93,45,0.4);
+  background: linear-gradient(180deg, var(--color-steel) 0%, var(--color-slate-900) 100%);
+  border: 1px solid color-mix(in srgb, var(--color-rust) 40%, transparent);
   border-radius: 2px;
   box-shadow:
-    0 8px 24px rgba(0,0,0,0.6),
-    0 2px 4px rgba(0,0,0,0.3),
+    0 8px 24px rgb(0 0 0 / calc(0.6 * var(--shadow))),
+    0 2px 4px rgb(0 0 0 / calc(0.3 * var(--shadow))),
     inset 0 1px 0 rgba(255,255,255,0.04);
   font-family: var(--font-mono);
   overflow: hidden;
@@ -327,7 +303,7 @@ body {
   font-size: 10px;
   text-transform: uppercase;
   letter-spacing: 0.08em;
-  color: #b0b5bd;
+  color: var(--color-slate-300);
   cursor: pointer;
   display: flex;
   align-items: center;
@@ -337,15 +313,15 @@ body {
 }
 
 .context-menu-item:hover {
-  background-color: #2b1c12;
-  color: #e8e8e8;
+  background-color: color-mix(in srgb, var(--color-rust) 18%, var(--color-steel));
+  color: var(--color-slate-100);
   padding-left: 18px;
   border-left-color: var(--color-rust);
 }
 
 .context-menu-item.danger:hover {
-  background-color: #2b1212;
-  color: #ff7a7a;
+  background-color: color-mix(in srgb, var(--color-danger) 22%, var(--color-steel));
+  color: var(--color-red-400);
   border-left-color: var(--color-danger);
 }
 
@@ -362,17 +338,17 @@ body {
   align-items: center;
   justify-content: center;
   /* Mikro karartma + arka plan blur — tamamen opak DEĞİL */
-  background: rgba(10, 11, 13, 0.55);
+  background: color-mix(in srgb, var(--color-void) 55%, transparent);
 }
 
 .industrial-popup {
   min-width: 320px;
-  background: linear-gradient(180deg, #1e2126 0%, #16191e 100%);
-  border: 1px solid rgba(179, 93, 45, 0.22);
+  background: linear-gradient(180deg, var(--color-slate-800) 0%, var(--color-slate-900) 100%);
+  border: 1px solid color-mix(in srgb, var(--color-rust) 22%, transparent);
   border-radius: 2px;
   box-shadow:
-    0 24px 64px rgba(0, 0, 0, 0.55),
-    0 4px 16px rgba(0, 0, 0, 0.35),
+    0 24px 64px rgb(0 0 0 / calc(0.55 * var(--shadow))),
+    0 4px 16px rgb(0 0 0 / calc(0.35 * var(--shadow))),
     inset 0 1px 0 rgba(255, 255, 255, 0.05);
   padding: 20px 22px 18px;
   font-family: var(--font-sans);
@@ -406,8 +382,8 @@ body {
 
 .industrial-popup input {
   width: 100%;
-  background: rgba(10, 11, 13, 0.85);
-  border: 1px solid rgba(69, 73, 82, 0.5);
+  background: color-mix(in srgb, var(--color-void) 85%, transparent);
+  border: 1px solid color-mix(in srgb, var(--color-slate-600) 50%, transparent);
   border-radius: 2px;
   padding: 10px 12px;
   font-size: 13px;
@@ -419,7 +395,7 @@ body {
 
 .industrial-popup input:focus {
   border-color: var(--color-rust);
-  box-shadow: 0 0 0 3px rgba(179, 93, 45, 0.15);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-rust) 15%, transparent);
 }
 
 .industrial-popup-actions {
@@ -442,15 +418,15 @@ body {
 }
 
 .industrial-popup-actions .btn-cancel {
-  background: rgba(45, 49, 57, 0.6);
-  border: 1px solid rgba(69, 73, 82, 0.5);
-  color: #a0a6b0;
+  background: color-mix(in srgb, var(--color-iron) 60%, transparent);
+  border: 1px solid color-mix(in srgb, var(--color-slate-600) 50%, transparent);
+  color: var(--color-slate-400);
 }
 
 .industrial-popup-actions .btn-cancel:hover {
-  background: #2d3139;
+  background: var(--color-iron);
   color: var(--color-slate-200);
-  border-color: rgba(120, 130, 145, 0.6);
+  border-color: color-mix(in srgb, var(--color-slate-500) 60%, transparent);
 }
 
 .industrial-popup-actions .btn-confirm {
@@ -462,7 +438,7 @@ body {
 .industrial-popup-actions .btn-confirm:hover {
   background: var(--color-rust-light);
   border-color: var(--color-rust-light);
-  box-shadow: 0 4px 16px rgba(179, 93, 45, 0.35);
+  box-shadow: 0 4px 16px color-mix(in srgb, var(--color-rust) 35%, transparent);
 }
 
 /* --- YENİ PRESET MODALI — yapısal alanlar --- */
@@ -482,7 +458,7 @@ body {
   font-size: 9px;
   text-transform: uppercase;
   letter-spacing: 0.12em;
-  color: #8a8f98;
+  color: var(--color-slate-500);
 }
 .preset-modal-options {
   display: flex;
@@ -498,17 +474,17 @@ body {
   font-family: var(--font-sans);
   color: var(--color-slate-300);
   cursor: pointer;
-  background: rgba(45, 49, 57, 0.35);
-  border: 1px solid rgba(69, 73, 82, 0.4);
+  background: color-mix(in srgb, var(--color-iron) 35%, transparent);
+  border: 1px solid color-mix(in srgb, var(--color-slate-600) 40%, transparent);
   border-radius: 2px;
   transition: background-color 0.12s ease, border-color 0.12s ease;
 }
 .preset-modal-radio:hover {
-  background: rgba(45, 49, 57, 0.7);
-  border-color: rgba(179, 93, 45, 0.4);
+  background: color-mix(in srgb, var(--color-iron) 70%, transparent);
+  border-color: color-mix(in srgb, var(--color-rust) 40%, transparent);
 }
 .preset-modal-radio:has(input:checked) {
-  background: rgba(179, 93, 45, 0.12);
+  background: color-mix(in srgb, var(--color-rust) 12%, transparent);
   border-color: var(--color-rust);
 }
 .preset-modal-radio input[type="radio"] {
@@ -528,12 +504,12 @@ body {
 .preset-radio-title {
   font-size: 12px;
   font-weight: 500;
-  color: #dbe1e8;
+  color: var(--color-slate-200);
 }
 .preset-radio-sub {
   font-size: 10px;
   font-family: var(--font-mono);
-  color: #8a8f98;
+  color: var(--color-slate-500);
   line-height: 1.35;
 }
 
@@ -549,8 +525,8 @@ body {
   justify-content: space-between;
   align-items: center;
   padding: 8px 12px;
-  background: rgba(10, 11, 13, 0.6);
-  border: 1px solid rgba(69, 73, 82, 0.4);
+  background: color-mix(in srgb, var(--color-void) 60%, transparent);
+  border: 1px solid color-mix(in srgb, var(--color-slate-600) 40%, transparent);
   border-radius: 2px;
 }
 .consistency-label {
@@ -558,12 +534,12 @@ body {
   font-size: 10px;
   text-transform: uppercase;
   letter-spacing: 0.08em;
-  color: #8a8f98;
+  color: var(--color-slate-500);
 }
 .consistency-value {
   font-family: var(--font-mono);
   font-size: 11px;
-  color: #dbe1e8;
+  color: var(--color-slate-200);
   font-weight: 600;
 }
 
@@ -572,33 +548,74 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 30px;
-  height: 30px;
-  background: rgba(45, 49, 57, 0.6);
-  border: 1px solid rgba(69, 73, 82, 0.5);
-  border-radius: 2px;
-  color: #a0a6b0;
+  width: 34px;
+  height: 34px;
+  background: color-mix(in srgb, var(--color-iron) 60%, transparent);
+  border: 1px solid color-mix(in srgb, var(--color-slate-600) 50%, transparent);
+  border-radius: 6px;
+  color: var(--color-slate-400);
   cursor: pointer;
   transition: all 0.12s ease;
   flex-shrink: 0;
 }
 .cmd-icon-btn:hover {
-  background: #2d3139;
+  background: var(--color-iron);
   color: var(--color-slate-200);
-  border-color: rgba(120, 130, 145, 0.6);
+  border-color: color-mix(in srgb, var(--color-slate-500) 60%, transparent);
 }
 .cmd-icon-btn:disabled {
   opacity: 0.35;
   cursor: default;
 }
 .cmd-icon-btn:disabled:hover {
-  background: rgba(45, 49, 57, 0.6);
-  color: #a0a6b0;
-  border-color: rgba(69, 73, 82, 0.5);
+  background: color-mix(in srgb, var(--color-iron) 60%, transparent);
+  color: var(--color-slate-400);
+  border-color: color-mix(in srgb, var(--color-slate-600) 50%, transparent);
 }
 .cmd-icon-btn svg {
   width: 16px;
   height: 16px;
+}
+
+/* Komut çubuğunun yazılı düğmeleri: KAYDET ve BAŞLAT aynı ölçüdedir. */
+.cmd-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 34px;
+  min-width: 104px;
+  padding: 0 14px;
+  flex-shrink: 0;
+  border: 1px solid var(--color-slate-600);
+  border-radius: 6px;
+  background: var(--color-slate-800);
+  color: var(--color-slate-200);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.12s, border-color 0.12s, color 0.12s;
+}
+.cmd-btn svg { width: 14px; height: 14px; flex: none; }
+.cmd-btn:hover { background: var(--color-slate-700); color: var(--color-slate-50); }
+.cmd-btn:disabled { background: transparent; border-color: var(--color-slate-700); color: var(--color-slate-500); cursor: default; }
+/* Oyuna yazılmamış değişiklik var. */
+#btn-save-main:not(:disabled) { border-color: var(--color-rust-light); color: var(--color-rust-light); }
+.cmd-btn-primary { background: var(--color-rust); border-color: var(--color-rust); color: #fff; }
+.cmd-btn-primary:hover { background: color-mix(in srgb, var(--color-rust) 86%, #000); color: #fff; }
+
+/* İkisi her dilde aynı genişliktedir: geniş olan ölçüyü belirler. */
+.cmd-pair { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 8px; }
+
+/* Dar pencerede arama kutusu alt satıra iner; düğmeler onu sıkıştıramaz. */
+#ui-main-container { container: calisma / inline-size; }
+#ui-command-bar { grid-template-columns: auto minmax(0, 1fr) auto; min-height: 56px; }
+@container calisma (max-width: 780px) {
+  #ui-command-bar { grid-template-columns: minmax(0, 1fr) auto; row-gap: 6px; padding-block: 8px; }
+  #ui-command-left { min-width: 0; }
+  #ui-command-center { grid-row: 2; grid-column: 1 / -1; }
 }
 
 /* ===== SteamCMD penceresi ===== */
@@ -609,7 +626,7 @@ body {
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.1em;
-  color: #6b7280;
+  color: var(--color-slate-500);
   background: transparent;
   border: 1px solid transparent;
   border-radius: 2px;
@@ -619,8 +636,8 @@ body {
   align-items: center;
   gap: 6px;
 }
-.scmd-tab:hover { color: var(--color-slate-300); background: rgba(45,49,57,0.5); }
-.scmd-tab.active { color: #f3f4f6; background: #1f2937; border-color: rgba(120,130,145,0.4); }
+.scmd-tab:hover { color: var(--color-slate-300); background: color-mix(in srgb, var(--color-iron) 50%, transparent); }
+.scmd-tab.active { color: var(--color-slate-50); background: var(--color-slate-800); border-color: color-mix(in srgb, var(--color-slate-500) 40%, transparent); }
 .scmd-badge {
   min-width: 16px;
   height: 16px;
@@ -649,7 +666,7 @@ body {
   flex: 1;
   min-height: 0;
   background: var(--color-slate-950);
-  border: 1px solid rgba(69,73,82,0.5);
+  border: 1px solid color-mix(in srgb, var(--color-slate-600) 50%, transparent);
   border-radius: 2px;
   overflow: hidden;
 }
@@ -673,7 +690,7 @@ body {
 }
 .ws-card {
   background: var(--color-slate-900);
-  border: 1px solid rgba(69,73,82,0.4);
+  border: 1px solid color-mix(in srgb, var(--color-slate-600) 40%, transparent);
   border-radius: 2px;
   overflow: hidden;
   cursor: pointer;
@@ -682,10 +699,10 @@ body {
   flex-direction: column;
   min-width: 0;
 }
-.ws-card:hover { border-color: rgba(179, 93, 45,0.6); transform: translateY(-1px); }
+.ws-card:hover { border-color: color-mix(in srgb, var(--color-rust) 60%, transparent); transform: translateY(-1px); }
 .ws-card-img {
   height: 110px;
-  background: #0b0f17;
+  background: var(--color-slate-950);
   overflow: hidden;
   position: relative;
   flex-shrink: 0;
@@ -694,7 +711,7 @@ body {
 .ws-card-img.no-img { display: flex; align-items: center; justify-content: center; }
 .ws-noimg {
   display: flex; align-items: center; justify-content: center;
-  height: 100%; color: #475569; font-size: 9px; font-family: var(--font-mono);
+  height: 100%; color: var(--color-slate-600); font-size: 9px; font-family: var(--font-mono);
 }
 .ws-card-body { padding: 8px; display: flex; flex-direction: column; gap: 4px; flex: 1; min-width: 0; }
 .ws-card-title { font-size: 11px; font-weight: 600; color: var(--color-slate-200); line-height: 1.3; min-width: 0; overflow-wrap: anywhere; }
@@ -712,9 +729,9 @@ body {
   font-size: 9px;
   font-family: var(--font-mono);
   font-weight: 700;
-  color: #f59e0b;
-  background: rgba(179, 93, 45, 0.15);
-  border: 1px solid rgba(179, 93, 45, 0.4);
+  color: var(--color-rust-light);
+  background: color-mix(in srgb, var(--color-rust) 15%, transparent);
+  border: 1px solid color-mix(in srgb, var(--color-rust) 40%, transparent);
   border-radius: 2px;
   padding: 1px 5px;
   line-height: 1.4;
@@ -722,15 +739,15 @@ body {
 }
 .ws-ver-badge.na {
   color: var(--color-slate-500);
-  border-color: rgba(100, 116, 139, 0.4);
-  background: rgba(100, 116, 139, 0.1);
+  border-color: color-mix(in srgb, var(--color-slate-500) 40%, transparent);
+  background: color-mix(in srgb, var(--color-slate-500) 10%, transparent);
 }
 /* Kuyruk satırı hata mesajı */
 .ws-queue-err {
   margin-top: 3px;
   font-size: 9px;
   line-height: 1.4;
-  color: #f87171;
+  color: var(--color-red-400);
   font-family: var(--font-mono);
   overflow: hidden;
   display: -webkit-box;
@@ -747,18 +764,18 @@ body {
   text-align: left;
   padding: 12px 14px;
   background: var(--color-slate-900);
-  border: 1px solid rgba(69, 73, 82, 0.4);
+  border: 1px solid color-mix(in srgb, var(--color-slate-600) 40%, transparent);
   border-radius: 2px;
   cursor: pointer;
   transition: border-color 0.12s ease, transform 0.12s ease;
 }
-.method-card:hover { border-color: rgba(179, 93, 45, 0.7); transform: translateY(-1px); }
+.method-card:hover { border-color: color-mix(in srgb, var(--color-rust) 70%, transparent); transform: translateY(-1px); }
 .method-card b {
   font-size: 11px;
   font-family: var(--font-mono);
   font-weight: 700;
   letter-spacing: 0.08em;
-  color: #f59e0b;
+  color: var(--color-rust-light);
 }
 .method-card span { font-size: 10px; color: var(--color-slate-400); line-height: 1.5; }
 
@@ -795,7 +812,7 @@ body {
 .ws-detail-close {
   background: transparent;
   border: none;
-  color: #6b7280;
+  color: var(--color-slate-500);
   font-size: 12px;
   width: 24px;
   height: 24px;
@@ -806,7 +823,7 @@ body {
   align-items: center;
   justify-content: center;
 }
-.ws-detail-close:hover { color: #fff; background: rgba(69, 73, 82, 0.5); }
+.ws-detail-close:hover { color: var(--color-slate-50); background: color-mix(in srgb, var(--color-slate-600) 50%, transparent); }
 
 .ws-btn {
   padding: 4px 10px;
@@ -826,27 +843,27 @@ body {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.ws-btn:hover { background: var(--color-slate-700); color: #fff; }
+.ws-btn:hover { background: var(--color-slate-700); color: var(--color-slate-50); }
 .ws-btn-detail { flex: 0 0 auto; }
-.ws-btn-add { background: #1a2e22; border-color: rgba(22,101,52,0.5); color: #86efac; flex: 1; }
-.ws-btn-add:hover { background: #14532d; }
-.ws-btn-add.added { background: #1e3a5f; border-color: rgba(29,78,216,0.5); color: #93c5fd; }
-.ws-btn-primary { background: #14532d; border-color: #166534; color: #fff; }
-.ws-btn-primary:hover { background: #166534; }
-.ws-btn-danger { background: #3f1d1d; border-color: #7f1d1d; color: #fca5a5; }
-.ws-btn-danger:hover { background: #7f1d1d; }
+.ws-btn-add { background: color-mix(in srgb, var(--color-success) 25%, var(--color-steel)); border-color: var(--color-success); color: var(--color-slate-100); flex: 1; }
+.ws-btn-add:hover { background: color-mix(in srgb, var(--color-success) 40%, var(--color-steel)); }
+.ws-btn-add.added { background: var(--color-steel); border-color: var(--color-slate-600); color: var(--color-slate-300); }
+.ws-btn-primary { background: var(--color-rust); border-color: var(--color-rust); color: #fff; }
+.ws-btn-primary:hover { background: color-mix(in srgb, var(--color-rust) 85%, #000); color: #fff; }
+.ws-btn-danger { background: color-mix(in srgb, var(--color-danger) 25%, var(--color-steel)); border-color: var(--color-danger); color: var(--color-red-300); }
+.ws-btn-danger:hover { background: var(--color-danger); color: #fff; }
 
 /* Detay paneli */
 .ws-gallery { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 4px; }
 .ws-gallery img {
   width: 140px; height: 90px; object-fit: cover; border-radius: 2px;
-  border: 1px solid rgba(69,73,82,0.4); cursor: pointer; flex-shrink: 0;
+  border: 1px solid color-mix(in srgb, var(--color-slate-600) 40%, transparent); cursor: pointer; flex-shrink: 0;
   transition: border-color 0.12s ease;
 }
 .ws-gallery img.active { border-color: var(--color-rust); box-shadow: 0 0 0 1px var(--color-rust); }
 .ws-stat {
   background: var(--color-slate-900);
-  border: 1px solid rgba(69,73,82,0.3);
+  border: 1px solid color-mix(in srgb, var(--color-slate-600) 30%, transparent);
   border-radius: 2px;
   padding: 8px 4px;
 }
@@ -858,7 +875,7 @@ body {
   line-height: 1.55;
 }
 .ws-desc img { max-width: 100%; border-radius: 2px; margin: 4px 0; }
-.ws-desc a { color: #93c5fd; }
+.ws-desc a { color: var(--color-rust-light); }
 
 /* Kuyruk / listeler */
 .ws-queue-row {
@@ -867,7 +884,7 @@ body {
   gap: 10px;
   padding: 8px 10px;
   background: var(--color-slate-900);
-  border: 1px solid rgba(69,73,82,0.35);
+  border: 1px solid color-mix(in srgb, var(--color-slate-600) 35%, transparent);
   border-radius: 2px;
 }
 .ws-queue-row > img { width: 42px; height: 42px; object-fit: cover; border-radius: 2px; }
@@ -884,7 +901,7 @@ body {
 /* Detay modalı */
 .scmd-modal { position: fixed; top: 32px; right: 0; bottom: 0; left: 0; z-index: var(--z-modal); display: flex; align-items: center; justify-content: center; padding: 20px; }
 .scmd-modal.hidden { display: none; }
-.scmd-modal-backdrop { position: absolute; inset: 0; background: rgba(10, 11, 13, 0.85); cursor: pointer; }
+.scmd-modal-backdrop { position: absolute; inset: 0; background: color-mix(in srgb, var(--color-void) 85%, transparent); cursor: pointer; }
 .scmd-modal-card {
   position: relative;
   width: min(900px, 100%);
@@ -892,10 +909,10 @@ body {
   display: flex;
   flex-direction: column;
   background: var(--color-slate-950);
-  border: 1px solid rgba(69,73,82,0.5);
+  border: 1px solid color-mix(in srgb, var(--color-slate-600) 50%, transparent);
   border-radius: 2px;
   overflow: hidden;
-  box-shadow: 0 20px 60px rgba(0,0,0,0.6);
+  box-shadow: 0 20px 60px rgb(0 0 0 / calc(0.6 * var(--shadow)));
 }
 .scmd-modal-head {
   display: flex;
@@ -910,10 +927,10 @@ body {
 .scmd-modal .ws-gallery img { width: 190px; height: 116px; }
 
 /* İlerleme çubuğu durum renkleri */
-#steamcmd-progress-bar { background: #d97706; }
-#steamcmd-progress[data-state="downloading"] #steamcmd-progress-bar { background: #3b82f6; }
-#steamcmd-progress[data-state="done"] #steamcmd-progress-bar { background: #16a34a; }
-#steamcmd-progress[data-state="error"] #steamcmd-progress-bar { background: #ef4444; }
+#steamcmd-progress-bar { background: var(--color-rust); }
+#steamcmd-progress[data-state="downloading"] #steamcmd-progress-bar { background: var(--color-rust-light); }
+#steamcmd-progress[data-state="done"] #steamcmd-progress-bar { background: var(--color-success); }
+#steamcmd-progress[data-state="error"] #steamcmd-progress-bar { background: var(--color-danger); }
 
 /* Durum rozetleri — tek tanım (IS-61) */
 .scmd-status {
@@ -925,10 +942,10 @@ body {
   border-radius: 2px;
   white-space: nowrap;
 }
-.scmd-status.ok { color: #34d399; }
+.scmd-status.ok { color: var(--color-success); }
 .scmd-status.st-queued { color: var(--color-slate-400); background: var(--color-slate-800); }
-.scmd-status.st-connecting { color: #fbbf24; background: #451a03; }
-.scmd-status.st-downloading { color: #93c5fd; background: #172554; }
+.scmd-status.st-connecting { color: var(--color-rust-light); background: color-mix(in srgb, var(--color-rust) 18%, var(--color-steel)); }
+.scmd-status.st-downloading { color: var(--color-slate-100); background: var(--color-slate-700); }
 .scmd-status.st-done { color: #fff; background: var(--color-success); }
 .scmd-status.st-error { color: #fff; background: var(--color-danger); }
 
@@ -939,7 +956,7 @@ body {
 
 /* Grid düzeni için taşma kontrolleri */
 #ui-command-bar {
-  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.3);
+  box-shadow: 0 4px 10px rgb(0 0 0 / calc(0.3 * var(--shadow)));
   z-index: 20;
 }
 
@@ -948,31 +965,31 @@ body {
 
 /* --- MOD LİSTESİ RAF PANELLERİ — Fiziksel Derinlik ve Doku --- */
 .mod-shelf {
-  background: linear-gradient(180deg, rgba(28,30,34,0.6) 0%, rgba(20,22,26,0.8) 100%);
-  border: 1px solid rgba(45,49,57,0.6);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--color-steel) 60%, transparent) 0%, color-mix(in srgb, var(--color-slate-900) 80%, transparent) 100%);
+  border: 1px solid color-mix(in srgb, var(--color-iron) 60%, transparent);
   border-radius: 2px;
   box-shadow:
     inset 0 1px 0 rgba(255,255,255,0.03),
-    inset 0 -1px 0 rgba(0,0,0,0.3),
-    0 2px 8px rgba(0,0,0,0.3),
-    0 1px 2px rgba(0,0,0,0.2);
+    inset 0 -1px 0 rgb(0 0 0 / calc(0.3 * var(--shadow))),
+    0 2px 8px rgb(0 0 0 / calc(0.3 * var(--shadow))),
+    0 1px 2px rgb(0 0 0 / calc(0.2 * var(--shadow)));
   transition: box-shadow 0.15s ease, border-color 0.15s ease;
 }
 
 .mod-shelf:hover {
-  border-color: rgba(179,93,45,0.3);
+  border-color: color-mix(in srgb, var(--color-rust) 30%, transparent);
   box-shadow:
     inset 0 1px 0 rgba(255,255,255,0.04),
-    inset 0 -1px 0 rgba(0,0,0,0.3),
-    0 4px 12px rgba(0,0,0,0.4),
-    0 0 0 1px rgba(179,93,45,0.05);
+    inset 0 -1px 0 rgb(0 0 0 / calc(0.3 * var(--shadow))),
+    0 4px 12px rgb(0 0 0 / calc(0.4 * var(--shadow))),
+    0 0 0 1px color-mix(in srgb, var(--color-rust) 5%, transparent);
 }
 
 /* Raf başlıkları için endüstriyel metalik çizgi */
 .shelf-header {
-  background: linear-gradient(90deg, rgba(28,30,34,1) 0%, rgba(35,38,44,1) 100%);
-  border-bottom: 1px solid rgba(179,93,45,0.15);
-  box-shadow: 0 1px 0 rgba(0,0,0,0.2);
+  background: linear-gradient(90deg, var(--color-steel) 0%, var(--color-slate-800) 100%);
+  border-bottom: 1px solid color-mix(in srgb, var(--color-rust) 15%, transparent);
+  box-shadow: 0 1px 0 rgb(0 0 0 / calc(0.2 * var(--shadow)));
 }
 
 /* Ayarlar/alt pencerelerde yükleme durumu (JS render öncesi) */
@@ -990,9 +1007,9 @@ body {
   width: 46px;
   height: 46px;
   border-radius: 50%;
-  border: 3px solid rgba(179, 93, 45, 0.15);
-  border-top-color: #b35d2d;
-  border-right-color: rgba(179, 93, 45, 0.5);
+  border: 3px solid color-mix(in srgb, var(--color-rust) 15%, transparent);
+  border-top-color: var(--color-rust);
+  border-right-color: color-mix(in srgb, var(--color-rust) 50%, transparent);
   animation: app-spin 0.75s linear infinite;
 }
 @keyframes app-spin {
@@ -1003,7 +1020,7 @@ body {
   font-size: 10px;
   font-weight: 700;
   letter-spacing: 0.25em;
-  color: rgba(179, 93, 45, 0.95);
+  color: color-mix(in srgb, var(--color-rust) 95%, transparent);
 }
 
 /* --- RAF İÇİ PER-PANEL YÜKLEME (tam ekran overlay YOK) --- */
@@ -1022,7 +1039,7 @@ body {
   font-size: 10px;
   font-weight: 700;
   letter-spacing: 0.22em;
-  color: rgba(179, 93, 45, 0.85);
+  color: color-mix(in srgb, var(--color-rust) 85%, transparent);
 }
 /* Skeleton aşama göstergesi — hangi veri alma aşamasında olduğumuzu gösterir */
 .shelf-skeleton-stage {
@@ -1046,10 +1063,10 @@ body {
   transition: background 0.25s ease, box-shadow 0.25s ease;
 }
 .skeleton-step-dot.done {
-  background: rgba(179, 93, 45, 0.55);
+  background: color-mix(in srgb, var(--color-rust) 55%, transparent);
 }
 .skeleton-step-dot.active {
-  background: #b35d2d;
+  background: var(--color-rust);
 }
 /* Raf başlığındaki elle yenileme düğmesi */
 .shelf-refresh-btn {
@@ -1068,8 +1085,8 @@ body {
   height: 12px;
 }
 .shelf-refresh-btn:hover {
-  color: #b35d2d;
-  background: rgba(179, 93, 45, 0.12);
+  color: var(--color-rust);
+  background: color-mix(in srgb, var(--color-rust) 12%, transparent);
 }
 .shelf-refresh-btn.spinning svg {
   animation: shelf-refresh-spin 0.9s linear infinite;
@@ -1101,7 +1118,7 @@ body {
 .shelf-loading-bar-fill {
   flex: 1;
   height: 100%;
-  background: linear-gradient(90deg, #7c3a1d, #b35d2d);
+  background: linear-gradient(90deg, #7c3a1d, var(--color-rust));
   transition: width 0.2s ease;
   width: 0%;
 }
@@ -1141,32 +1158,40 @@ body {
 
 /* Klavye odağı: hover ile aynı kenarlık (IS-61) */
 .mod-shelf:focus-visible {
-  border-color: rgba(179,93,45,0.3);
+  border-color: color-mix(in srgb, var(--color-rust) 30%, transparent);
 }
 
 .mod-card:hover {
-  background: rgba(45,49,57,0.5);
+  background: color-mix(in srgb, var(--color-iron) 50%, transparent);
 }
 
 .mod-card:active {
-  background: rgba(179,93,45,0.08);
+  background: color-mix(in srgb, var(--color-rust) 8%, transparent);
 }
 
 /* Sürükleme sırasında */
 .mod-card.drag-over {
-  border-color: rgba(179,93,45,0.6);
+  border-color: color-mix(in srgb, var(--color-rust) 60%, transparent);
 }
 
-/* Drop indicator çizgisi — tek tanım (IS-61) */
+/* Bırakma çizgisi: rafların üstünde durur, yeri ModList.showDropTarget verir. */
 .drop-indicator {
-  position: relative;
-  z-index: 10;
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 110;
   height: 3px;
   background: var(--color-rust-light);
-  border-radius: 1px;
-  margin: 2px 6px;
+  border-radius: 2px;
   pointer-events: none;
-  box-shadow: 0 0 0 1px rgba(209, 122, 77, 0.35);
+}
+.drop-indicator[hidden] { display: none; }
+
+/* Mod bu gruba bırakılacak. */
+.group-header.group-drop-target {
+  background: color-mix(in srgb, var(--color-rust) 22%, var(--color-steel));
+  outline: 2px solid var(--color-rust-light);
+  outline-offset: -2px;
 }
 
 /* --- GRUP HEADER — Akordiyon Stili --- */
@@ -1178,8 +1203,8 @@ body {
 }
 
 .group-header:hover {
-  background: rgba(45,49,57,0.6);
-  border-left-color: rgba(179,93,45,0.6);
+  background: color-mix(in srgb, var(--color-iron) 60%, transparent);
+  border-left-color: color-mix(in srgb, var(--color-rust) 60%, transparent);
 }
 
 /* --- MOD AKSIYON DROPDOWN --- */
@@ -1219,8 +1244,8 @@ body {
 .mod-card:hover::before {
   background: repeating-linear-gradient(
     180deg,
-    rgba(179,93,45,0.3) 0px,
-    rgba(179,93,45,0.3) 2px,
+    color-mix(in srgb, var(--color-rust) 30%, transparent) 0px,
+    color-mix(in srgb, var(--color-rust) 30%, transparent) 2px,
     transparent 2px,
     transparent 4px
   );
@@ -1234,12 +1259,12 @@ body {
 }
 
 .group-context-menu .px-3:hover {
-  background-color: rgba(179,93,45,0.12);
+  background-color: color-mix(in srgb, var(--color-rust) 12%, transparent);
 }
 
 /* --- MOD GRUP BÖLÜMÜ (ModItem dropdown) --- */
 .mod-group-section {
-  border-bottom: 1px solid rgba(69,73,82,0.3);
+  border-bottom: 1px solid color-mix(in srgb, var(--color-slate-600) 30%, transparent);
 }
 
 .mod-group-list {
@@ -1252,7 +1277,7 @@ body {
 }
 
 .mod-group-list::-webkit-scrollbar-thumb {
-  background: rgba(179,93,45,0.3);
+  background: color-mix(in srgb, var(--color-rust) 30%, transparent);
   border-radius: 2px;
 }
 
@@ -1274,7 +1299,7 @@ body {
   left: 8px;
   right: 8px;
   height: 1px;
-  background: linear-gradient(90deg, transparent, rgba(179,93,45,0.15), transparent);
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--color-rust) 15%, transparent), transparent);
   pointer-events: none;
 }
 
@@ -1286,7 +1311,7 @@ body {
   left: 8px;
   right: 8px;
   height: 1px;
-  background: linear-gradient(90deg, transparent, rgba(69,73,82,0.3), transparent);
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--color-slate-600) 30%, transparent), transparent);
   pointer-events: none;
 }
 
@@ -1302,14 +1327,14 @@ body {
   opacity: 1;
   z-index: 100;
   transform: rotate(2deg) scale(1.02);
-  box-shadow: 0 8px 32px rgba(0,0,0,0.3);
+  box-shadow: 0 8px 32px rgb(0 0 0 / calc(0.3 * var(--shadow)));
   transition: none;
 }
 
 /* Drop zone highlight — rafın tamamı */
 .mod-shelf.shelf-drag-over {
-  background: rgba(179, 93, 45, 0.08);
-  border: 2px dashed rgba(179, 93, 45, 0.6);
+  background: color-mix(in srgb, var(--color-rust) 8%, transparent);
+  border: 2px dashed color-mix(in srgb, var(--color-rust) 60%, transparent);
   border-radius: 2px;
 }
 
@@ -1385,39 +1410,28 @@ body {
 /* Harici kaynaktan gelen modlar — rust-light sol kenar çizgisi */
 .mod-card.mod-is-external {
   border-left: 3px solid var(--color-rust-light);
-  background: rgba(209, 122, 77, 0.05);
+  background: color-mix(in srgb, var(--color-rust-light) 5%, transparent);
 }
 
 .mod-card.mod-is-external:hover {
-  background: rgba(209, 122, 77, 0.1);
+  background: color-mix(in srgb, var(--color-rust-light) 10%, transparent);
 }
 
-/* Harici kaynak rozeti */
-.mod-source-badge {
-  display: inline-block;
-  font-size: 9px;
-  background: var(--color-rust-light);
-  color: var(--color-void);
-  padding: 1px 6px;
-  border-radius: 2px;
-  margin-left: 6px;
-  font-weight: 600;
-  font-family: var(--font-mono);
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-  line-height: 1.3;
-  flex-shrink: 0;
-}
+/* Modun nereden geldiğini gösteren ikon. */
+.mod-source-icon { flex: none; width: 18px; height: 18px; color: var(--color-slate-500); }
+.mod-source-icon.is-active { color: var(--color-rust-light); }
+.mod-source-icon svg, .mod-source-icon img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.mod-is-dead .mod-source-icon { color: var(--color-red-400); }
 
-/* Çoklu Seçim Mod Kartı Görseli */
-.mod-card.mod-is-selected {
-  background: rgba(179, 93, 45, 0.12);
-  border-left-color: var(--color-rust);
-  box-shadow: inset 0 0 0 1px rgba(179, 93, 45, 0.25);
-}
+/* Aktif listede birlikte çalışmayan mod var. */
+.mod-conflict-badge { flex: none; width: 14px; height: 14px; color: var(--color-red-400); }
 
+/* Seçili kart: tek veya çoklu seçimde aynı görünür. */
+.mod-card.mod-is-selected,
 .mod-card.mod-is-selected:hover {
-  background: rgba(179, 93, 45, 0.18);
+  background: color-mix(in srgb, var(--color-rust) 24%, var(--color-steel));
+  border-color: var(--color-rust-light);
+  box-shadow: inset 3px 0 0 var(--color-rust-light);
 }
 
 /* Preset Sağlık Göstergesi Görünümü
@@ -1454,12 +1468,12 @@ body {
 }
 
 .shelf-search-input::placeholder {
-  color: rgba(100, 116, 139, 0.6);
+  color: color-mix(in srgb, var(--color-slate-500) 60%, transparent);
 }
 
 .shelf-search-input:focus {
-  border-color: rgba(179, 93, 45, 0.6);
-  background: rgba(30, 32, 40, 1);
+  border-color: color-mix(in srgb, var(--color-rust) 60%, transparent);
+  background: var(--color-slate-800);
 }
 
 .shelf-search-input::-webkit-search-cancel-button {
@@ -1485,7 +1499,7 @@ body {
   font-size: 8px;
   font-family: var(--font-mono);
   color: var(--color-rust-light);
-  border: 1px solid rgba(179, 93, 45, 0.4);
+  border: 1px solid color-mix(in srgb, var(--color-rust) 40%, transparent);
   padding: 1px 4px;
   border-radius: 2px;
 }
@@ -1495,8 +1509,8 @@ body {
    ======================================== */
 .settings-tab.active {
   border-left: 2px solid var(--color-rust);
-  background: rgba(179, 93, 45, 0.12);
-  color: #e8e8e8;
+  background: color-mix(in srgb, var(--color-rust) 12%, transparent);
+  color: var(--color-slate-100);
 }
 
 /* ========================================
@@ -1526,9 +1540,9 @@ body {
 .preset-import-btn {
   width: 100%;
   padding: 10px 12px;
-  background: #1c1917;
-  border: 1px solid rgba(179, 93, 45, 0.45);
-  color: #fdba74;
+  background: var(--color-slate-900);
+  border: 1px solid color-mix(in srgb, var(--color-rust) 45%, transparent);
+  color: var(--color-rust-light);
   font-family: var(--font-mono);
   font-size: 11px;
   font-weight: 700;
@@ -1538,13 +1552,13 @@ body {
   text-transform: uppercase;
 }
 .preset-import-btn:hover {
-  background: rgba(179, 93, 45, 0.15);
-  border-color: rgba(179, 93, 45, 0.7);
+  background: color-mix(in srgb, var(--color-rust) 15%, transparent);
+  border-color: color-mix(in srgb, var(--color-rust) 70%, transparent);
 }
 .preset-import-info {
   font-size: 11px;
   font-family: var(--font-mono);
-  color: #b0b5bd;
+  color: var(--color-slate-300);
   margin-top: 8px;
   line-height: 1.7;
   word-break: break-all;
@@ -1602,10 +1616,12 @@ input::selection {
 .mod-desc hr { border: 0; border-top: 1px solid var(--color-iron); margin: 8px 0; }
 .ws-desc blockquote,
 .mod-desc blockquote { border-left: 2px solid var(--color-rust); margin: 6px 0; padding-left: 8px; color: var(--color-text-muted); }
+.mod-desc,
+.ws-desc { white-space: pre-line; }
 .ws-desc h1,
-.mod-desc h1 { font-size: 15px; font-weight: 700; margin: 8px 0 4px; }
+.mod-desc h1 { font-size: 14px; font-weight: 700; margin: 14px 0 4px; }
 .ws-desc h2,
-.mod-desc h2 { font-size: 13px; font-weight: 700; margin: 8px 0 4px; }
+.mod-desc h2 { font-size: 13px; font-weight: 700; margin: 14px 0 4px; color: var(--color-slate-100); }
 .ws-desc h3,
 .mod-desc h3 { font-size: 12px; font-weight: 700; margin: 6px 0 3px; }
 .ws-desc code,
@@ -1622,7 +1638,7 @@ input::selection {
   bottom: 0;
   left: 0;
   z-index: var(--z-modal);
-  background: rgba(10, 11, 13, 0.92);
+  background: color-mix(in srgb, var(--color-void) 92%, transparent);
   display: flex;
   align-items: center;
   justify-content: center;

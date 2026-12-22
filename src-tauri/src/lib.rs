@@ -1,6 +1,7 @@
 mod child_env;
 pub mod data_store;
 pub mod mod_engine;
+mod log_doctor;
 mod path_detect;
 mod self_update;
 pub mod steamcmd;
@@ -8,9 +9,7 @@ pub mod steamworks_dl;
 pub mod workshop;
 
 use data_store::cache::CacheEngine;
-use data_store::profile::{ModProfile, ProfileStore};
 use mod_engine::xml_parser::{parse_mods_config_xml, ModMetadata, ModsConfig};
-use mod_engine::sorter::{ultimate_sort, CommunityRules};
 use mod_engine::orchestrator::write_mods_config_atomic;
 use mod_engine::fs_watcher::start_mods_config_watcher;
 use mod_engine::safe_path;
@@ -50,45 +49,26 @@ pub struct DetectedPaths {
 }
 
 // Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
-#[derive(serde::Serialize, serde::Deserialize)]
-pub struct ImportExportData {
-    pub rimworld_mods_path: String,
-    pub rimworld_config_path: String,
-    pub db_path: String,
-    pub profiles: Vec<ModProfile>,
-}
-
 /// Yeni sürümü indirip yerine koyar; yeniden başlatmayı arayüz `restart_app` ile yapar.
 #[tauri::command]
 async fn install_update(window: tauri::Window, version: String) -> Result<(), String> {
     self_update::install(window, version).await
 }
 
+/// Oyunun hata kayıtları (son oturum, önceki oturum, çökmeler), yeniden eskiye.
+#[tauri::command]
+async fn list_game_logs() -> Result<Vec<log_doctor::reports::Report>, String> {
+    tokio::task::spawn_blocking(log_doctor::reports::list).await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn analyze_game_log(id: String, mods: Vec<log_doctor::ModRef>) -> Result<log_doctor::Analysis, String> {
+    tokio::task::spawn_blocking(move || log_doctor::analyze_report(&id, &mods)).await.map_err(|e| e.to_string())?
+}
+
 #[tauri::command]
 fn restart_app(app: tauri::AppHandle) {
     app.restart();
-}
-
-#[tauri::command]
-async fn export_app_data(path: String, data: ImportExportData) -> Result<(), String> {
-    tokio::task::spawn_blocking(move || {
-        let file = std::fs::File::create(&path).map_err(|e| format!("Dosya oluşturulamadı: {}", e))?;
-        serde_json::to_writer_pretty(file, &data).map_err(|e| format!("JSON yazılamadı: {}", e))?;
-        Ok(())
-    })
-    .await
-    .map_err(|e| format!("Task join error: {}", e))?
-}
-
-#[tauri::command]
-async fn import_app_data(path: String) -> Result<ImportExportData, String> {
-    tokio::task::spawn_blocking(move || {
-        let file = std::fs::File::open(&path).map_err(|e| format!("Dosya açılamadı: {}", e))?;
-        let data: ImportExportData = serde_json::from_reader(file).map_err(|e| format!("JSON okunamadı: {}", e))?;
-        Ok(data)
-    })
-    .await
-    .map_err(|e| format!("Task join error: {}", e))?
 }
 
 #[tauri::command]
@@ -106,9 +86,14 @@ async fn write_text_file(path: String, content: String) -> Result<(), String> {
     let p = path.clone();
     tokio::task::spawn_blocking(move || {
         // IS-01: yalnız uygulama veri dizini veya ModsConfig.xml hedefi.
+        safe_path::ensure_app_data_dir();
         let target = safe_path::guarded_write_target(&p)?;
-        std::fs::write(&target, content)
-            .map_err(|e| format!("Dosya yazılamadı '{}': {}", target.display(), e))
+        let fail = |e: std::io::Error| format!("Dosya yazılamadı '{}': {}", target.display(), e);
+        // Yazım yarıda kesilirse eski dosya bozulmasın: yanına yaz, sonra yerine koy.
+        let mut tmp = target.clone().into_os_string();
+        tmp.push(".tmp");
+        std::fs::write(&tmp, content).map_err(fail)?;
+        std::fs::rename(&tmp, &target).map_err(fail)
     })
     .await
     .map_err(|e| format!("Task join error: {}", e))?
@@ -128,11 +113,12 @@ pub struct ScanProgressPayload {
     pub total: usize,
 }
 
-/// RimWorld resmî DLC paket kimlikleri (Core hariç).
-fn is_official_dlc_package_id(id: &str) -> bool {
+/// Oyunun `Data` klasöründeki resmî içerik: Core ve DLC'ler.
+fn is_official_package_id(id: &str) -> bool {
     matches!(
         id.trim().to_ascii_lowercase().as_str(),
-        "ludeon.rimworld.royalty"
+        "ludeon.rimworld"
+            | "ludeon.rimworld.royalty"
             | "ludeon.rimworld.ideology"
             | "ludeon.rimworld.biotech"
             | "ludeon.rimworld.anomaly"
@@ -170,6 +156,7 @@ async fn scan_mods(window: tauri::Window, mods_dir: String, db_path: String) -> 
     // Önizleme görselleri: ev dizini dışındaki (ör. D:\SteamLibrary) kütüphaneler de okunabilsin.
     let _ = tauri::Manager::asset_protocol_scope(&window).allow_directory(&mods_dir, true);
 
+    let scope = window.clone();
     let mods_dir_for_scan = mods_dir.clone();
     let db_path_for_scan = db_path.clone();
     let result = tokio::task::spawn_blocking(move || {
@@ -185,15 +172,16 @@ async fn scan_mods(window: tauri::Window, mods_dir: String, db_path: String) -> 
             }
         })?;
 
-        // Mods klasörünün kardeşi Data: resmî DLC'ler orada da durabilir.
+        // Mods klasörünün kardeşi Data: Core ve resmî DLC'ler oradadır.
         let mods_path = std::path::Path::new(&mods_dir_for_scan);
         if let Some(game_root) = mods_path.parent() {
             let data_dir = game_root.join("Data");
             if data_dir.is_dir() {
+                let _ = tauri::Manager::asset_protocol_scope(&scope).allow_directory(&data_dir, true);
                 match engine.scan_directory(&data_dir) {
                     Ok(extra_mods) => {
                         for extra in extra_mods {
-                            if !is_official_dlc_package_id(&extra.package_id) {
+                            if !is_official_package_id(&extra.package_id) {
                                 continue;
                             }
                             let already = scanned
@@ -211,6 +199,13 @@ async fn scan_mods(window: tauri::Window, mods_dir: String, db_path: String) -> 
             }
         }
 
+        let game_version = mods_path
+            .parent()
+            .and_then(|root| std::fs::read_to_string(root.join("Version.txt")).ok())
+            .and_then(|raw| mod_engine::xml_parser::minor_version(&raw));
+        for m in &mut scanned {
+            m.resolve_version(game_version.as_deref());
+        }
         Ok(scanned)
     })
     .await
@@ -224,32 +219,10 @@ async fn scan_mods(window: tauri::Window, mods_dir: String, db_path: String) -> 
     result
 }
 
-/// Command to run the advanced community and topological sort.
+/// Aktif listeyi bağımlılık, About.xml ve topluluk kurallarına göre sıralar.
 #[tauri::command]
-async fn sort_mods(
-    mods: Vec<ModMetadata>,
-    community_rules: Option<CommunityRules>,
-) -> Result<Vec<ModMetadata>, String> {
-    tokio::task::spawn_blocking(move || {
-        ultimate_sort(mods, community_rules.as_ref())
-    })
-    .await
-    .map_err(|e| format!("Task join error: {}", e))?
-}
-
-/// Command to sort mods using RimSort 4-Tier + Kahn's Algorithm.
-#[tauri::command]
-fn sort_mods_rimworld(
-    active_package_ids: Vec<String>,
-    deps_graph: std::collections::HashMap<String, Vec<String>>,
-    rev_deps_graph: std::collections::HashMap<String, Vec<String>>,
-) -> Result<Vec<String>, String> {
-    // Aktif sıra korunur: bağımsız modlar mevcut listedeki yerini korur.
-    crate::mod_engine::orchestrator::sort_rimworld_mods(
-        &active_package_ids,
-        &deps_graph,
-        &rev_deps_graph,
-    )
+fn sort_mods_rimworld(mods: Vec<mod_engine::sorter::SortMod>) -> mod_engine::sorter::SortResult {
+    mod_engine::community_rules::with_rules(|rules| mod_engine::sorter::sort(&mods, rules))
 }
 
 /// Command to read ModsConfig.xml.
@@ -268,26 +241,6 @@ async fn read_mods_config(path: String) -> Result<ModsConfig, String> {
 async fn save_mods_config(path: String, config: ModsConfig) -> Result<(), String> {
     tokio::task::spawn_blocking(move || {
         write_mods_config_atomic(&path, &config)
-    })
-    .await
-    .map_err(|e| format!("Task join error: {}", e))?
-}
-
-/// Command to load a mod profile from JSON.
-#[tauri::command]
-async fn load_profile(path: String) -> Result<ModProfile, String> {
-    tokio::task::spawn_blocking(move || {
-        ProfileStore::load_profile(&path)
-    })
-    .await
-    .map_err(|e| format!("Task join error: {}", e))?
-}
-
-/// Command to save a mod profile to JSON.
-#[tauri::command]
-async fn save_profile(path: String, profile: ModProfile) -> Result<(), String> {
-    tokio::task::spawn_blocking(move || {
-        ProfileStore::save_profile(&path, &profile)
     })
     .await
     .map_err(|e| format!("Task join error: {}", e))?
@@ -372,17 +325,15 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             install_update,
             restart_app,
+            list_game_logs,
+            analyze_game_log,
             scan_mods,
             scan_mods_from_path,
-            sort_mods,
             sort_mods_rimworld,
+            mod_engine::community_rules::load_community_rules,
             read_mods_config,
             save_mods_config,
-            load_profile,
-            save_profile,
             detect_rimworld_paths,
-            export_app_data,
-            import_app_data,
             read_text_file,
             write_text_file,
             steamcmd_resolve,
@@ -398,7 +349,6 @@ pub fn run() {
             workshop_versions,
             workshop_resolve,
             translate_text,
-            validate_sorting,
             launch_game,
             delete_mod,
             move_mod_to_rimworld,
@@ -686,14 +636,10 @@ fn parse_mod_about_xml_quick(xml_path: &std::path::Path, mod_dir: &std::path::Pa
             preview_path: preview_path.clone(),
             supported_versions,
             dependencies,
-            dependency_workshop_ids: Default::default(),
-            dependency_names: Default::default(),
-            load_before: Vec::new(),
-            load_after: Vec::new(),
             dir_path: mod_dir.to_string_lossy().to_string(),
             is_dead: false,
             is_dlc: false,
-            is_external: false,
+            ..Default::default()
         });
     }
 
@@ -707,14 +653,10 @@ fn parse_mod_about_xml_quick(xml_path: &std::path::Path, mod_dir: &std::path::Pa
         preview_path: preview_path.clone(),
         supported_versions,
         dependencies,
-        dependency_workshop_ids: Default::default(),
-        dependency_names: Default::default(),
-        load_before: Vec::new(),
-        load_after: Vec::new(),
         dir_path: mod_dir.to_string_lossy().to_string(),
         is_dead: false,
         is_dlc: false,
-        is_external: false,
+        ..Default::default()
     })
 }
 
@@ -746,23 +688,3 @@ fn move_mod_to_rimworld(source_path: String, target_dir: String) -> Result<Strin
     Ok(destination.to_string_lossy().to_string())
 }
 
-#[tauri::command]
-async fn validate_sorting(mods: Vec<ModMetadata>) -> Result<bool, String> {
-   tokio::task::spawn_blocking(move || {
-       // Simple validation: if ultimate_sort produces the same order, it's valid.
-       // In a real scenario, we'd check for cycles or missing deps.
-        let sorted = ultimate_sort(mods.clone(), None)?; // ultimate_sort zaten Result döndürüyor, '?' ile Err durumunu yay
-        if sorted.len() != mods.len() {
-            return Ok(false);
-        }
-        
-        for (i, mod_a) in sorted.iter().enumerate() {
-            if mod_a.package_id != mods[i].package_id { // mod_a zaten &ModMetadata
-                return Ok(false);
-            }
-        }
-        Ok(true)
-   })
-   .await
-   .map_err(|e| format!("Task join error: {}", e))?
-}

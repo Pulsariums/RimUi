@@ -1,7 +1,6 @@
 use std::fs::{self, File};
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::collections::{HashMap, HashSet};
 use crate::mod_engine::xml_parser::{parse_mods_config_xml, ModsConfig};
 
 /// XML metin düğümü/öznitelik değerine girecek tüm değerleri kaçırır.
@@ -201,73 +200,4 @@ pub fn write_mods_config_atomic<P: AsRef<Path>>(
     }
 
     Ok(())
-}
-
-/// RimWorld 4-Tier mantığına göre modları sırala
-///
-/// Bu fonksiyon mevcut sort_mods() fonksiyonuna alternatif olarak
-/// RimSort'un 4-Tier + Kahn's Algorithm mantığını kullanır.
-pub fn sort_rimworld_mods(
-    active_package_ids: &[String],
-    deps_graph: &HashMap<String, Vec<String>>,
-    rev_deps_graph: &HashMap<String, Vec<String>>,
-) -> Result<Vec<String>, String> {
-    // Sıralı dilim aynen korunur; küme yalnız üyelik kontrolü için kurulur.
-    let active_set: HashSet<String> = active_package_ids.iter().cloned().collect();
-
-    // Mevcut aktif mod ID'lerini al
-    println!(
-        "RimWorld sort başlatılıyor: {} aktif mod, {} bağımlılık",
-        active_set.len(),
-        deps_graph.len()
-    );
-
-    match crate::mod_engine::sorter::rimworld_sort(
-        &active_set,
-        active_package_ids,
-        deps_graph,
-        rev_deps_graph,
-    ) {
-        Ok(sorted_ids) => {
-            println!("RimWorld sort başarıyla tamamlandı: {} mod sıralandı", sorted_ids.len());
-            Ok(sorted_ids)
-        }
-        Err(problems) => {
-            // sorter iki tür problem döndürür:
-            //  - gerçek döngü kenarları: (from, to)
-            //  - küme doğrulama işaretleri: ("eksik"|"fazla"|"mukerrer", id)
-            let mut missing: Vec<String> = Vec::new();
-            let mut extra: Vec<String> = Vec::new();
-            let mut duplicated: Vec<String> = Vec::new();
-            let mut cycle_desc: Vec<String> = Vec::new();
-            for (from, to) in problems {
-                match from.as_str() {
-                    "eksik" => missing.push(to),
-                    "fazla" => extra.push(to),
-                    "mukerrer" => duplicated.push(to),
-                    _ => cycle_desc.push(format!("{} → {}", from, to)),
-                }
-            }
-
-            if !missing.is_empty() || !extra.is_empty() || !duplicated.is_empty() {
-                eprintln!(
-                    "RimWorld sort doğrulaması başarısız: eksik {:?}, fazla {:?}, mükerrer {:?}",
-                    missing, extra, duplicated
-                );
-                return Err(format!(
-                    "Sıralama doğrulaması başarısız; ModsConfig.xml yazılmadı. Eksik: [{}], Fazla: [{}], Mükerrer: [{}]",
-                    missing.join(", "),
-                    extra.join(", "),
-                    duplicated.join(", ")
-                ));
-            }
-
-            eprintln!("RimWorld sort başarısız: döngü tespit edildi: {:?}", cycle_desc);
-            Err(format!(
-                "Mod bağımlılıklarında döngü tespit edildi ({} adet). Döngüler: [{}]",
-                cycle_desc.len(),
-                cycle_desc.join(", ")
-            ))
-        }
-    }
 }

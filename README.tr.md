@@ -29,7 +29,10 @@ RimUI yeni sürümü açılışta ve Ayarlar → Hakkında bölümünde denetler
 - **İki raf** — Kütüphane (pasif) ↔ aktif yükleme sırası; bırakma aralığını gösteren turuncu çizgiyle sürükle-bırak.
 - **Arama ve filtreler** — tam metin arama, kaynak filtresi (Tümü / Atölye / Yerel / Harici / DLC / Ölü), RimWorld sürüm filtresi; yükleme sırası, ad, yazar, son değişiklik veya bağımlılık sayısına göre sıralama.
 - **Profiller (presetler)** — oluştur, kaydet, uygula, çoğalt, yeniden adlandır, sil; çalışma kopyası Default'tan ayrı tutulur; RimSort `.rmod`, RimPy `.json`, `ModsConfig.xml` veya `.txt` içe/dışa aktarma.
-- **Bağımlılık bilinçli sıralama** — RimSort 4 aşamalı sıralama + topolojik sıralama; kararlı ve deterministik sonuç, döngü tespiti.
+- **Kurallara göre sıralama** — modların kuralları (`About.xml`), RimSort topluluk kuralları ve bağımlılıklar tek grafta çözülür; doğru liste değişmez, çelişen kural atlanır.
+- **Kaydet ve Başlat** — Default oyunun kendi listesidir, yalnız kaydedince değişir; preset'ler her değişikliği kendisi kaydeder. Başlat sıralar, kaydeder ve oyunu açar.
+- **Hata kayıtları** — RimWorld günlüklerini okur, sorumlu modları gösterir ve sorunu açıklar.
+- **Beş tema** — mavi, grafit, orman, kâğıt ve buz.
 - **Sıralamayı doğrula** — başarı toast'ı; eksik bağımlılık penceresi kütüphanedekileri aktifleştirir, kalanları Atölye'den indirir (DLC etiketi dahil); döngü hataları; sıra ihlallerinde SORT önerisi.
 - **Geri Al / İleri Al** — kalıcı geçmiş, varsayılan 30 adım.
 - **Steam Atölye** — arama (boş aramada trend), filtreler, önbelleklenmiş detaylar, tekerlek zoom ve sürüklemeli galeri lightbox'ı, toplu kuyruk, 1–100 eşzamanlı indirme (varsayılan 3), güncelleme sekmesi.

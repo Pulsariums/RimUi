@@ -1,0 +1,174 @@
+import { invoke } from "@tauri-apps/api/core";
+import { i18n } from "../../services/i18nService";
+import { ModService } from "../../services/modService";
+import { settingsStore } from "../../store/settingsStore";
+import { normalizeModId } from "../../utils/modId";
+
+interface Report {
+  id: string;
+  kind: "current" | "previous" | "crash";
+  modified_ms: number;
+  size: number;
+}
+
+interface Issue {
+  kind: string;
+  message: string;
+  detail: string;
+  count: number;
+  mods: string[];
+}
+
+interface Suspect {
+  id: string;
+  name: string;
+  installed: boolean;
+  kinds: string[];
+  count: number;
+}
+
+interface Analysis {
+  game_version: string | null;
+  truncated: boolean;
+  suspects: Suspect[];
+  issues: Issue[];
+}
+
+function el<K extends keyof HTMLElementTagNameMap>(tag: K, className: string, text = ""): HTMLElementTagNameMap[K] {
+  const node = document.createElement(tag);
+  node.className = className;
+  node.textContent = text;
+  return node;
+}
+
+const formatDate = (ms: number): string =>
+  new Date(ms).toLocaleString(i18n.getCurrentLang(), { dateStyle: "medium", timeStyle: "short" });
+
+const formatSize = (bytes: number): string =>
+  bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
+
+/** Ayarlar > Hatalar: oyunun hata kayıtlarını listeler, seçileni çözümleyip sorumlu modları açıklar. */
+export async function renderReports(host: HTMLElement): Promise<void> {
+  // Sekme değişirse geç gelen sonuç başka sayfaya yazılmaz.
+  const page = el("div", "");
+  host.replaceChildren(page);
+  await showList(page);
+}
+
+function header(title: string): HTMLElement {
+  return el("h2", "report-title", title);
+}
+
+async function showList(page: HTMLElement): Promise<void> {
+  const body = el("div", "report-list");
+  page.replaceChildren(header(i18n.t("reports_title")), el("p", "report-hint", i18n.t("reports_hint")), body);
+  let reports: Report[];
+  try {
+    reports = await invoke<Report[]>("list_game_logs");
+  } catch (err) {
+    body.append(el("p", "report-empty", String(err)));
+    return;
+  }
+  if (reports.length === 0) {
+    body.append(el("p", "report-empty", i18n.t("reports_empty")));
+    return;
+  }
+  for (const report of reports) {
+    const row = el("button", "report-row");
+    row.type = "button";
+    row.dataset.kind = report.kind;
+    row.append(
+      el("span", "report-row-kind", i18n.t(`reports_kind_${report.kind}`)),
+      el("span", "report-row-date", formatDate(report.modified_ms)),
+      el("span", "report-row-size", formatSize(report.size))
+    );
+    row.addEventListener("click", () => void showAnalysis(page, report));
+    body.append(row);
+  }
+}
+
+/** Şüpheliler yalnız o an etkin modlar arasından aranır; liste okunamazsa hepsine bakılır. */
+async function activeMods(): Promise<{ package_id: string; name: string; dir_path: string }[]> {
+  const s = settingsStore.getSettings();
+  if (!s.rimworld_mods_path || !s.db_path) return [];
+  const mods = await ModService.scanMods(s.rimworld_mods_path, s.db_path);
+  const active = s.rimworld_config_path
+    ? await ModService.readModsConfig(s.rimworld_config_path).then(c => new Set(c.active_mods.map(normalizeModId)), () => null)
+    : null;
+  return mods
+    .filter(m => !m.isDlc && !m.isDead && m.dir_path && (!active || active.size <= 1 || active.has(normalizeModId(m.package_id))))
+    .map(({ package_id, name, dir_path }) => ({ package_id, name, dir_path }));
+}
+
+async function showAnalysis(page: HTMLElement, report: Report): Promise<void> {
+  const back = el("button", "report-back", `← ${i18n.t("reports_back")}`);
+  back.type = "button";
+  back.addEventListener("click", () => void showList(page));
+  const body = el("div", "report-body");
+  body.append(el("p", "report-hint", i18n.t("reports_working")));
+  page.replaceChildren(back, header(`${i18n.t(`reports_kind_${report.kind}`)} · ${formatDate(report.modified_ms)}`), body);
+
+  let result: Analysis;
+  try {
+    result = await invoke<Analysis>("analyze_game_log", { id: report.id, mods: await activeMods() });
+  } catch (err) {
+    body.replaceChildren(el("p", "report-empty", String(err)));
+    return;
+  }
+
+  const facts = [
+    result.game_version ? `RimWorld ${result.game_version}` : "",
+    i18n.t("reports_issue_count").replace("{n}", String(result.issues.length)),
+    result.truncated ? i18n.t("reports_truncated") : ""
+  ].filter(Boolean);
+  body.replaceChildren(el("p", "report-hint", facts.join(" · ")));
+  if (result.issues.length === 0) {
+    body.append(el("p", "report-empty", i18n.t("reports_clean")));
+    return;
+  }
+
+  // Bir moda bağlanamayan ama oyunu durduran nedenler (bellek, disk, ekran kartı…) başta durur.
+  const blocking = ["mods_reset", "memory", "disk", "graphics", "native_crash"];
+  const general = result.issues.filter(i => i.mods.length === 0);
+  const fatal = general.filter(i => blocking.includes(i.kind));
+  for (const kind of new Set(fatal.map(i => i.kind))) {
+    body.append(card(i18n.t(`issue_${kind}`), "", [kind], fatal.filter(i => i.kind === kind)));
+  }
+
+  if (result.suspects.length > 0) body.append(el("h3", "report-section", i18n.t("reports_suspects")));
+  for (const s of result.suspects) {
+    const note = s.installed ? "" : i18n.t("reports_not_installed");
+    body.append(card(s.name, note, s.kinds, result.issues.filter(i => i.mods.includes(s.id))));
+  }
+
+  const rest = general.filter(i => !blocking.includes(i.kind));
+  if (rest.length > 0) body.append(el("h3", "report-section", i18n.t("reports_unassigned")));
+  for (const kind of new Set(rest.map(i => i.kind))) {
+    body.append(card(i18n.t(`issue_${kind}`), "", [kind], rest.filter(i => i.kind === kind)));
+  }
+}
+
+/** Başlık, her hata türünün açıklaması ve istenirse açılan ham kayıt. */
+function card(title: string, note: string, kinds: string[], issues: Issue[]): HTMLElement {
+  const box = el("section", "report-card");
+  const head = el("div", "report-card-head");
+  const total = issues.reduce((sum, i) => sum + i.count, 0);
+  head.append(el("strong", "report-card-name", title));
+  if (note) head.append(el("span", "report-card-note", note));
+  head.append(el("span", "report-card-count", i18n.t("reports_times").replace("{n}", String(total))));
+  box.append(head);
+
+  for (const kind of kinds) {
+    const line = el("p", "report-card-text");
+    const name = i18n.t(`issue_${kind}`);
+    if (name !== title) line.append(el("b", "", `${name}. `));
+    line.append(i18n.t(`issue_${kind}_help`));
+    box.append(line);
+  }
+
+  const raw = el("details", "report-raw");
+  raw.append(el("summary", "", i18n.t("reports_show_raw").replace("{n}", String(issues.length))));
+  for (const issue of issues.slice(0, 20)) raw.append(el("pre", "", issue.detail || issue.message));
+  box.append(raw);
+  return box;
+}

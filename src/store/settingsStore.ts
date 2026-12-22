@@ -1,4 +1,5 @@
 import { AppSettings, ExtraModSource } from "../types";
+import { applyAppearance } from "../ui/appearance";
 import { Toast } from "../components/shared/Toast";
 
 type Listener<T> = (data: T) => void;
@@ -40,11 +41,6 @@ const MIGRATIONS: Record<number, (s: AppSettings) => void> = {
   }
 };
 
-export function applyFontPreference(font?: string): void {
-  const value = font === "system" || font === "mono" ? font : "inter";
-  document.documentElement.dataset.font = value;
-}
-
 class SettingsStore {
   private settings: AppSettings = {
     schemaVersion: CURRENT_SCHEMA_VERSION,
@@ -69,7 +65,7 @@ class SettingsStore {
 
   constructor() {
     this.loadFromLocalStorage();
-    applyFontPreference(this.settings.font);
+    applyAppearance(this.settings);
   }
 
   public subscribe(listener: Listener<AppSettings>) {
@@ -119,7 +115,7 @@ class SettingsStore {
     }
 
     this.settings = merged;
-    applyFontPreference(this.settings.font);
+    applyAppearance(this.settings);
     changed.forEach(key => this.dirtyFields.delete(key));
     this.notify();
   }
@@ -234,7 +230,7 @@ class SettingsStore {
     }
 
     this.settings = merged;
-    applyFontPreference(this.settings.font);
+    applyAppearance(this.settings);
 
     if (conflict) {
       console.warn("[settingsStore] Ayar çakışması: yerel kirli alanlar korundu.");

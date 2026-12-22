@@ -138,6 +138,15 @@ pub struct CacheEngine {
     conn: Connection,
 }
 
+/// Tek kolonda tutulan ek yükleme kuralları.
+#[derive(serde::Serialize, serde::Deserialize, Default)]
+#[serde(default)]
+struct ExtraRules {
+    incompatible_with: Vec<String>,
+    dependency_alternatives: std::collections::HashMap<String, Vec<String>>,
+    by_version: std::collections::HashMap<String, crate::mod_engine::xml_parser::VersionRules>,
+}
+
 impl CacheEngine {
     pub fn new<P: AsRef<Path>>(db_path: P) -> Result<Self, String> {
         let path = db_path.as_ref();
@@ -205,7 +214,8 @@ impl CacheEngine {
             ensure_text_column(&conn, "mod_cache", "dependency_workshop_ids", "'{}'")?;
         let names_col_added =
             ensure_text_column(&conn, "mod_cache", "dependency_names", "'{}'")?;
-        if workshop_col_added || names_col_added {
+        let rules_col_added = ensure_text_column(&conn, "mod_cache", "extra_rules", "'{}'")?;
+        if workshop_col_added || names_col_added || rules_col_added {
             conn.execute("UPDATE mod_cache SET modified_time = 0", [])
                 .map_err(|e| format!("Cache tazelik imzaları sıfırlanamadı: {}", e))?;
         }
@@ -224,29 +234,31 @@ impl CacheEngine {
     pub fn get_mod(&self, package_id: &str, current_signature: u64) -> Option<ModMetadata> {
         let mut warnings = Vec::new();
         let result =
-            self.get_mod_with_warnings(package_id, current_signature, &mut warnings);
+            self.find_row("package_id", &package_id.trim().to_lowercase(), current_signature, &mut warnings);
         for warning in warnings {
             eprintln!("[cache warning] {}", warning);
         }
         result
     }
 
-    fn get_mod_with_warnings(
+    /// `column` sabit bir kolon adıdır, `value` parametre olarak bağlanır.
+    fn find_row(
         &self,
-        package_id: &str,
+        column: &str,
+        value: &str,
         current_signature: u64,
         warnings: &mut Vec<String>,
     ) -> Option<ModMetadata> {
         let mut stmt = self
             .conn
-            .prepare(
-                "SELECT package_id, name, author, version, description, url, preview_path, supported_versions, dependencies, load_after, load_before, dependency_workshop_ids, dependency_names, dir_path, modified_time
-                 FROM mod_cache WHERE package_id = ?",
-            )
+            .prepare(&format!(
+                "SELECT package_id, name, author, version, description, url, preview_path, supported_versions, dependencies, load_after, load_before, dependency_workshop_ids, dependency_names, dir_path, modified_time, extra_rules
+                 FROM mod_cache WHERE {column} = ?"
+            ))
             .ok()?;
 
         let mut rows = stmt
-            .query(params![package_id.trim().to_lowercase()])
+            .query(params![value])
             .ok()?;
         let row = rows.next().ok()??;
 
@@ -284,6 +296,7 @@ impl CacheEngine {
         let dependency_names =
             decode_json_map(&dependency_names_raw, &cached_package_id, "dependency_names");
 
+        let extra: ExtraRules = serde_json::from_str(&row.get::<_, String>(15).ok()?).ok()?;
         let dir_path: String = row.get(13).ok()?;
         let cached_preview: String = row.get(6).ok()?;
         let preview_path = if cached_preview.is_empty() {
@@ -313,6 +326,9 @@ impl CacheEngine {
             dependency_names,
             load_after,
             load_before,
+            incompatible_with: extra.incompatible_with,
+            dependency_alternatives: extra.dependency_alternatives,
+            by_version: extra.by_version,
             dir_path,
             is_dead: false,
             is_dlc: false,
@@ -325,98 +341,11 @@ impl CacheEngine {
     pub fn get_mod_by_path(&self, dir_path: &str, current_signature: u64) -> Option<ModMetadata> {
         let mut warnings = Vec::new();
         let result =
-            self.get_mod_by_path_with_warnings(dir_path, current_signature, &mut warnings);
+            self.find_row("dir_path", dir_path, current_signature, &mut warnings);
         for warning in warnings {
             eprintln!("[cache warning] {}", warning);
         }
         result
-    }
-
-    fn get_mod_by_path_with_warnings(
-        &self,
-        dir_path: &str,
-        current_signature: u64,
-        warnings: &mut Vec<String>,
-    ) -> Option<ModMetadata> {
-        let mut stmt = self
-            .conn
-            .prepare(
-                "SELECT package_id, name, author, version, description, url, preview_path, supported_versions, dependencies, load_after, load_before, dependency_workshop_ids, dependency_names, dir_path, modified_time
-                 FROM mod_cache WHERE dir_path = ?",
-            )
-            .ok()?;
-
-        let mut rows = stmt.query(params![dir_path]).ok()?;
-        let row = rows.next().ok()??;
-
-        let db_signature: i64 = row.get(14).ok()?;
-        if db_signature as u64 != current_signature {
-            return None;
-        }
-
-        let cached_package_id: String = row.get(0).ok()?;
-        let supported_versions_raw: String = row.get(7).ok()?;
-        let dependencies_raw: String = row.get(8).ok()?;
-        let load_after_raw: String = row.get(9).ok()?;
-        let load_before_raw: String = row.get(10).ok()?;
-        let dependency_workshop_ids_raw: String = row.get(11).ok()?;
-        let dependency_names_raw: String = row.get(12).ok()?;
-
-        let supported_versions = decode_json_list(
-            &supported_versions_raw,
-            &cached_package_id,
-            "supported_versions",
-            warnings,
-        )?;
-        let dependencies =
-            decode_json_list(&dependencies_raw, &cached_package_id, "dependencies", warnings)?;
-        let load_after =
-            decode_json_list(&load_after_raw, &cached_package_id, "load_after", warnings)?;
-        let load_before =
-            decode_json_list(&load_before_raw, &cached_package_id, "load_before", warnings)?;
-
-        let dependency_workshop_ids = decode_json_map(
-            &dependency_workshop_ids_raw,
-            &cached_package_id,
-            "dependency_workshop_ids",
-        );
-        let dependency_names =
-            decode_json_map(&dependency_names_raw, &cached_package_id, "dependency_names");
-
-        let cached_dir_path: String = row.get(13).ok()?;
-        let cached_preview: String = row.get(6).ok()?;
-        let preview_path = if cached_preview.is_empty() {
-            find_preview_path(&cached_dir_path)
-        } else {
-            cached_preview
-        };
-
-        let cached_name: String = row.get(1).ok()?;
-        if cached_name.trim().is_empty() {
-            // Eski DLC cache kayıtlarında ad boştu; About.xml'den fallback
-            // ad üretmek için satırı cache miss say.
-            return None;
-        }
-
-        Some(ModMetadata {
-            package_id: cached_package_id,
-            name: cached_name,
-            author: row.get(2).ok()?,
-            version: row.get(3).ok()?,
-            description: row.get(4).ok()?,
-            url: row.get(5).ok()?,
-            preview_path,
-            supported_versions,
-            dependencies,
-            dependency_workshop_ids,
-            dependency_names,
-            load_after,
-            load_before,
-            dir_path: cached_dir_path,
-            is_dead: false,
-            is_dlc: false,
-            is_external: false,
-        })
     }
 
     /// Saves or updates the metadata in the cache DB.
@@ -434,10 +363,17 @@ impl CacheEngine {
         let dependency_names = serde_json::to_string(&metadata.dependency_names)
             .map_err(|e| format!("dependency_names serileştirilemedi: {}", e))?;
 
+        let extra_rules = serde_json::to_string(&ExtraRules {
+            incompatible_with: metadata.incompatible_with.clone(),
+            dependency_alternatives: metadata.dependency_alternatives.clone(),
+            by_version: metadata.by_version.clone(),
+        })
+        .map_err(|e| format!("extra_rules serileştirilemedi: {}", e))?;
+
         self.conn.execute(
             "INSERT OR REPLACE INTO mod_cache
-             (package_id, name, author, version, description, url, preview_path, supported_versions, dependencies, load_after, load_before, dependency_workshop_ids, dependency_names, dir_path, modified_time)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+             (package_id, name, author, version, description, url, preview_path, supported_versions, dependencies, load_after, load_before, dependency_workshop_ids, dependency_names, dir_path, modified_time, extra_rules)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             params![
                 metadata.package_id.to_lowercase(),
                 metadata.name,
@@ -453,7 +389,8 @@ impl CacheEngine {
                 dependency_workshop_ids,
                 dependency_names,
                 metadata.dir_path,
-                signature as i64
+                signature as i64,
+                extra_rules
             ],
         )
         .map_err(|e| format!("SQLite cache save error: {}", e))?;
@@ -541,7 +478,7 @@ impl CacheEngine {
 
             // ÖNCE: dir_path, About.xml imzasıyla birlikte cache'te ara (XML parse'ına gerek yok)
             if let Some(cached) =
-                self.get_mod_by_path_with_warnings(&dir_path_str, signature, &mut report.warnings)
+                self.find_row("dir_path", &dir_path_str, signature, &mut report.warnings)
             {
                 report.mods.push(cached);
                 progress(done + 1, total);

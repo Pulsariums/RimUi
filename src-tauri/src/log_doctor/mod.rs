@@ -1,0 +1,580 @@
+//! Hata kaydı çözümleyici: kayıttaki hataları türlere ayırır ve sorumlu modu bulur.
+//!
+//! Eşleme kanıta dayanır; sırasıyla: hatadaki dosya yolu, `[Mod Adı]` ön eki, yığındaki
+//! sınıfı tanımlayan DLL ve eksik içeriği isteyen XML. Kanıt yoksa mod adı verilmez.
+
+mod dotnet;
+pub mod reports;
+
+use regex::Regex;
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::path::{Path, PathBuf};
+
+const MAX_ISSUES: usize = 200;
+const MAX_STACK_LINES: usize = 60;
+const MAX_FILE_BYTES: u64 = 64 * 1024 * 1024;
+/// Aynı sınıfı bundan çok mod tanımlıyorsa ortak kütüphanedir; suçlu gösterilmez.
+const MAX_SHARED_TYPE: usize = 2;
+
+/// Oyunun, motorun ve ortak kütüphanelerin kök ad alanları.
+const GAME_NAMESPACES: [&str; 22] = [
+    "Verse", "RimWorld", "UnityEngine", "UnityEngineInternal", "Unity", "System", "Mono", "MonoMod", "HarmonyLib",
+    "Harmony", "HarmonyMod", "Ludeon", "LudeonTK", "Steamworks", "Microsoft", "TMPro", "NVorbis", "NAudio",
+    "DelaunatorSharp", "KTrie", "Iced", "RuntimeAudioClipLoader",
+];
+
+/// Önem sırasıyla (küçük olan önce gösterilir).
+#[derive(serde::Serialize, Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[serde(rename_all = "snake_case")]
+pub enum Kind {
+    /// Oyun yüklenemedi ve mod listesini sıfırladı.
+    ModsReset,
+    Memory,
+    Disk,
+    Graphics,
+    NativeCrash,
+    /// Mod bu oyun sürümünün kodunu bulamıyor.
+    Outdated,
+    MissingLibrary,
+    Startup,
+    Patch,
+    Xml,
+    MissingContent,
+    Runtime,
+    /// Kayıt dosyası artık olmayan içeriği istiyor.
+    Save,
+    Texture,
+}
+
+impl Kind {
+    fn weight(self) -> u32 {
+        match self {
+            Kind::ModsReset | Kind::Memory | Kind::Disk | Kind::Graphics | Kind::NativeCrash => 100,
+            Kind::Outdated | Kind::MissingLibrary | Kind::Startup => 40,
+            Kind::Runtime | Kind::Patch | Kind::Xml => 12,
+            Kind::MissingContent => 6,
+            Kind::Save | Kind::Texture => 1,
+        }
+    }
+}
+
+#[derive(serde::Deserialize, Clone, Debug)]
+pub struct ModRef {
+    pub package_id: String,
+    pub name: String,
+    pub dir_path: String,
+}
+
+#[derive(serde::Serialize, Clone, Debug)]
+pub struct Issue {
+    pub kind: Kind,
+    pub message: String,
+    pub detail: String,
+    pub count: u32,
+    /// Sorumlu modların paket kimlikleri.
+    pub mods: Vec<String>,
+}
+
+#[derive(serde::Serialize, Clone, Debug)]
+pub struct Suspect {
+    /// Paket kimliği; mod kurulu değilse koddaki kök ad alanı.
+    pub id: String,
+    pub name: String,
+    pub installed: bool,
+    pub score: u32,
+    pub kinds: Vec<Kind>,
+    pub count: u32,
+}
+
+#[derive(serde::Serialize, Clone, Debug)]
+pub struct Analysis {
+    pub game_version: Option<String>,
+    pub truncated: bool,
+    pub suspects: Vec<Suspect>,
+    pub issues: Vec<Issue>,
+}
+
+fn classify(line: &str) -> Option<Kind> {
+    let has = |needles: &[&str]| needles.iter().any(|n| line.contains(n));
+    if line.starts_with(char::is_whitespace) || line.starts_with("at ") || line.starts_with("- ") || line.starts_with("---") {
+        return None;
+    }
+    if has(&["Resetting mods config"]) {
+        return Some(Kind::ModsReset);
+    }
+    if has(&["Out of memory", "Could not allocate memory", "OutOfMemoryException", "out of memory!"]) {
+        return Some(Kind::Memory);
+    }
+    if has(&["Disk full", "not enough space on the disk", "No space left on device"]) {
+        return Some(Kind::Disk);
+    }
+    if has(&["DXGI_ERROR_DEVICE", "device removed", "Device removed", "Failed to present D3D11", "D3D error was 80070005", "D3D error was 887a"]) {
+        return Some(Kind::Graphics);
+    }
+    if line.starts_with("Crash!!!") || has(&["Native Crash Reporting", "Caught fatal signal", "Unhandled Exception: 0x", "caused an Access Violation"]) {
+        return Some(Kind::NativeCrash);
+    }
+    if has(&["Could not load file or assembly"]) {
+        return Some(Kind::MissingLibrary);
+    }
+    if has(&["TypeLoadException", "MissingMethodException", "MissingFieldException", "MissingMemberException"]) {
+        return Some(Kind::Outdated);
+    }
+    if has(&["Error in static constructor of", "Error while instantiating a mod", "The type initializer for", "StaticConstructorOnStartupUtility.CallAll"]) {
+        return Some(Kind::Startup);
+    }
+    if line.contains("Patch operation") && line.contains("failed") {
+        return Some(Kind::Patch);
+    }
+    if line.starts_with("Could not load reference to ") || line.starts_with("SaveableFromNode exception") {
+        return Some(Kind::Save);
+    }
+    if line.contains("Could not load UnityEngine.") || line.starts_with("Failed to find any textures at") {
+        return Some(Kind::Texture);
+    }
+    if has(&["Could not resolve cross-reference", "Could not find type named", "Could not find a type named", "Could not find parent node named"])
+        || (line.starts_with("Failed to find ") && line.contains(" named "))
+    {
+        return Some(Kind::MissingContent);
+    }
+    if line.starts_with("XML error") || line.starts_with("XML format error") || line.starts_with("XML ")
+        || line.starts_with("Exception reading ") || line.contains("doesn't correspond to any field in type") || line.contains("XmlException")
+    {
+        return Some(Kind::Xml);
+    }
+    if line.starts_with("Config error in ") {
+        return Some(Kind::Xml);
+    }
+    let exception = line.find("Exception").is_some_and(|i| {
+        let after = &line[i + "Exception".len()..];
+        after.is_empty() || after.starts_with([':', ' ']) || line.starts_with("Exception")
+    });
+    (exception || line.starts_with("Error ")).then_some(Kind::Runtime)
+}
+
+/// Kurulu modların kanıt dizini.
+struct ModIndex {
+    types: HashMap<String, Vec<usize>>,
+    assemblies: HashMap<String, Vec<usize>>,
+    /// Kök ad alanı → tanımlayan modlar.
+    roots: HashMap<String, Vec<usize>>,
+    names: HashMap<String, usize>,
+    folders: HashMap<String, usize>,
+}
+
+fn walk(dir: &Path, extension: &str, depth: u8, visit: &mut dyn FnMut(&Path)) {
+    for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let Ok(kind) = entry.file_type() else { continue };
+        let path = entry.path();
+        if kind.is_dir() && depth > 0 {
+            walk(&path, extension, depth - 1, visit);
+        } else if kind.is_file()
+            && path.extension().is_some_and(|e| e.eq_ignore_ascii_case(extension))
+            && entry.metadata().is_ok_and(|m| m.len() <= MAX_FILE_BYTES)
+        {
+            visit(&path);
+        }
+    }
+}
+
+fn push_unique(list: &mut Vec<usize>, value: usize) {
+    if !list.contains(&value) {
+        list.push(value);
+    }
+}
+
+impl ModIndex {
+    fn new(mods: &[ModRef]) -> Self {
+        let mut index = ModIndex {
+            types: HashMap::new(),
+            assemblies: HashMap::new(),
+            roots: HashMap::new(),
+            names: HashMap::new(),
+            folders: HashMap::new(),
+        };
+        for (i, m) in mods.iter().enumerate() {
+            index.names.insert(m.name.trim().to_lowercase(), i);
+            index.names.insert(m.package_id.to_lowercase(), i);
+            let dir = Path::new(&m.dir_path);
+            if let Some(folder) = dir.file_name() {
+                index.folders.insert(folder.to_string_lossy().to_lowercase(), i);
+            }
+            walk(dir, "dll", 6, &mut |path| {
+                if let Some(stem) = path.file_stem() {
+                    push_unique(index.assemblies.entry(stem.to_string_lossy().to_lowercase()).or_default(), i);
+                }
+                for name in std::fs::read(path).ok().and_then(|d| dotnet::defined_types(&d)).unwrap_or_default() {
+                    if let Some((root, _)) = name.split_once('.') {
+                        push_unique(index.roots.entry(root.to_string()).or_default(), i);
+                    }
+                    push_unique(index.types.entry(name).or_default(), i);
+                }
+            });
+        }
+        index
+    }
+
+    /// `Ad.Alani.Sinif.Metot` → sınıfı tanımlayan mod(lar). Sondan kısaltarak en uzun eşleşme aranır.
+    fn by_code(&self, token: &str) -> &[usize] {
+        let mut name = token;
+        loop {
+            // Ad alanı olmayan kısa adlar (Main, Mod, Patch…) kanıt sayılmaz.
+            if name.contains('.') || name.len() >= 8 {
+                if let Some(found) = self.types.get(name) {
+                    return if found.len() <= MAX_SHARED_TYPE { found } else { &[] };
+                }
+            }
+            match name.rfind('.') {
+                Some(i) => name = &name[..i],
+                None => return &[],
+            }
+        }
+    }
+}
+
+struct Patterns {
+    path: Regex,
+    prefix: Regex,
+    patch: Regex,
+    def_name: Regex,
+    code: Regex,
+    frame: Regex,
+    assembly: Regex,
+    missing: Regex,
+    version: Regex,
+    digits: Regex,
+}
+
+impl Patterns {
+    fn new() -> Self {
+        let re = |p: &str| Regex::new(p).expect("sabit desen");
+        Patterns {
+            path: re(r#"(?i)(?:[\\/]|_dir\])(?:Mods|294100)[\\/]([^\\/:*?"<>|\r\n]+)"#),
+            prefix: re(r"^\[([^\]\r\n]{2,80})\]"),
+            patch: re(r"^\[(.+?)\] Patch operation"),
+            def_name: re(r"<defName>\s*([^<\s]+)\s*</defName>"),
+            code: re(r"[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)+"),
+            frame: re(r"^\s*(?:at |- (?:PRE|POST|TRANS|FINAL)[A-Z]* [^:]+: \S+ )?(?:\(wrapper [^)]*\) )?([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_`]*)+)\S*\s*(?:\(|<)"),
+            assembly: re(r"(?i)assembly '?([A-Za-z0-9_.\- ]+?)(?:'|,|:|$)"),
+            missing: re(r"(?:named |at )([A-Za-z0-9_\-./ ]+?)(?: found| \(| in any| while|\.? There|\s*$)"),
+            version: re(r"RimWorld (\d+\.\d+\.\d+)"),
+            digits: re(r"\d+|0x[0-9a-f]+"),
+        }
+    }
+}
+
+struct Draft {
+    issue: Issue,
+    suspects: Vec<usize>,
+    unknown: Option<String>,
+}
+
+/// Hatanın kanıtlarından sorumlu modları bulur; en güçlü kanıt türü yeterlidir.
+fn attribute(kind: Kind, block: &[&str], index: &ModIndex, re: &Patterns) -> (Vec<usize>, Option<String>) {
+    let mut found = Vec::new();
+    for line in block {
+        for cap in re.path.captures_iter(line) {
+            if let Some(&i) = index.folders.get(&cap[1].trim().to_lowercase()) {
+                push_unique(&mut found, i);
+            }
+        }
+    }
+    if found.is_empty() {
+        let owner = re.patch.captures(block[0]).or_else(|| re.prefix.captures(block[0]));
+        if let Some(&i) = owner.as_ref().and_then(|c| index.names.get(&c[1].trim().to_lowercase())) {
+            found.push(i);
+        } else if kind == Kind::Patch {
+            return (found, owner.map(|c| c[1].to_string()));
+        }
+    }
+    if found.is_empty() && matches!(kind, Kind::Outdated | Kind::MissingLibrary) {
+        for cap in re.assembly.captures_iter(block[0]) {
+            if let Some(owners) = index.assemblies.get(&cap[1].trim().to_lowercase()).filter(|o| o.len() == 1) {
+                push_unique(&mut found, owners[0]);
+            }
+        }
+    }
+    if !found.is_empty() {
+        return (found, None);
+    }
+    // Bozuk XML'in içinde adı geçen sınıf suçlu değildir; sahibi defName ile bulunur.
+    if kind == Kind::Xml {
+        return (found, None);
+    }
+    // Yığında yukarıdan aşağı ilk mod kodu hatanın çıktığı yerdir.
+    let mut unknown = None;
+    for line in block {
+        for token in re.code.find_iter(line) {
+            let owners = index.by_code(token.as_str());
+            if !owners.is_empty() {
+                return (owners.to_vec(), None);
+            }
+        }
+        if unknown.is_none() {
+            unknown = re.frame.captures(line).and_then(|c| {
+                let root = c[1].split('.').next()?.to_string();
+                (!GAME_NAMESPACES.contains(&root.as_str())).then_some(root)
+            });
+        }
+    }
+    match unknown.as_ref().and_then(|root| index.roots.get(root)) {
+        Some(owners) if owners.len() == 1 => (owners.clone(), None),
+        _ => (Vec::new(), unknown),
+    }
+}
+
+/// Eksik içerik ve doku adlarını modların XML dosyalarında arar (tek geçiş).
+fn attribute_missing(drafts: &mut [Draft], mods: &[ModRef], re: &Patterns) {
+    let mut wanted: BTreeMap<String, Vec<usize>> = BTreeMap::new();
+    for (i, draft) in drafts.iter().enumerate() {
+        if draft.suspects.is_empty() && matches!(draft.issue.kind, Kind::MissingContent | Kind::Texture | Kind::Xml) {
+            let pattern = if draft.issue.kind == Kind::Xml { &re.def_name } else { &re.missing };
+            if let Some(cap) = pattern.captures(&draft.issue.message) {
+                if cap[1].len() >= 4 {
+                    wanted.entry(cap[1].to_string()).or_default().push(i);
+                }
+            }
+        }
+    }
+    if wanted.is_empty() {
+        return;
+    }
+    let names: Vec<&String> = wanted.keys().collect();
+    let pattern = names.iter().map(|n| regex::escape(n)).collect::<Vec<_>>().join("|");
+    // Uzun ad önce denensin diye uzunluğa göre değil, bulunan metin tam ad olarak doğrulanır.
+    let Ok(search) = regex::bytes::Regex::new(&format!(r"[>/]\s*({pattern})\s*<")) else { return };
+    for (i, m) in mods.iter().enumerate() {
+        let mut hits: HashSet<String> = HashSet::new();
+        for part in std::fs::read_dir(&m.dir_path).into_iter().flatten().flatten() {
+            if !part.file_name().eq_ignore_ascii_case("About") && part.path().is_dir() {
+                walk(&part.path(), "xml", 8, &mut |path| {
+                    let Ok(data) = std::fs::read(path) else { return };
+                    hits.extend(search.captures_iter(&data).map(|c| String::from_utf8_lossy(&c[1]).into_owned()));
+                });
+            }
+        }
+        for draft in hits.iter().filter_map(|h| wanted.get(h)).flatten() {
+            push_unique(&mut drafts[*draft].suspects, i);
+        }
+    }
+    for draft in drafts.iter_mut().filter(|d| matches!(d.issue.kind, Kind::MissingContent | Kind::Texture | Kind::Xml)) {
+        if draft.suspects.len() > MAX_SHARED_TYPE {
+            draft.suspects.clear();
+        }
+    }
+}
+
+pub fn analyze(text: &str, truncated: bool, mods: &[ModRef]) -> Analysis {
+    let re = Patterns::new();
+    let index = ModIndex::new(mods);
+    let lines: Vec<&str> = text.lines().map(|l| l.trim_end()).collect();
+    let mut drafts: Vec<Draft> = Vec::new();
+    let mut seen: HashMap<(Kind, String), usize> = HashMap::new();
+
+    let mut at = 0;
+    while at < lines.len() {
+        let Some(mut kind) = classify(lines[at]) else {
+            at += 1;
+            continue;
+        };
+        let mut end = at + 1;
+        while end < lines.len() && end - at < MAX_STACK_LINES && !lines[end].is_empty() {
+            // Başlığın hemen altındaki istisna satırı aynı hatadır; yığından sonra gelen yeni hatadır.
+            let same_error = lines[end].contains("Exception") && !re.frame.is_match(lines[end - 1]);
+            if !same_error && !lines[end].starts_with("System.") && classify(lines[end]).is_some() {
+                break;
+            }
+            end += 1;
+        }
+        let block = &lines[at..end];
+        // İç hata asıl nedeni söyler: "static constructor" hatasının içi çoğu zaman sürüm uyumsuzluğudur.
+        if kind == Kind::Startup || kind == Kind::Runtime {
+            let inner = |needle: &str| block.iter().any(|l| l.contains(needle));
+            if inner("Could not load file or assembly") {
+                kind = Kind::MissingLibrary;
+            } else if ["TypeLoadException", "MissingMethodException", "MissingFieldException"].iter().any(|n| inner(n)) {
+                kind = Kind::Outdated;
+            }
+        }
+        let head: String = lines[at].chars().take(400).collect();
+        let first_frames = block.iter().skip(1).take(3).copied().collect::<Vec<_>>().join("\n");
+        let key = (kind, re.digits.replace_all(&format!("{head}{first_frames}"), "#").into_owned());
+        if let Some(&i) = seen.get(&key) {
+            drafts[i].issue.count += 1;
+        } else if drafts.len() < MAX_ISSUES || kind < Kind::Save {
+            let (suspects, unknown) = attribute(kind, block, &index, &re);
+            seen.insert(key, drafts.len());
+            drafts.push(Draft {
+                issue: Issue {
+                    kind,
+                    message: head,
+                    detail: block.iter().take(25).map(|l| l.chars().take(300).collect::<String>()).collect::<Vec<_>>().join("\n"),
+                    count: 1,
+                    mods: Vec::new(),
+                },
+                suspects,
+                unknown,
+            });
+        }
+        at = end;
+    }
+    attribute_missing(&mut drafts, mods, &re);
+
+    let mut suspects: HashMap<String, Suspect> = HashMap::new();
+    for draft in &mut drafts {
+        let mut blame = |id: &str, name: &str, installed: bool| {
+            let s = suspects.entry(id.to_string()).or_insert_with(|| Suspect {
+                id: id.to_string(),
+                name: name.to_string(),
+                installed,
+                score: 0,
+                kinds: Vec::new(),
+                count: 0,
+            });
+            // Tekrar sayısı öne geçirmez: bir kez çıkan açılış hatası, 600 kez çıkan küçük hatadan önemlidir.
+            s.score += draft.issue.kind.weight() + draft.issue.count.min(8);
+            s.count += draft.issue.count;
+            if !s.kinds.contains(&draft.issue.kind) {
+                s.kinds.push(draft.issue.kind);
+            }
+        };
+        for &i in &draft.suspects {
+            blame(&mods[i].package_id, &mods[i].name, true);
+        }
+        if let Some(root) = draft.unknown.as_deref().filter(|_| draft.suspects.is_empty()) {
+            blame(root, root, false);
+            draft.issue.mods.push(root.to_string());
+        }
+        draft.issue.mods.extend(draft.suspects.iter().map(|&i| mods[i].package_id.clone()));
+    }
+
+    let mut suspects: Vec<Suspect> = suspects.into_values().collect();
+    for s in &mut suspects {
+        s.kinds.sort();
+    }
+    suspects.sort_by(|a, b| b.score.cmp(&a.score).then_with(|| a.name.cmp(&b.name)));
+    let mut issues: Vec<Issue> = drafts.into_iter().map(|d| d.issue).collect();
+    issues.sort_by(|a, b| a.kind.cmp(&b.kind).then(b.count.cmp(&a.count)));
+    issues.truncate(MAX_ISSUES);
+    Analysis {
+        game_version: re.version.captures(text).map(|c| c[1].to_string()),
+        truncated,
+        suspects,
+        issues,
+    }
+}
+
+/// Yalnız listelenen kayıtlar okunur; arayüzden gelen rastgele bir yol kabul edilmez.
+pub fn analyze_report(id: &str, mods: &[ModRef]) -> Result<Analysis, String> {
+    let report = reports::list().into_iter().find(|r| r.id == id).ok_or("Kayıt artık yok; listeyi yenileyin.")?;
+    let (text, truncated) = reports::read(&PathBuf::from(&report.id)).map_err(|e| e.to_string())?;
+    Ok(analyze(&text, truncated, mods))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn index_with(mods: &[ModRef], types: &[(&str, &[usize])]) -> ModIndex {
+        let mut index = ModIndex::new(mods);
+        for (name, owners) in types {
+            index.types.insert(name.to_string(), owners.to_vec());
+        }
+        index
+    }
+
+    fn m(id: &str, name: &str, dir: &str) -> ModRef {
+        ModRef { package_id: id.into(), name: name.into(), dir_path: dir.into() }
+    }
+
+    #[test]
+    fn classifies_real_log_lines() {
+        for (line, kind) in [
+            ("Error in static constructor of MVCF.ModCompat.DualWieldCompat: System.TypeInitializationException: The type", Kind::Startup),
+            ("Could not resolve cross-reference: No RimWorld.StatDef named MeditationFocusGain found to give to X", Kind::MissingContent),
+            ("Could not load reference to Verse.ThingDef named Plant_TreeAnima", Kind::Save),
+            ("Exception reading Filth_Various.xml as XML: System.Xml.XmlException: Root element is missing.", Kind::Xml),
+            ("NullReferenceException: Object reference not set to an instance of an object", Kind::Runtime),
+            ("Could not load UnityEngine.Texture2D at UI/Abilities/Stun in any active mod or in base resources.", Kind::Texture),
+            ("Caught exception while loading play data but there are active mods other than Core. Resetting mods config and trying again.", Kind::ModsReset),
+            ("[Some Mod] Patch operation Verse.PatchOperationReplace(xpath=\"Defs\") failed", Kind::Patch),
+        ] {
+            assert_eq!(classify(line), Some(kind), "{line}");
+        }
+        for line in ["  at Verse.Log.Error (System.String text)", "Initialize engine version: 2022.3.35f1", "", "Loading game from file x with mods:"] {
+            assert_eq!(classify(line), None, "{line}");
+        }
+    }
+
+    #[test]
+    fn blames_first_mod_frame_and_ignores_shared_libraries() {
+        let mods = [m("a.a", "A", "/yok/a"), m("b.b", "B", "/yok/b"), m("c.c", "C", "/yok/c")];
+        let index = index_with(&mods, &[("AyMod.Patches.Tick", &[0]), ("BeMod.Other", &[1]), ("Shared.Api", &[0, 1, 2])]);
+        let re = Patterns::new();
+        let block = [
+            "NullReferenceException: Object reference not set",
+            "  at Shared.Api.Call () [0x00000] in <abc>:0",
+            "  at AyMod.Patches.Tick.Postfix (Verse.Pawn p) [0x00000] in <abc>:0",
+            "  at BeMod.Other.Run () [0x00000] in <abc>:0",
+        ];
+        assert_eq!(attribute(Kind::Runtime, &block, &index, &re).0, vec![0]);
+        let vanilla = ["NullReferenceException: x", "  at Verse.Pawn.Tick () [0x00000] in <abc>:0"];
+        assert_eq!(attribute(Kind::Runtime, &vanilla, &index, &re), (vec![], None));
+        let removed = ["NullReferenceException: x", "  at TorannMagic.Comp.Tick () [0x00000] in <abc>:0"];
+        assert_eq!(attribute(Kind::Runtime, &removed, &index, &re).1.as_deref(), Some("TorannMagic"));
+    }
+
+    #[test]
+    fn header_and_exception_are_one_error() {
+        let log = "Error while instantiating a mod of type A.B:\nSystem.X\nNullReferenceException: x\n  at A.B.Run () [0x0]\nInvalidOperationException: y\n";
+        assert_eq!(analyze(log, false, &[]).issues.len(), 2);
+    }
+
+    #[test]
+    fn uses_paths_prefixes_and_xml_and_counts_repeats() {
+        let dir = std::env::temp_dir().join(format!("rimui_doctor_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let xml_mod = dir.join("xmlmod/Defs");
+        std::fs::create_dir_all(&xml_mod).unwrap();
+        std::fs::write(xml_mod.join("a.xml"), "<Defs><stat> MissingThing </stat></Defs>").unwrap();
+        let mods = [
+            m("path.mod", "Yol Modu", "/yok/12345"),
+            m("ad.mod", "Güzel Mod", "/yok/adli"),
+            m("xml.mod", "Xml Modu", &dir.join("xmlmod").to_string_lossy()),
+        ];
+        let log = "RimWorld 1.6.4518 rev1\n\n\
+            [Baska] Patch operation Verse.PatchOperationAdd failed\nfile: C:\\Steam\\workshop\\content\\294100\\12345\\Patches\\x.xml\n\n\
+            [Güzel Mod] System.Exception: bozuldu\n\n[Güzel Mod] System.Exception: bozuldu\n\n\
+            Could not resolve cross-reference: No Verse.ThingDef named MissingThing found to give to X\n";
+        let result = analyze(log, false, &mods);
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(result.game_version.as_deref(), Some("1.6.4518"));
+        let of = |kind| result.issues.iter().find(|i| i.kind == kind).unwrap();
+        assert_eq!(of(Kind::Patch).mods, ["path.mod"]);
+        assert_eq!((of(Kind::Runtime).mods.clone(), of(Kind::Runtime).count), (vec!["ad.mod".to_string()], 2));
+        assert_eq!(of(Kind::MissingContent).mods, ["xml.mod"]);
+        assert_eq!(result.suspects.len(), 3);
+    }
+
+    /// Gerçek kayıt + gerçek mod klasörüyle elle deneme:
+    /// `RIMUI_LOG=… RIMUI_MODS=… cargo test real_log -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn real_log() {
+        let root = std::env::var("RIMUI_MODS").unwrap();
+        let mods: Vec<ModRef> = std::fs::read_dir(root).unwrap().flatten().map(|e| {
+            let n = e.file_name().to_string_lossy().into_owned();
+            m(&n, &n, &e.path().to_string_lossy())
+        }).collect();
+        let started = std::time::Instant::now();
+        let (text, truncated) = reports::read(Path::new(&std::env::var("RIMUI_LOG").unwrap())).unwrap();
+        let a = analyze(&text, truncated, &mods);
+        println!("{:?} sürüm {:?}, {} hata türü", started.elapsed(), a.game_version, a.issues.len());
+        for s in a.suspects.iter().take(12) {
+            println!("ŞÜPHELİ {} kurulu={} puan={} adet={} {:?}", s.name, s.installed, s.score, s.count, s.kinds);
+        }
+        for i in a.issues.iter().take(25) {
+            println!("{:?} x{} {:?} {}", i.kind, i.count, i.mods, i.message.chars().take(130).collect::<String>());
+        }
+    }
+}

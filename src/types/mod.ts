@@ -1,3 +1,5 @@
+import type { ListDelta } from "../utils/listDelta";
+
 export interface ModMetadata {
   package_id: string;
   name: string;
@@ -12,6 +14,9 @@ export interface ModMetadata {
   dependency_names?: Record<string, string>;
   load_before: string[];
   load_after: string[];
+  incompatible_with?: string[];
+  /** Bağımlılık -> onun yerine geçebilen paketler. */
+  dependency_alternatives?: Record<string, string[]>;
   dir_path: string;
   /** Steam Workshop ID (varsa) — silinen modu yeniden indirmek için saklanır. */
   workshop_id?: string;
@@ -35,10 +40,26 @@ export interface ModGroup {
   isSystem?: boolean;  // Sistem grubu (silinemez, sürüklenemez)
 }
 
-export interface HistoryEntry {
-  type: 'toggle' | 'reorder' | 'batch_toggle' | 'group_move' | 'import' | 'apply' | 'preset_save';
-  changed_ids: string[];
-  old_active_mods: string[];
-  new_active_mods: string[];
+export type HistoryType =
+  | 'toggle' | 'reorder' | 'batch_toggle' | 'group_move' | 'import' | 'sort' | 'dependency' | 'clean'
+  /** Liste oyunun dosyasından geldi (oyun içinde değişti veya bir preset oyuna yazıldı). */
+  | 'game';
+
+/** Tarihçe adımı: tam liste değil, yalnız önceki hâle göre fark. */
+export interface HistoryEntry extends ListDelta {
+  type: HistoryType;
   timestamp: number;
+}
+
+/** Sıralama sonucu; `ignored` döngü kurduğu için uygulanamayan (önce, sonra) kurallardır. */
+export interface SortResult {
+  order: string[];
+  ignored: [string, string][];
+}
+
+/** Topluluğun bildirdiği uyumsuzluk; `note` boş olabilir. */
+export interface Incompatibility {
+  a: string;
+  b: string;
+  note: string;
 }

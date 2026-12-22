@@ -59,8 +59,12 @@ const COLOR_NAMES = new Set([
   "black",
 ]);
 
-const SIZE_MIN = 10;
-const SIZE_MAX = 24;
+/** Bu puntodan büyük kısa yazı başlıktır; ara puntolar yok sayılır, metin tek boyda kalır. */
+const HEADING_SIZE = 15;
+const HEADING_MAX_LENGTH = 120;
+
+/** Öncesindeki ve sonrasındaki satır sonları kendi boşluğuyla çakışan bloklar. */
+const BLOCKS = "h1, h2, h3, ul, ol, li, p, div, blockquote, pre, hr, br";
 
 /** HTML öznitelik değeri için kaçış: tırnak kırılmasıyla öznitelik enjeksiyonunu önler. */
 function escapeAttr(value: string): string {
@@ -239,20 +243,20 @@ function isSafeColor(value: string): boolean {
   return COLOR_NAMES.has(v);
 }
 
-/** span üzerindeki data-size / data-color verisini doğrulayıp stil olarak uygular. */
-function applySpanStyle(source: Element, target: HTMLSpanElement): void {
-  const sizeRaw = source.getAttribute("data-size");
-  if (sizeRaw !== null) {
-    const size = Number.parseInt(sizeRaw, 10);
-    if (Number.isFinite(size)) {
-      const clamped = Math.min(SIZE_MAX, Math.max(SIZE_MIN, size));
-      target.style.fontSize = `${clamped}px`;
-    }
-  }
+/** Mod yazarının puntosu yerine programın başlık stili kullanılır. */
+function isHeading(source: Element): boolean {
+  const size = Number.parseInt(source.getAttribute("data-size") ?? "", 10);
+  const text = source.textContent?.trim() ?? "";
+  return size >= HEADING_SIZE && text.length > 0 && text.length <= HEADING_MAX_LENGTH && !text.includes("\n");
+}
 
-  const colorRaw = source.getAttribute("data-color");
-  if (colorRaw !== null && isSafeColor(colorRaw)) {
-    target.style.color = colorRaw.trim();
+/** Blokların çevresindeki satır sonlarını siler; aradaki boşluğu blokların kendisi verir. */
+function trimAroundBlocks(root: DocumentFragment): void {
+  for (const block of root.querySelectorAll(BLOCKS)) {
+    const before = block.previousSibling;
+    if (before?.nodeType === Node.TEXT_NODE) before.nodeValue = (before.nodeValue ?? "").replace(/\s*\n\s*$/, "");
+    const after = block.nextSibling;
+    if (after?.nodeType === Node.TEXT_NODE) after.nodeValue = (after.nodeValue ?? "").replace(/^\s*\n\s*/, "");
   }
 }
 
@@ -302,8 +306,9 @@ function copyNode(node: Node, target: Node): void {
   }
 
   if (tag === "span") {
-    const span = document.createElement("span");
-    applySpanStyle(element, span);
+    const span = document.createElement(isHeading(element) ? "h2" : "span");
+    const color = element.getAttribute("data-color");
+    if (color !== null && isSafeColor(color)) span.style.color = color.trim();
     copyChildren(element, span);
     target.appendChild(span);
     return;
@@ -343,9 +348,11 @@ export function renderModDescription(raw: string): DocumentFragment {
   const fragment = document.createDocumentFragment();
   if (!raw || !raw.trim()) return fragment;
 
-  const html = bbcodeToHtml(normalizeCustomTags(raw));
+  // Bazı About.xml dosyaları satır sonunu düz metin olarak yazar.
+  const text = raw.replace(/\r\n?/g, "\n").replace(/\\n/g, "\n").replace(/\n{3,}/g, "\n\n");
+  const html = bbcodeToHtml(normalizeCustomTags(text));
   const parsed = new DOMParser().parseFromString(html, "text/html");
   copyChildren(parsed.body, fragment);
-
+  trimAroundBlocks(fragment);
   return fragment;
 }

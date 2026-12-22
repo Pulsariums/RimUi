@@ -17,10 +17,10 @@
           <span class="pointer-events-none text-[9px] font-mono font-bold tracking-[0.2em] text-rust" data-i18n="app_brand_settings">RIMUI // AYARLAR</span>
         </div>
         <div class="flex items-center space-x-1 px-3 shrink-0">
-          <button id="btn-window-min" class="p-1 text-slate-500 hover:text-white hover:bg-slate-800 rounded-sm transition-colors">
+          <button id="btn-window-min" class="p-1 text-slate-500 hover:text-slate-50 hover:bg-slate-800 rounded-sm transition-colors">
             <svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 12h14" /></svg>
           </button>
-          <button id="btn-window-max" class="p-1 text-slate-500 hover:text-white hover:bg-slate-800 rounded-sm transition-colors">
+          <button id="btn-window-max" class="p-1 text-slate-500 hover:text-slate-50 hover:bg-slate-800 rounded-sm transition-colors">
             <svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 8V4h16v4M4 16v4h16v-4" /></svg>
           </button>
           <button id="btn-window-close" class="p-1 text-slate-500 hover:text-red-500 hover:bg-red-500/20 rounded-sm transition-colors">
@@ -45,6 +45,10 @@
             <button data-tab="download" class="settings-tab flex items-center space-x-2 px-3 py-2 text-xs font-mono text-slate-400 hover:text-slate-100 hover:bg-slate-800 rounded transition-colors">
               <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7H5a2 2 0 00-2 2v9a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-3m-1 4l-3 3m0 0l-3-3m3 3V4"/></svg>
               <span data-i18n="settings_tab_download">İNDİRME</span>
+            </button>
+            <button data-tab="reports" class="settings-tab flex items-center space-x-2 px-3 py-2 text-xs font-mono text-slate-400 hover:text-slate-100 hover:bg-slate-800 rounded transition-colors">
+              <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4 2.5 20h19zM12 10v4M12 17v.01"/></svg>
+              <span data-i18n="settings_tab_reports">HATALAR</span>
             </button>
             <button data-tab="advanced" class="settings-tab flex items-center space-x-2 px-3 py-2 text-xs font-mono text-slate-400 hover:text-slate-100 hover:bg-slate-800 rounded transition-colors">
               <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9V3m0 0l-3 3m3-3l3 3m-6 9l3 3m0 0l3-3m-3 3V21"/></svg>
@@ -77,7 +81,7 @@
         <span class="text-[10px] font-mono text-rust-light" data-i18n="settings_dirty_text">Kaydedilmemiş değişiklikler var.</span>
         <div class="flex gap-2 shrink-0">
           <button id="btn-draft-discard" class="px-3 py-2 bg-slate-800 border border-slate-700/50 text-[10px] font-mono hover:bg-slate-700 rounded transition-colors text-slate-400 hover:text-slate-100" data-i18n="settings_discard">GERİ AL</button>
-          <button id="btn-draft-save" class="px-4 py-2 bg-rust/80 border border-rust/50 text-[10px] font-mono font-bold hover:bg-rust rounded transition-colors text-slate-100" data-i18n="settings_save">KAYDET</button>
+          <button id="btn-draft-save" class="px-4 py-2 bg-rust/80 border border-rust/50 text-[10px] font-mono font-bold hover:bg-rust rounded transition-colors text-white" data-i18n="settings_save">KAYDET</button>
         </div>
       </div>
 

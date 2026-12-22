@@ -1,6 +1,8 @@
 import { confirmDelete } from "../shared/ConfirmModal";
 import { ModMetadata } from "../../types";
 import { modStore } from "../../store";
+import { setSourceIcon } from "../../ui/sourceIcons";
+import { isCoreModId } from "../../utils/modId";
 import { i18n } from "../../services/i18nService";
 import { normalizeModId } from "../../utils/modId";
 import { promptGroupName } from "../shared/GroupNameModal";
@@ -129,7 +131,7 @@ class ModCardMenu {
 
     // Aktif/pasif çevir
     const toggleItem = document.createElement("div");
-    toggleItem.className = "action-item-toggle px-3 py-2 text-[10px] font-mono text-slate-300 hover:bg-rust hover:text-white cursor-pointer transition-colors flex items-center gap-2";
+    toggleItem.className = "action-item-toggle px-3 py-2 text-[10px] font-mono text-slate-300 hover:bg-rust hover:text-slate-50 cursor-pointer transition-colors flex items-center gap-2";
     this.toggleDot = document.createElement("span");
     this.toggleDot.className = "w-1.5 h-1.5 rounded-full";
     this.toggleLabel = document.createElement("span");
@@ -146,7 +148,7 @@ class ModCardMenu {
 
     // İndir
     const downloadItem = document.createElement("div");
-    downloadItem.className = "action-item-download px-3 py-2 text-[10px] font-mono text-slate-300 hover:bg-rust hover:text-white cursor-pointer transition-colors flex items-center gap-2";
+    downloadItem.className = "action-item-download px-3 py-2 text-[10px] font-mono text-slate-300 hover:bg-rust hover:text-slate-50 cursor-pointer transition-colors flex items-center gap-2";
     downloadItem.appendChild(createMenuIcon(ICON_DOWNLOAD));
     const downloadLabel = document.createElement("span");
     downloadLabel.setAttribute("data-i18n", "mod_download");
@@ -180,7 +182,7 @@ class ModCardMenu {
     groupSection.appendChild(this.groupList);
 
     const newGroupItem = document.createElement("div");
-    newGroupItem.className = "px-3 py-2 text-[10px] font-mono text-slate-400 hover:bg-rust hover:text-white cursor-pointer transition-colors flex items-center gap-2 action-item-new-group";
+    newGroupItem.className = "px-3 py-2 text-[10px] font-mono text-slate-400 hover:bg-rust hover:text-slate-50 cursor-pointer transition-colors flex items-center gap-2 action-item-new-group";
     newGroupItem.appendChild(createMenuIcon(ICON_NEW_GROUP));
     const newGroupLabel = document.createElement("span");
     newGroupLabel.setAttribute("data-i18n", "mod_new_group");
@@ -285,7 +287,7 @@ class ModCardMenu {
       groupItem.className = `px-3 py-1.5 text-[10px] font-mono cursor-pointer transition-colors flex items-center gap-2 ${
         isInGroup
           ? "text-white bg-rust hover:bg-rust-light"
-          : "text-slate-400 hover:bg-rust hover:text-white"
+          : "text-slate-400 hover:bg-rust hover:text-slate-50"
       }`;
       groupItem.dataset.groupId = group.id;
 
@@ -390,11 +392,10 @@ export const closeCardMenu = (): void => cardMenu.close();
 export class ModItem {
   private element: HTMLElement;
   private statusLabel: HTMLSpanElement;
-  private statusIndicator: HTMLSpanElement;
+  private sourceIcon: HTMLSpanElement;
+  private conflictBadge: HTMLSpanElement;
   private nameEl: HTMLSpanElement;
   private deadBadge: HTMLSpanElement;
-  private externalBadge: HTMLSpanElement;
-  private dlcBadge: HTMLSpanElement;
   private dependentBadge: HTMLSpanElement;
   private groupBadge: HTMLSpanElement;
   private metaPackage: HTMLSpanElement;
@@ -419,14 +420,12 @@ export class ModItem {
     const mainContent = document.createElement("div");
     mainContent.className = "flex items-center gap-2.5 overflow-hidden min-w-0 flex-1";
 
-    // Status göstergesi — küçük nokta
-    this.statusIndicator = document.createElement("span");
-    this.statusIndicator.className = "shrink-0 w-2 h-2 rounded-full";
+    this.sourceIcon = document.createElement("span");
+    this.sourceIcon.className = "mod-source-icon";
 
-    // DLC rozeti — her zaman var, duruma göre gizlenir (isimden sonra, ikincil)
-    this.dlcBadge = document.createElement("span");
-    this.dlcBadge.className = "shrink-0 px-1 py-px rounded-sm text-[8px] font-mono uppercase tracking-wider bg-blue-900 text-blue-300 border border-blue-700";
-    this.dlcBadge.textContent = "DLC";
+    this.conflictBadge = document.createElement("span");
+    this.conflictBadge.className = "mod-conflict-badge";
+    this.conflictBadge.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4 2.5 20h19zM12 10v4M12 17v.01"/></svg>';
 
     // Aktif modlar arasında bu moda bağımlı olan sayısı
     this.dependentBadge = document.createElement("span");
@@ -445,11 +444,6 @@ export class ModItem {
     this.deadBadge.className = "shrink-0 px-1 py-px rounded-sm text-[8px] font-mono uppercase tracking-wider bg-red-900 text-red-300 border border-red-700";
     this.deadBadge.textContent = i18n.t("badge_deleted");
 
-    // Harici kaynak badge — her zaman var, duruma göre gizlenir
-    this.externalBadge = document.createElement("span");
-    this.externalBadge.className = "mod-source-badge";
-    this.externalBadge.textContent = i18n.t("badge_external");
-
     const name = document.createElement("span");
     name.className = "text-[11px] truncate";
     this.nameEl = name;
@@ -463,9 +457,8 @@ export class ModItem {
     this.statusLabel.className = "mod-status-badge text-[9px] font-mono uppercase tracking-wider px-1 py-px rounded-sm shrink-0 border";
 
     nameRow.appendChild(this.deadBadge);
-    nameRow.appendChild(this.externalBadge);
     nameRow.appendChild(name);
-    nameRow.appendChild(this.dlcBadge);
+    nameRow.appendChild(this.conflictBadge);
     nameRow.appendChild(this.dependentBadge);
     nameRow.appendChild(this.groupBadge);
     nameRow.appendChild(this.statusLabel);
@@ -487,13 +480,13 @@ export class ModItem {
 
     info.appendChild(nameRow);
     info.appendChild(meta);
-    mainContent.appendChild(this.statusIndicator);
+    mainContent.appendChild(this.sourceIcon);
     mainContent.appendChild(info);
 
     // Silinmiş mod için görünür yeniden indirme düğmesi (yalnız dead modda).
     this.downloadBtn = document.createElement("button");
     this.downloadBtn.type = "button";
-    this.downloadBtn.className = "mod-actions-trigger shrink-0 flex items-center justify-center w-6 h-6 text-rust hover:text-white rounded-sm hover:bg-slate-700/60 transition-colors duration-100 cursor-pointer";
+    this.downloadBtn.className = "mod-actions-trigger shrink-0 flex items-center justify-center w-6 h-6 text-rust hover:text-slate-50 rounded-sm hover:bg-slate-700/60 transition-colors duration-100 cursor-pointer";
     this.downloadBtn.innerHTML = ICON_DOWNLOAD;
     this.downloadBtn.title = i18n.t("mod_download");
     this.downloadBtn.setAttribute("aria-label", i18n.t("mod_download"));
@@ -562,8 +555,6 @@ export class ModItem {
 
     this.deadBadge.style.display = mod.isDead === true ? "" : "none";
     this.downloadBtn.style.display = mod.isDead === true ? "" : "none";
-    this.externalBadge.style.display = mod.isExternal === true ? "" : "none";
-    this.dlcBadge.style.display = mod.isDlc === true ? "" : "none";
     const activeDependentCount = modStore.getActiveDependentCount(mod.package_id);
     this.dependentBadge.textContent = activeDependentCount > 0 ? `↳ ${activeDependentCount}` : "";
     this.dependentBadge.style.display = activeDependentCount > 0 ? "" : "none";
@@ -585,9 +576,13 @@ export class ModItem {
     this.statusLabel.textContent = isActive ? i18n.t("badge_active") : i18n.t("badge_inactive");
     this.statusLabel.setAttribute("data-i18n", isActive ? "badge_active" : "badge_inactive");
 
-    const indicator = this.statusIndicator.classList;
-    indicator.toggle("bg-rust", isActive);
-    indicator.toggle("bg-slate-600", !isActive);
+    const source = modStore.modSource(mod);
+    setSourceIcon(this.sourceIcon, mod, source, i18n.t(isCoreModId(mod.package_id) ? "source_core" : `source_${source}`));
+    this.sourceIcon.classList.toggle("is-active", isActive);
+
+    const conflicts = isActive ? modStore.getConflictsOf(mod.package_id) : [];
+    this.conflictBadge.style.display = conflicts.length > 0 ? "" : "none";
+    this.conflictBadge.title = conflicts.length > 0 ? `${i18n.t("conflict_badge")}: ${conflicts.join(", ")}` : "";
 
     const versionText = mod.version && mod.version.trim() ? `v${mod.version}` : "";
     this.metaPackage.textContent = mod.package_id;
