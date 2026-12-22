@@ -44,8 +44,6 @@ jobs:
           VERSION: ${{ steps.tauri.outputs.appVersion }}
         run: |
           Copy-Item src-tauri/target/release/tauri-app.exe RimUI.exe
-          $dll = Get-ChildItem src-tauri/target/release -Recurse -Filter steam_api64.dll | Select-Object -First 1
-          if (-not $dll) { throw "steam_api64.dll not found" }
-          Copy-Item $dll.FullName steam_api64.dll
+          Copy-Item src-tauri/binaries/steam_api64.dll .
           Compress-Archive RimUI.exe,steam_api64.dll "RimUI-$env:VERSION-windows-x64-portable.zip"
           gh release upload "v$env:VERSION" "RimUI-$env:VERSION-windows-x64-portable.zip" --clobber
