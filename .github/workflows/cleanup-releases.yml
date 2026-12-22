@@ -1,0 +1,14 @@
+name: Delete old releases
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          for t in v1.0.0 v1.0.4 v1.0.5; do
+            gh release delete "$t" --repo "$GITHUB_REPOSITORY" --yes
+          done
