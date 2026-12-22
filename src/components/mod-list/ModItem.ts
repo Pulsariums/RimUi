@@ -1,5 +1,7 @@
 import { favorites } from "../../services/favoritesStore";
 import { openModPage } from "../../services/libraryService";
+import { needsNewerGame, newestVersion } from "../../services/gameVersion";
+import { approveDownloads } from "../../ui/downloadGuard";
 import { deleteMods } from "./deleteMods";
 import { confirmDelete } from "../shared/ConfirmModal";
 import { ModMetadata } from "../../types";
@@ -42,6 +44,7 @@ async function downloadModByReference(mod: ModMetadata): Promise<void> {
     const workshopId = mod.workshop_id ||
       await ModService.workshopResolve(mod.package_id, mod.name);
     if (!workshopId) throw new Error(i18n.t("error_no_workshop_id"));
+    if ((await approveDownloads([workshopId])).length === 0) return;
     await ModService.downloadMod(workshopId);
     window.dispatchEvent(new CustomEvent("rimui:refresh-library"));
   } catch (err) {
@@ -412,6 +415,7 @@ export class ModItem {
   private sourceIcon: HTMLSpanElement;
   private readonly star = favoriteStar();
   private conflictBadge: HTMLSpanElement;
+  private readonly versionBadge = document.createElement("span");
   private depsBadge: HTMLButtonElement;
   private nameEl: HTMLSpanElement;
   private deadBadge: HTMLSpanElement;
@@ -451,6 +455,7 @@ export class ModItem {
       document.dispatchEvent(new CustomEvent("add-dependencies", { detail: this.mod.package_id }));
     });
 
+    this.versionBadge.className = "lib-badge";
     this.conflictBadge = document.createElement("span");
     this.conflictBadge.className = "mod-conflict-badge";
     this.conflictBadge.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4 2.5 20h19zM12 10v4M12 17v.01"/></svg>';
@@ -493,6 +498,7 @@ export class ModItem {
     nameRow.appendChild(this.deadBadge);
     nameRow.appendChild(this.star);
     nameRow.appendChild(name);
+    nameRow.appendChild(this.versionBadge);
     nameRow.appendChild(this.depsBadge);
     nameRow.appendChild(this.conflictBadge);
     nameRow.appendChild(this.dependentBadge);
@@ -625,6 +631,12 @@ export class ModItem {
     this.depsBadge.title = missing
       .map(d => `${d.name}: ${i18n.t(d.installed ? "deps_in_library" : "deps_not_installed")}`)
       .join("\n");
+
+    const game = modStore.getGameVersion();
+    const tooNew = !mod.isDlc && mod.isDead !== true && needsNewerGame(mod.supported_versions || [], game);
+    this.versionBadge.style.display = tooNew ? "" : "none";
+    this.versionBadge.textContent = tooNew ? i18n.t("badge_newer_game").replace("{v}", newestVersion(mod.supported_versions)) : "";
+    this.versionBadge.title = i18n.t("launch_newer_hint").replace("{game}", game);
 
     const conflicts = isActive ? modStore.getConflictsOf(mod.package_id) : [];
     this.conflictBadge.style.display = conflicts.length > 0 ? "" : "none";

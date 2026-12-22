@@ -1,3 +1,4 @@
+import { invoke } from "@tauri-apps/api/core";
 import { i18n } from "./i18nService";
 import type { Incompatibility, ModMetadata, ModsConfig, SortResult } from "../types";
 import { CORE_PACKAGE_ID, isCoreModId } from "../utils/modId";
@@ -164,12 +165,12 @@ export class ModService {
 
   /** Steam Workshop'ta arama (topluluk sayfası scrape, anahtar gerektirmez) */
   static async searchWorkshop(query: string, page = 1, section = "readytouseitems", sort = "textsearch"): Promise<WorkshopItem[]> {
-    return safeInvoke<WorkshopItem[]>("workshop_search", { query, page, section, sort });
+    return invoke<WorkshopItem[]>("workshop_search", { query, page, section, sort });
   }
 
   /** Mod detayı + ekran görüntüleri (scrape) */
   static async getWorkshopDetails(id: string): Promise<WorkshopDetails> {
-    return safeInvoke<WorkshopDetails>("workshop_details", { id });
+    return invoke<WorkshopDetails>("workshop_details", { id });
   }
 
   /** Kurulu bir modun package_id / adı → nümerik workshop ID'sini bulur (güncelleme akışı) */

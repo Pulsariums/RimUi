@@ -33,6 +33,8 @@ pub enum Kind {
     Disk,
     Graphics,
     NativeCrash,
+    /// Mod oyunun daha yeni bir sürümü için derlenmiş (RimWorld 1.7 .NET 10 kullanır, öncesi Mono).
+    NewerGame,
     /// Mod bu oyun sürümünün kodunu bulamıyor.
     Outdated,
     MissingLibrary,
@@ -43,6 +45,8 @@ pub enum Kind {
     Startup,
     /// Resmî DLC'nin dosyaları eksik veya oyunun sürümüne uymuyor.
     DlcFiles,
+    /// DLC, oyunun Data klasörü yerine Mods klasöründen okunuyor.
+    DlcPlace,
     Patch,
     Xml,
     MissingContent,
@@ -58,10 +62,10 @@ impl Kind {
     fn weight(self) -> u32 {
         match self {
             Kind::ModsReset | Kind::Memory | Kind::Disk | Kind::Graphics | Kind::NativeCrash => 100,
-            Kind::Outdated | Kind::MissingLibrary | Kind::Startup | Kind::Duplicate | Kind::BadAbout | Kind::DlcFiles => 40,
+            Kind::NewerGame | Kind::Outdated | Kind::MissingLibrary | Kind::Startup | Kind::Duplicate | Kind::BadAbout | Kind::DlcFiles => 40,
             Kind::Runtime | Kind::Patch | Kind::Xml => 12,
             Kind::MissingContent => 6,
-            Kind::Save | Kind::Texture | Kind::AboutNote => 1,
+            Kind::Save | Kind::Texture | Kind::AboutNote | Kind::DlcPlace => 1,
         }
     }
 }
@@ -110,13 +114,17 @@ fn classify(line: &str) -> Option<Kind> {
     if line.starts_with("Tried loading mod with the same packageId multiple times") {
         return Some(Kind::Duplicate);
     }
+    // Oyun bu uyarıyı yalnız resmî klasörü (Data) dışında bulduğu içerik için yazar.
+    if line.starts_with("Mod ") && line.contains("contains word \"Ludeon\"") {
+        return Some(Kind::DlcPlace);
+    }
     if line.starts_with("Mod ") {
         if has(&["is missing packageId in About.xml", "> (", "is not in valid format"]) && has(&["packageId"]) {
             return Some(Kind::BadAbout);
         }
         if has(&[
             "is missing supported versions list", "with empty display name", "targetVersion field is obsolete",
-            "needs to have <downloadUrl>", "contains word \"Ludeon\"",
+            "needs to have <downloadUrl>",
         ]) {
             return Some(Kind::AboutNote);
         }
@@ -139,7 +147,9 @@ fn classify(line: &str) -> Option<Kind> {
     if has(&["Could not load file or assembly"]) {
         return Some(Kind::MissingLibrary);
     }
-    if has(&["TypeLoadException", "MissingMethodException", "MissingFieldException", "MissingMemberException"]) {
+    if has(&["TypeLoadException", "MissingMethodException", "MissingFieldException", "MissingMemberException", "TypeLoadException getting types"])
+        || (line.starts_with("Type ") && line.contains(" is not a Def type or could not be found"))
+    {
         return Some(Kind::Outdated);
     }
     if has(&["Error in static constructor of", "Error while instantiating a mod", "The type initializer for", "StaticConstructorOnStartupUtility.CallAll"]) {
@@ -304,7 +314,7 @@ struct Draft {
 fn attribute(kind: Kind, block: &[&str], index: &ModIndex, re: &Patterns) -> (Vec<usize>, Option<String>) {
     // Bu türlerde modun adı satırın içinde açıkça yazar.
     let named = match kind {
-        Kind::AboutNote => return (Vec::new(), None),
+        Kind::AboutNote | Kind::DlcPlace => return (Vec::new(), None),
         Kind::Duplicate => re.duplicate.captures(block[0]),
         Kind::BadAbout => re.about.captures(block[0]),
         _ => None,
@@ -332,7 +342,7 @@ fn attribute(kind: Kind, block: &[&str], index: &ModIndex, re: &Patterns) -> (Ve
             return (found, owner.map(|c| c[1].to_string()));
         }
     }
-    if found.is_empty() && matches!(kind, Kind::Outdated | Kind::MissingLibrary) {
+    if found.is_empty() && matches!(kind, Kind::NewerGame | Kind::Outdated | Kind::MissingLibrary) {
         for cap in re.assembly.captures_iter(block[0]) {
             if let Some(owners) = index.assemblies.get(&cap[1].trim().to_lowercase()).filter(|o| o.len() == 1) {
                 push_unique(&mut found, owners[0]);
@@ -377,6 +387,10 @@ fn attribute_missing(drafts: &mut [Draft], mods: &[ModRef], re: &Patterns) {
             if let Some(cap) = pattern.captures(&draft.issue.message) {
                 if cap[1].len() >= 4 {
                     wanted.entry(cap[1].to_string()).or_default().push(i);
+                    // Oyun parçalı görsellerin sonuna `_Loop`, `_Right` gibi ekler koyar; XML'de kök adı yazar.
+                    if let Some((base, _)) = cap[1].rsplit_once('_').filter(|(b, _)| draft.issue.kind == Kind::Texture && b.contains('/')) {
+                        wanted.entry(base.to_string()).or_default().push(i);
+                    }
                 }
             }
         }
@@ -471,11 +485,14 @@ pub fn analyze(text: &str, truncated: bool, mods: &[ModRef]) -> Analysis {
                 kind = Kind::Outdated;
             }
         }
+        if kind == Kind::Outdated && block.iter().any(|l| l.contains("System.Private.CoreLib")) {
+            kind = Kind::NewerGame;
+        }
         let head: String = lines[at].chars().take(400).collect();
         let first_frames = block.iter().skip(1).take(3).copied().collect::<Vec<_>>().join("\n");
         let key = match kind {
             // Bu satırlarda sayı modun kimliğidir; farklı modlar birleşmesin.
-            Kind::Duplicate | Kind::BadAbout | Kind::AboutNote => (kind, head.clone()),
+            Kind::Duplicate | Kind::BadAbout | Kind::AboutNote | Kind::DlcPlace => (kind, head.clone()),
             _ => (kind, re.digits.replace_all(&format!("{head}{first_frames}"), "#").into_owned()),
         };
         if let Some(&i) = seen.get(&key) {
@@ -499,6 +516,11 @@ pub fn analyze(text: &str, truncated: bool, mods: &[ModRef]) -> Analysis {
     }
     attribute_missing(&mut drafts, mods, &re);
     mark_dlc_files(&mut drafts, mods);
+    // Kodu hiç yüklenemeyen modun sonraki hataları da aynı nedendendir.
+    let newer: HashSet<usize> = drafts.iter().filter(|d| d.issue.kind == Kind::NewerGame).flat_map(|d| d.suspects.clone()).collect();
+    for draft in drafts.iter_mut().filter(|d| d.issue.kind == Kind::Outdated && d.suspects.iter().any(|i| newer.contains(i))) {
+        draft.issue.kind = Kind::NewerGame;
+    }
 
     let mut suspects: HashMap<String, Suspect> = HashMap::new();
     for draft in &mut drafts {
@@ -628,11 +650,26 @@ mod tests {
         assert_eq!(of(Kind::Duplicate)[0].mods, ["brrainz.harmony"]);
         assert!(of(Kind::Duplicate)[0].detail.contains("3515420793"));
         assert_eq!(of(Kind::BadAbout).iter().map(|i| i.mods[0].as_str()).collect::<Vec<_>>(), ["1572351734", "3310690523", "Uzay"]);
-        assert_eq!(of(Kind::AboutNote).len(), 2);
+        assert_eq!((of(Kind::AboutNote).len(), of(Kind::DlcPlace).len()), (1, 1));
         assert_eq!(of(Kind::DlcFiles).iter().filter(|i| i.mods == ["ludeon.rimworld.odyssey"]).count(), 2);
         assert_eq!(of(Kind::Texture).len(), 1);
         assert!(a.issues.iter().all(|i| !i.detail.contains("Knowledge data")));
         assert_eq!(a.issues.len(), 9);
+    }
+
+    #[test]
+    fn explains_mods_built_for_a_newer_game() {
+        let mods = [m("a.tabs", "Tabs", "/yok/1")];
+        let mut index = index_with(&mods, &[("NoMoreTabs.SectionDef", &[0])]);
+        index.assemblies.insert("nomoretabs".into(), vec![0]);
+        let re = Patterns::new();
+        let load = "ReflectionTypeLoadException getting types in assembly NoMoreTabs: System.Reflection.ReflectionTypeLoadException: x";
+        let def = "Type NoMoreTabs.SectionDef is not a Def type or could not be found, in file Sections.xml. Context: <NoMoreTabs.SectionDef>";
+        assert_eq!((classify(load), classify(def)), (Some(Kind::Outdated), Some(Kind::Outdated)));
+        assert_eq!(attribute(Kind::NewerGame, &[load], &index, &re).0, vec![0]);
+        assert_eq!(attribute(Kind::Outdated, &[def], &index, &re).0, vec![0]);
+        let log = format!("{load}\nCould not resolve type (expected class 'System.Object' in assembly 'System.Private.CoreLib, Version=10.0.0.0')\n");
+        assert_eq!(analyze(&log, false, &[]).issues[0].kind, Kind::NewerGame);
     }
 
     #[test]

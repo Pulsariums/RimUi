@@ -77,6 +77,11 @@ export class Toast {
   public static show(message: string, type: "success" | "error" | "info" | "warning" = "info", duration?: number) {
     const container = this.getContainer();
 
+    // Aynı mesaj üst üste yığılmaz; eskisi yenisiyle değişir.
+    for (const shown of [...container.children]) {
+      if ((shown as HTMLElement).dataset.message === message) shown.remove();
+    }
+
     // Aynı anda en fazla 3 toast tutulur; sınır aşılırsa en eski kaldırılır.
     while (container.childElementCount >= MAX_VISIBLE_TOASTS) {
       container.firstElementChild?.remove();
@@ -93,6 +98,7 @@ export class Toast {
     };
 
     const toast = createElement("div", `relative flex items-center space-x-3 p-4 rounded-[var(--radius-industrial)] shadow-[0_8px_24px_rgba(0,0,0,0.45)] text-text-main text-sm opacity-0 transform translate-y-2 transition-all duration-300 ease-out ${typeClasses[type]}`);
+    toast.dataset.message = message;
     toast.setAttribute("role", type === "error" ? "alert" : "status");
     toast.setAttribute("aria-live", type === "error" ? "assertive" : "polite");
 

@@ -1,6 +1,7 @@
 import { openModPage, type LibraryItem } from "../../services/libraryService";
 import { formatDate, installedTime } from "../../services/workshopRecords";
 import { LINK_ICON } from "../../ui/sourceIcons";
+import { approveDownloads } from "../../ui/downloadGuard";
 import { LibraryView } from "./library";
 import "../../styles.css";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
@@ -33,6 +34,8 @@ interface DownloadRunSummary {
 }
 
 interface DownloadManagerHooks {
+  /** Çalışmayacak indirmeleri sorar; kalan kimlikleri döndürür. */
+  approve: (ids: string[]) => Promise<string[]>;
   /** Tek bir modu indirir. Abort edilirse sonuç yok sayılır. */
   download(id: string, signal: AbortSignal): Promise<void>;
   /** Kuyruk/durum rozetlerini yeniden çizer. */
@@ -134,16 +137,24 @@ class DownloadManager {
   public async start(ids?: string[]): Promise<void> {
     if (this.running) return;
 
-    const targets = (ids ?? [...this.queue.values()].filter((i) => i.status !== "done").map((i) => i.id)).filter((id) => {
+    const requested = (ids ?? [...this.queue.values()].filter((i) => i.status !== "done").map((i) => i.id)).filter((id) => {
       const item = this.queue.get(id);
       return !!item && item.status !== "done";
     });
-    if (targets.length === 0) return;
+    if (requested.length === 0) return;
 
     this.running = true;
     this.hooks.onChange();
-
     const summary: DownloadRunSummary = { success: 0, error: 0, cancelled: 0, failed: [] };
+    const targets = await this.hooks.approve(requested);
+    for (const id of requested.filter(id => !targets.includes(id))) {
+      const item = this.queue.get(id);
+      if (!item) continue;
+      Object.assign(item, { status: "cancelled", error: i18n.t("guard_skipped") });
+      summary.cancelled++;
+      summary.failed.push(item);
+    }
+
     const limit = this.effectiveConcurrency();
     let methodAborted = false;
     let aborted = false;
@@ -306,6 +317,7 @@ class SteamCmdApp {
 
   constructor() {
     this.downloads = new DownloadManager({
+      approve: approveDownloads,
       download: (id, signal) => this.downloadWithMethod(id, signal),
       onChange: () => {
         this.renderQueue();
@@ -389,7 +401,10 @@ class SteamCmdApp {
     });
   }
 
-  private switchTab(tab: string) {
+  /** `installed:duplicate` gibi bir hedef, kütüphaneyi o süzgeçle açar. */
+  private switchTab(target: string) {
+    const [tab, filter] = target.split(":");
+    if (filter) this.library.setFilter(filter);
     document.querySelectorAll(".scmd-tab").forEach((b) => b.classList.toggle("active", (b as HTMLElement).dataset.tab === tab));
     document.querySelectorAll<HTMLElement>(".scmd-panel").forEach((p) => {
       p.classList.toggle("hidden", p.id !== `tab-${tab}`);
@@ -446,7 +461,7 @@ class SteamCmdApp {
       this.downloads.stopAll();
       this.toast(i18n.t("scmd_stopped"), "info");
     });
-    document.getElementById("btn-update-all")?.addEventListener("click", () => void this.update(this.library.updates().map(u => u.item)));
+    document.getElementById("btn-update-all")?.addEventListener("click", () => void this.update(this.library.updates().filter(u => !u.newerGame).map(u => u.item)));
     document.getElementById("btn-check-updates")?.addEventListener("click", (e) => void this.checkUpdates(e.currentTarget as HTMLButtonElement));
     const updatesSearch = document.getElementById("updates-search") as HTMLInputElement | null;
     updatesSearch?.addEventListener("input", () => {
@@ -666,7 +681,7 @@ class SteamCmdApp {
       this.results = await ModService.searchWorkshop(q, this.page, section, sort);
       this.renderResults();
     } catch (err) {
-      if (resultsEl) resultsEl.innerHTML = `<div class="scmd-empty text-red-400">${i18n.t("scmd_error_scrape")}</div>`;
+      resultsEl?.replaceChildren(this.fetchError(err, () => void this.search(q, this.page)));
       console.error("Workshop arama hatası:", err);
     } finally {
       this.searching = false;
@@ -800,6 +815,24 @@ class SteamCmdApp {
     }
   }
 
+  /** Steam'e ulaşılamadığında yerinde gösterilir: ne olduğu, asıl neden ve yeniden deneme. */
+  private fetchError(err: unknown, retry: () => void): HTMLElement {
+    const box = document.createElement("div");
+    box.className = "scmd-empty fetch-error";
+    const text = document.createElement("p");
+    text.textContent = i18n.t("scmd_error_scrape");
+    const reason = document.createElement("p");
+    reason.className = "fetch-error-reason";
+    reason.textContent = err instanceof Error ? err.message : String(err);
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "lib-act";
+    button.textContent = i18n.t("deps_retry");
+    button.addEventListener("click", retry);
+    box.append(text, reason, button);
+    return box;
+  }
+
   private async showDetail(id: string) {
     this.closeLightbox();
     const aside = document.getElementById("ws-detail");
@@ -836,7 +869,7 @@ class SteamCmdApp {
     } catch (err) {
       console.error("Detay hatası:", err);
       if (this.detailId !== id) return;
-      detailEl.innerHTML = `<div class="scmd-empty text-red-400">${i18n.t("scmd_error_scrape")}</div>`;
+      detailEl.replaceChildren(this.fetchError(err, () => void this.showDetail(id)));
       footEl.innerHTML = "";
     }
   }
@@ -1020,7 +1053,7 @@ class SteamCmdApp {
     const downloadBtn = document.getElementById("btn-download-queue") as HTMLButtonElement | null;
     if (downloadBtn) downloadBtn.disabled = running;
     const updateAllBtn = document.getElementById("btn-update-all") as HTMLButtonElement | null;
-    if (updateAllBtn) updateAllBtn.disabled = running || this.library.updates().length === 0;
+    if (updateAllBtn) updateAllBtn.disabled = running || this.library.updates().every(u => u.newerGame);
     const clearBtn = document.getElementById("btn-clear-queue") as HTMLButtonElement | null;
     if (clearBtn) {
       clearBtn.disabled = running;
@@ -1185,11 +1218,12 @@ class SteamCmdApp {
     const { tracked, checked, error } = this.library.status();
     const badge = document.getElementById("updates-badge");
     if (badge) {
-      badge.textContent = String(updates.length);
-      badge.hidden = updates.length === 0;
+      const count = updates.filter(u => !u.newerGame).length;
+      badge.textContent = String(count);
+      badge.hidden = count === 0;
     }
     const status = document.getElementById("updates-status");
-    if (status) status.textContent = i18n.t("updates_status").replace("{n}", String(updates.length)).replace("{all}", String(tracked));
+    if (status) status.textContent = i18n.t("updates_status").replace("{n}", String(updates.filter(u => !u.newerGame).length)).replace("{all}", String(tracked));
     this.updateRunControls();
 
     const q = this.updatesQuery.trim().toLowerCase();
@@ -1202,7 +1236,7 @@ class SteamCmdApp {
       return;
     }
     const lang = i18n.getCurrentLang();
-    el.replaceChildren(...rows.map(({ item, record }) => {
+    el.replaceChildren(...rows.map(({ item, record, newerGame }) => {
       const row = document.createElement("div");
       row.className = "lib-row is-static";
       const info = document.createElement("div");
@@ -1212,6 +1246,13 @@ class SteamCmdApp {
       const title = document.createElement("strong");
       title.textContent = item.name;
       name.append(title);
+      if (newerGame) {
+        const blocked = document.createElement("span");
+        blocked.className = "lib-badge";
+        blocked.textContent = i18n.t("badge_newer_game").replace("{v}", newerGame);
+        blocked.title = i18n.t("updates_newer_hint");
+        name.append(blocked);
+      }
       const meta = document.createElement("div");
       meta.className = "lib-meta";
       meta.textContent = `${i18n.t("workshop_installed_at")}: ${formatDate(installedTime(record, item.modified_ms), lang)} → ${i18n.t("workshop_updated_at")}: ${formatDate(record.time_updated, lang)}`;
@@ -1373,11 +1414,22 @@ class SteamCmdApp {
 
 document.addEventListener("DOMContentLoaded", () => {
   enhanceSelects();
-  // CSP satır içi onerror'u engeller; yüklenemeyen görseller buradan kaldırılır.
+  // CSP satır içi onerror'u engeller. Bağlantı kopması geçicidir: görsel üç kez daha denenir, sonra kaldırılır.
   document.addEventListener("error", (e) => {
-    if (!(e.target instanceof HTMLImageElement)) return;
-    e.target.closest(".ws-card")?.querySelector("img")?.parentElement?.classList.add("no-img");
-    e.target.remove();
+    const img = e.target;
+    if (!(img instanceof HTMLImageElement)) return;
+    const tries = Number(img.dataset.tries ?? 0);
+    if (tries < 3) {
+      img.dataset.tries = String(tries + 1);
+      window.setTimeout(() => {
+        const { src } = img;
+        img.removeAttribute("src");
+        img.src = src;
+      }, 1500 * (tries + 1));
+      return;
+    }
+    img.closest(".ws-card")?.querySelector("img")?.parentElement?.classList.add("no-img");
+    img.remove();
   }, true);
   new SteamCmdApp();
 });

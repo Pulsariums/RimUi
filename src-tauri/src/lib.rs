@@ -2,6 +2,7 @@ mod child_env;
 pub mod data_store;
 pub mod mod_engine;
 mod library;
+mod net;
 mod workshop_records;
 mod log_doctor;
 mod path_detect;
@@ -66,6 +67,13 @@ async fn list_game_logs() -> Result<Vec<log_doctor::reports::Report>, String> {
 #[tauri::command]
 async fn analyze_game_log(id: String, mods: Vec<log_doctor::ModRef>) -> Result<log_doctor::Analysis, String> {
     tokio::task::spawn_blocking(move || log_doctor::analyze_report(&id, &mods)).await.map_err(|e| e.to_string())?
+}
+
+/// Kurulu oyunun sürümü ("1.6"); dosya okunamazsa boş.
+#[tauri::command]
+fn game_version(mods_dir: String) -> Option<String> {
+    let text = std::fs::read_to_string(std::path::Path::new(&mods_dir).parent()?.join("Version.txt")).ok()?;
+    mod_engine::xml_parser::minor_version(&text)
 }
 
 #[tauri::command]
@@ -258,6 +266,7 @@ async fn launch_game(path: String) -> Result<(), String> {
     tokio::task::spawn_blocking(move || {
         // IS-02: yalnız doğrulanmış RimWorld kurulum dizinindeki exe çalıştırılır.
         let exe = safe_path::launch_guard(&path)?;
+        log_doctor::reports::archive();
         // Linux'ta Windows sürümü (Proton) doğrudan çalışmaz; Steam üzerinden başlatılır.
         let proton = cfg!(target_os = "linux") && exe.extension().is_some_and(|e| e.eq_ignore_ascii_case("exe"));
         let mut cmd = if proton {
@@ -306,6 +315,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             self_update::cleanup();
+            std::thread::spawn(log_doctor::reports::archive);
             // RimSort Watchdog: ModsConfig.xml değişikliklerini izle
             // Config yolunu detect_rimworld_paths mantığıyla bul
             if let Some(config_path) = safe_path::mods_config_path() {
@@ -324,6 +334,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             install_update,
             restart_app,
+            game_version,
             list_game_logs,
             analyze_game_log,
             scan_mods,

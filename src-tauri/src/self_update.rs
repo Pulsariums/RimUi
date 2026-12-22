@@ -113,23 +113,12 @@ fn unpack(target: &Path, data: Vec<u8>) -> Result<Vec<(PathBuf, Vec<u8>)>, Strin
     Ok(files)
 }
 
-/// reqwest yalnız "istek gönderilemedi" der; asıl neden (DNS, TLS, kopma) iç hatalardadır.
-fn explain(error: reqwest::Error) -> String {
-    let mut text = error.to_string();
-    let mut source = std::error::Error::source(&error);
-    while let Some(e) = source {
-        text.push_str(&format!(": {e}"));
-        source = e.source();
-    }
-    text
-}
-
 async fn fetch(client: &reqwest::Client, url: &str, accept: &str, mut progress: impl FnMut(u64)) -> Result<Vec<u8>, String> {
     let response = client.get(url).header(reqwest::header::ACCEPT, accept).send().await;
-    let mut response = response.and_then(|r| r.error_for_status()).map_err(explain)?;
+    let mut response = response.and_then(|r| r.error_for_status()).map_err(|e| crate::net::explain(&e))?;
     let total = response.content_length().unwrap_or(0);
     let mut data = Vec::with_capacity(total as usize);
-    while let Some(chunk) = response.chunk().await.map_err(explain)? {
+    while let Some(chunk) = response.chunk().await.map_err(|e| crate::net::explain(&e))? {
         data.extend_from_slice(&chunk);
         progress((data.len() as u64 * 100).checked_div(total).unwrap_or(0));
     }

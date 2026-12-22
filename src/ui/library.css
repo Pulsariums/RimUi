@@ -360,3 +360,41 @@ select[data-ui-select] { display: none; }
 .lib-act.is-primary:hover:not(:disabled) { background: var(--color-rust-light); }
 .scmd-badge[hidden] { display: none; }
 .lib-badge.is-info { border-color: var(--color-rust-light); color: var(--color-rust-light); }
+.report-go { display: block; margin-top: 8px; }
+
+/* Tarihçe listesi */
+.history-menu {
+  position: fixed;
+  z-index: var(--z-context);
+  width: min(420px, calc(100vw - 16px));
+  padding: 6px;
+  overflow: hidden auto;
+  border: 1px solid var(--color-slate-600);
+  border-radius: 10px;
+  background: var(--color-slate-900);
+  box-shadow: 0 12px 32px rgb(0 0 0 / calc(0.5 * var(--shadow)));
+}
+.history-row {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  width: 100%;
+  padding: 7px 10px;
+  border: 0;
+  border-left: 3px solid transparent;
+  border-radius: 6px;
+  background: none;
+  color: var(--color-slate-300);
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+.history-row span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.history-row time { flex: none; font-size: 10px; color: var(--color-slate-500); }
+.history-row:hover, .history-row:focus-visible { background: var(--color-slate-800); color: var(--color-slate-50); outline: none; }
+.history-row.is-current { border-left-color: var(--color-rust); background: var(--color-slate-800); color: var(--color-slate-50); font-weight: 600; }
+.history-row.is-undone { color: var(--color-slate-500); }
+
+.fetch-error { display: flex; flex-direction: column; gap: 10px; align-items: center; }
+.fetch-error p { margin: 0; color: var(--color-red-400); }
+.fetch-error .fetch-error-reason { max-width: 560px; font-size: 10px; color: var(--color-slate-500); overflow-wrap: anywhere; user-select: text; }

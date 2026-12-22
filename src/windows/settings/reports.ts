@@ -3,12 +3,13 @@ import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { Toast } from "../../components/shared/Toast";
 import { i18n } from "../../services/i18nService";
 import { ModService } from "../../services/modService";
+import { windowManager } from "../../services/windowManager";
 import { settingsStore } from "../../store/settingsStore";
 import { normalizeModId } from "../../utils/modId";
 
 interface Report {
   id: string;
-  kind: "current" | "previous" | "crash";
+  kind: "current" | "previous" | "crash" | "archived";
   modified_ms: number;
   size: number;
 }
@@ -167,6 +168,9 @@ async function showAnalysis(page: HTMLElement, report: Report): Promise<void> {
   }
 }
 
+/** Kütüphanede çözülebilen türler ve orada açılacak süzgeç. */
+const LIBRARY_FILTER: Record<string, string> = { duplicate: "duplicate", bad_about: "broken", newer_game: "newer" };
+
 /** Başlık, her hata türünün açıklaması ve istenirse açılan ham kayıt. */
 function card(title: string, note: string, kinds: string[], issues: Issue[]): HTMLElement {
   const box = el("section", "report-card");
@@ -195,6 +199,14 @@ function card(title: string, note: string, kinds: string[], issues: Issue[]): HT
     open.title = i18n.t("reports_open_folder");
     open.addEventListener("click", () => void revealItemInDir(folder).catch(err => Toast.show(String(err), "error")));
     box.append(open);
+  }
+
+  const filter = Object.entries(LIBRARY_FILTER).find(([kind]) => kinds.includes(kind))?.[1];
+  if (filter) {
+    const go = el("button", "lib-act report-go", i18n.t("reports_open_library"));
+    go.type = "button";
+    go.addEventListener("click", () => void windowManager.open("steamcmd", `installed:${filter}`));
+    box.append(go);
   }
 
   const raw = el("details", "report-raw");

@@ -14,8 +14,8 @@ pub struct Record {
     pub title: String,
     pub preview_url: String,
     pub file_size: u64,
-    /// Etiketlerdeki en yüksek RimWorld sürümü.
-    pub version: String,
+    /// Steam etiketleri: desteklenen oyun sürümleri ve öğenin türü (Mod, Scenario…).
+    pub tags: Option<Vec<String>>,
     pub time_created: u64,
     pub time_updated: u64,
     /// Öğe silinmiş, gizlenmiş veya RimWorld'e ait değilse false.
@@ -63,7 +63,7 @@ fn merge(records: &mut Records, id: &str, d: &serde_json::Value, checked_at: u64
     record.title = text("title");
     record.preview_url = text("preview_url");
     record.file_size = d["file_size"].as_str().and_then(|s| s.parse().ok()).or_else(|| d["file_size"].as_u64()).unwrap_or(0);
-    record.version = crate::workshop::version_from_tags(&d["tags"]);
+    record.tags = Some(d["tags"].as_array().into_iter().flatten().filter_map(|t| Some(t["tag"].as_str()?.to_string())).collect());
     record.time_created = d["time_created"].as_u64().unwrap_or(0);
     record.time_updated = d["time_updated"].as_u64().unwrap_or(0);
 }
@@ -79,12 +79,12 @@ pub async fn get(ids: Vec<String>, max_age: u64) -> Result<Records, String> {
     let _guard = FILE.lock().await;
     let mut records = load(&path);
     let limit = now().saturating_sub(max_age);
-    let mut stale: Vec<String> = ids.iter().filter(|id| valid(id) && records.get(*id).is_none_or(|r| r.checked_at < limit)).cloned().collect();
+    let mut stale: Vec<String> = ids.iter().filter(|id| valid(id) && records.get(*id).is_none_or(|r| r.checked_at < limit || (r.available && r.tags.is_none()))).cloned().collect();
     stale.sort();
     stale.dedup();
     let mut error = None;
     if !stale.is_empty() {
-        let client = crate::workshop::client()?;
+        let client = crate::net::client()?;
         for chunk in stale.chunks(100) {
             match crate::workshop::fetch_details(&client, chunk).await {
                 Ok(details) => {
@@ -143,7 +143,7 @@ mod tests {
         merge(&mut records, "3859914593", &live, 10);
         records.get_mut("3859914593").unwrap().installed_version = 40;
         let r = &records["3859914593"];
-        assert!(r.available && r.title == "Tabs" && r.file_size == 2048 && r.time_updated == 50 && r.version == "1.6");
+        assert!(r.available && r.title == "Tabs" && r.file_size == 2048 && r.time_updated == 50 && r.tags == Some(vec!["1.6".into()]));
 
         merge(&mut records, "3859914593", &json!({"publishedfileid":"3859914593","result":9}), 20);
         let r = &records["3859914593"];
@@ -165,7 +165,7 @@ mod tests {
     #[tokio::test]
     #[ignore = "ağ gerekir"]
     async fn live_details() {
-        let client = crate::workshop::client().unwrap();
+        let client = crate::net::client().unwrap();
         let details = crate::workshop::fetch_details(&client, &["2009463077".into(), "3859914593".into(), "999999999999".into()]).await.unwrap();
         let mut records = Records::new();
         for d in &details {

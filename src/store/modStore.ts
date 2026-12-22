@@ -569,6 +569,17 @@ class ModStore {
     if (this.activeSort === "game") this.notifyMods();
   }
 
+  private gameVersion = "";
+  public setGameVersion(version: string): void {
+    if (version === this.gameVersion) return;
+    this.gameVersion = version;
+    this.notifyMods();
+  }
+
+  public getGameVersion(): string {
+    return this.gameVersion;
+  }
+
   public setShelfSort(active: boolean, sort: ShelfSort): void {
     if (active) this.activeSort = sort;
     else this.librarySort = sort;

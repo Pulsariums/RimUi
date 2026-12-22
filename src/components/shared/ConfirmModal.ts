@@ -4,7 +4,7 @@ import { i18n } from "../../services/i18nService";
  * Onay penceresi. Tauri'de `window.confirm` Promise döndürdüğü için `if (confirm(...))`
  * her zaman doğrudur; işlemler bu pencerenin sonucunu beklemek zorunda.
  */
-export function confirmAction(title: string, okLabel: string, lines: string[] = []): Promise<boolean> {
+export function confirmAction(title: string, okLabel: string, lines: string[] = [], cancelLabel = i18n.t("popup_cancel")): Promise<boolean> {
   return new Promise((resolve) => {
     const overlay = document.createElement("div");
     overlay.className = "industrial-popup-overlay";
@@ -25,7 +25,7 @@ export function confirmAction(title: string, okLabel: string, lines: string[] = 
       p.textContent = line;
       overlay.querySelector(".confirm-lines")!.append(p);
     }
-    cancel.textContent = i18n.t("popup_cancel");
+    cancel.textContent = cancelLabel;
     ok.textContent = okLabel;
 
     const done = (value: boolean) => {

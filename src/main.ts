@@ -12,6 +12,9 @@ import { i18n } from "./services/i18nService";
 import { getVersion } from "@tauri-apps/api/app";
 import { findUpdate } from "./services/updater";
 import { LINK_ICON } from "./ui/sourceIcons";
+import { gameVersion, needsNewerGame, newestVersion } from "./services/gameVersion";
+import { approveDownloads } from "./ui/downloadGuard";
+import { toggleHistoryMenu } from "./ui/historyMenu";
 import { setupModDrop } from "./ui/importMods";
 import { LibraryService, openModPage, type PackPreset } from "./services/libraryService";
 import { confirmAction } from "./components/shared/ConfirmModal";
@@ -213,6 +216,7 @@ class App {
     // SteamCMD penceresi indirme bitince yayın yapar → kütüphaneyi arka planda tazele
     listen("mods-library-changed", () => { void this.refreshLibraryQuiet(); }).catch(() => {});
 
+    void gameVersion().then(v => modStore.setGameVersion(v));
     // Kütüphane penceresinin listeyle ilgili istekleri: listeyi yalnız bu pencere değiştirir.
     void listen<{ ids: string[] }>("library-activate", async (e) => {
       await this.refreshLibraryQuiet();
@@ -544,6 +548,7 @@ class App {
     try {
       const mods = await ModService.scanMods(s.rimworld_mods_path, s.db_path);
       const res = modStore.syncMods(mods);
+      modStore.setGameVersion(await gameVersion());
       this.gameOrder = null;
       void this.refreshGameOrder();
       this.ensureActiveGhosts();
@@ -846,6 +851,16 @@ class App {
       if (!exe) {
         Toast.show(i18n.t("toast_exe_path_missing"), "error");
         return;
+      }
+      const game = await gameVersion();
+      const tooNew = modStore.getActiveProfileMods().map(id => modStore.findMod(id)).filter(m => m && needsNewerGame(m.supported_versions || [], game));
+      if (tooNew.length > 0) {
+        const lines = tooNew.slice(0, 8).map(m => `${m!.name} (${newestVersion(m!.supported_versions)})`);
+        if (tooNew.length > lines.length) lines.push(`+${tooNew.length - lines.length}`);
+        const anyway = await confirmAction(
+          i18n.t("launch_newer_title").replace("{n}", String(tooNew.length)), i18n.t("launch_anyway"), [...lines, i18n.t("launch_newer_hint").replace("{game}", game)]
+        );
+        if (!anyway) return;
       }
       const missing = this.collectMissingDependencies();
       if (missing.length > 0) {
@@ -1753,6 +1768,19 @@ class App {
     this.stepHistory("redo");
   }
 
+  /** Tarihçeden seçilen noktaya gider; eksi geri, artı ileri. */
+  private jumpHistory(steps: number): void {
+    const profile = profileStore.getActiveProfile();
+    if (!profile) return;
+    const direction = steps < 0 ? "undo" : "redo";
+    let moved = 0;
+    while (moved < Math.abs(steps) && profileStore[direction](profile.id || profile.name)) moved++;
+    if (moved === 0) return;
+    modStore.loadWorkspaceFromProfile(profile);
+    modStore.refreshHealth();
+    Toast.show(i18n.t("toast_history_jumped").replace("{n}", String(moved)), "info");
+  }
+
   private stepHistory(direction: "undo" | "redo"): void {
     const profile = profileStore.getActiveProfile();
     if (!profile || !profileStore[direction](profile.id || profile.name)) {
@@ -1770,6 +1798,8 @@ class App {
     const undoBtn = document.getElementById("btn-undo") as HTMLButtonElement | null;
     const redoBtn = document.getElementById("btn-redo") as HTMLButtonElement | null;
     if (undoBtn) undoBtn.disabled = !profile || !profile.history || profile.history.length === 0;
+    const historyBtn = document.getElementById("btn-history") as HTMLButtonElement | null;
+    if (historyBtn) historyBtn.disabled = !profile?.history?.length && !profile?.redo_history?.length;
     if (redoBtn) redoBtn.disabled = !profile || !profile.redo_history || profile.redo_history.length === 0;
   }
 
@@ -2026,6 +2056,7 @@ class App {
           const id = item.workshopId
             ?? await ModService.workshopResolve(item.name !== item.id ? "" : item.id, item.name)
               .catch(() => { throw new Error(i18n.t("validate_resolve_failed")); });
+          if ((await approveDownloads([id])).length === 0) throw new Error(i18n.t("guard_skipped"));
           await ModService.downloadMod(id);
           await this.refreshLibraryQuiet();
           const found = modStore.findMod(item.id);
@@ -2232,6 +2263,10 @@ class App {
     this.setupDefaultRefreshButton();
     this.setupHistoryBridge();
 
+    document.getElementById("btn-history")?.addEventListener("click", (e) => {
+      const profile = profileStore.getActiveProfile();
+      if (profile) toggleHistoryMenu(e.currentTarget as HTMLElement, profile, id => modStore.findMod(id)?.name ?? id, steps => this.jumpHistory(steps));
+    });
     document.getElementById("btn-all-presets")?.addEventListener("click", () => this.togglePresetPanel());
 
     // Komut çubuğu menüleri (⋮)

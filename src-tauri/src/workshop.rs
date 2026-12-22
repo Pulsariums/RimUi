@@ -15,14 +15,9 @@
 
 use regex::Regex;
 use serde::{Deserialize, Serialize};
-use std::time::Duration;
+use crate::net::{client, send};
 
 const APP_ID: &str = "294100";
-const UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36";
-/// Toplam istek zaman aşımı (bağlantı + okuma).
-const HTTP_TIMEOUT: Duration = Duration::from_secs(15);
-/// Yalnız bağlantı kurma aşaması için zaman aşımı.
-const HTTP_CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct WorkshopItem {
@@ -53,22 +48,6 @@ pub struct WorkshopDetails {
     pub votes_down: u64,
 }
 
-pub(crate) fn client() -> Result<reqwest::Client, String> {
-    reqwest::Client::builder()
-        .user_agent(UA)
-        .timeout(HTTP_TIMEOUT)
-        .connect_timeout(HTTP_CONNECT_TIMEOUT)
-        .build()
-        .map_err(|e| format!("HTTP istemcisi oluşturulamadı: {e}"))
-}
-
-/// HTTP durumunu doğrular. Başarısız yanıtın gövdesi parser'a verilmez;
-/// 429/403/503 gibi sayfalar JSON/HTML sanılıp işlenmez.
-fn ensure_success(resp: reqwest::Response, context: &str) -> Result<reqwest::Response, String> {
-    resp.error_for_status()
-        .map_err(|e| format!("{context}: HTTP yanıtı başarısız: {e}"))
-}
-
 /// HTML varlıklarını çöz (href/src metinlerindeki &amp; vb.)
 fn decode_entities(s: &str) -> String {
     s.replace("&amp;", "&")
@@ -89,7 +68,7 @@ fn normalize_img(src: &str) -> String {
 /// GetPublishedFileDetails `tags` dizisinden en yüksek RimWorld sürüm etiketini
 /// bulur (örn. "1.2", "1.5", "1.6"). Steam, RimWorld modlarının desteklediği
 /// sürümleri etiket olarak döndürür; sürüm etiketi yoksa boş döner.
-pub(crate) fn version_from_tags(tags: &serde_json::Value) -> String {
+fn version_from_tags(tags: &serde_json::Value) -> String {
     let Ok(re) = Regex::new(r"^(\d+)\.(\d+)$") else {
         return String::new();
     };
@@ -120,13 +99,11 @@ pub(crate) async fn fetch_details(client: &reqwest::Client, ids: &[String]) -> R
         for (i, id) in chunk.iter().enumerate() {
             form.push((format!("publishedfileids[{i}]"), id.clone()));
         }
-        let resp = client
+        let request = client
             .post("https://api.steampowered.com/ISteamRemoteStorage/GetPublishedFileDetails/v1/")
-            .form(&form)
-            .send()
-            .await
-            .map_err(|e| format!("Atölye bilgisi isteği başarısız: {e}"))?;
-        let mut json: serde_json::Value = ensure_success(resp, "Atölye bilgisi isteği")?
+            .form(&form);
+        let resp = send(request, "Atölye bilgisi isteği").await?;
+        let mut json: serde_json::Value = resp
             .json()
             .await
             .map_err(|e| format!("Atölye bilgisi okunamadı: {e}"))?;
@@ -144,7 +121,7 @@ pub async fn search_workshop(query: &str, page: u32, section: &str, sort: &str) 
     // Boş aramada "alakaya göre" (textsearch) Steam'de sonuç vermiyor; öne çıkanlar
     // için trend'e düş. Kullanıcının seçtiği diğer sıralamalara dokunulmaz.
     let sort = if query.trim().is_empty() && sort == "textsearch" { "trend" } else { sort };
-    let resp = client
+    let request = client
         .get("https://steamcommunity.com/workshop/browse/")
         .query(&[
             ("appid", APP_ID),
@@ -154,11 +131,8 @@ pub async fn search_workshop(query: &str, page: u32, section: &str, sort: &str) 
             ("section", section),
             ("p", &page.to_string()),
             ("count", "30"),
-        ])
-        .send()
-        .await
-        .map_err(|e| format!("Arama isteği başarısız: {e}"))?;
-    let resp = ensure_success(resp, "Arama isteği")?;
+        ]);
+    let resp = send(request, "Arama isteği").await?;
 
     let html = resp.text().await.map_err(|e| format!("Yanıt okunamadı: {e}"))?;
     let mut items = parse_search_items(&html);
@@ -380,13 +354,10 @@ pub async fn get_workshop_details(id: &str) -> Result<WorkshopDetails, String> {
     let client = client()?;
 
     // 1) GetPublishedFileDetails — anahtarsız POST (temiz JSON)
-    let resp = client
+    let request = client
         .post("https://api.steampowered.com/ISteamRemoteStorage/GetPublishedFileDetails/v1/")
-        .form(&[("itemcount", "1"), ("publishedfileids[0]", id)])
-        .send()
-        .await
-        .map_err(|e| format!("Detay isteği başarısız: {e}"))?;
-    let resp = ensure_success(resp, "Detay isteği")?;
+        .form(&[("itemcount", "1"), ("publishedfileids[0]", id)]);
+    let resp = send(request, "Detay isteği").await?;
 
     let json: serde_json::Value = resp
         .json()
@@ -532,7 +503,7 @@ pub async fn translate_text(text: &str, target: &str) -> Result<String, String> 
 
 /// Tek bir parçayı çevirir. POST kullanılır (GET'teki URL uzunluk sınırı sorun olmaz).
 async fn translate_chunk(client: &reqwest::Client, chunk: &str, target: &str) -> Result<String, String> {
-    let resp = client
+    let request = client
         .post("https://translate.googleapis.com/translate_a/single")
         .form(&[
             ("client", "gtx"),
@@ -540,11 +511,8 @@ async fn translate_chunk(client: &reqwest::Client, chunk: &str, target: &str) ->
             ("tl", target),
             ("dt", "t"),
             ("q", chunk),
-        ])
-        .send()
-        .await
-        .map_err(|e| format!("Çeviri isteği başarısız: {e}"))?;
-    let resp = ensure_success(resp, "Çeviri isteği")?;
+        ]);
+        let resp = send(request, "Çeviri isteği").await?;
 
     let json: serde_json::Value = resp
         .json()
@@ -596,7 +564,10 @@ fn split_chunks(text: &str, max: usize) -> Vec<String> {
 /// Mod sayfasını bir kez indirir; yazar adı ve ekran görüntüleri aynı sayfadan okunur.
 async fn fetch_mod_page(client: &reqwest::Client, id: &str) -> Option<String> {
     let url = format!("https://steamcommunity.com/sharedfiles/filedetails/?id={id}");
-    let page = async { client.get(&url).send().await?.error_for_status()?.text().await }.await;
+    let page = match send(client.get(&url), "Mod sayfası").await {
+        Ok(resp) => resp.text().await.map_err(|e| crate::net::explain(&e)),
+        Err(e) => Err(e),
+    };
     page.map_err(|err| eprintln!("[workshop] Mod sayfası alınamadı ({id}): {err}")).ok()
 }
 

@@ -8,10 +8,12 @@ import { favorites } from "../../services/favoritesStore";
 import { favoriteStar, LINK_ICON } from "../../ui/sourceIcons";
 import { i18n } from "../../services/i18nService";
 import { formatSize, LibraryService, openModPage, type LibraryItem } from "../../services/libraryService";
-import { fetchWorkshopRecords, isOutdated, type WorkshopRecord } from "../../services/workshopRecords";
+import { gameVersion, needsNewerGame, newestVersion } from "../../services/gameVersion";
+import { isDlcModId } from "../../utils/modId";
+import { fetchWorkshopRecords, isOutdated, isScenario, recordVersions, type WorkshopRecord } from "../../services/workshopRecords";
 import { importMods, setupModDrop, type ImportHandlers } from "../../ui/importMods";
 
-type Filter = "all" | "favorite" | "outdated" | "removed" | "duplicate" | "broken" | "workshop" | "local";
+type Filter = "all" | "favorite" | "outdated" | "removed" | "newer" | "scenario" | "duplicate" | "broken" | "workshop" | "local";
 type Sort = "name" | "favorite" | "size" | "newest" | "author";
 
 const FOLDER = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>';
@@ -24,6 +26,7 @@ export class LibraryView {
   private sizes: Record<string, number> = {};
   private records: Record<string, WorkshopRecord> = {};
   private checkError = "";
+  private game = "";
   private selected = new Set<string>();
   private anchor: string | null = null;
   private loading = false;
@@ -70,7 +73,7 @@ export class LibraryView {
     try {
       do {
         this.reloadAgain = false;
-        this.items = await LibraryService.list();
+        [this.items, this.game] = await Promise.all([LibraryService.list(), gameVersion()]);
       } while (this.reloadAgain);
       const paths = new Set(this.items.map(i => i.path));
       this.selected = new Set([...this.selected].filter(p => paths.has(p)));
@@ -107,13 +110,23 @@ export class LibraryView {
     return isOutdated(this.records[item.workshop_id], item.modified_ms);
   }
 
-  /** Atölyede daha yenisi olan modlar; aynı mod bir kez. */
-  public updates(): { item: LibraryItem; record: WorkshopRecord }[] {
+  /** Atölyede daha yenisi olan modlar; aynı mod bir kez. `newerGame`: güncel hâli bu oyunda açılmaz. */
+  public updates(): { item: LibraryItem; record: WorkshopRecord; newerGame: string }[] {
     const seen = new Set<string>();
     return this.items
       .filter(i => this.isOutdated(i) && !seen.has(i.workshop_id) && !!seen.add(i.workshop_id))
-      .map(item => ({ item, record: this.records[item.workshop_id] }))
+      .map(item => {
+        const record = this.records[item.workshop_id];
+        const versions = recordVersions(record);
+        return { item, record, newerGame: needsNewerGame(versions, this.game) ? newestVersion(versions) : "" };
+      })
       .sort((a, b) => b.record.time_updated - a.record.time_updated);
+  }
+
+  public setFilter(filter: string): void {
+    const select = byId<HTMLSelectElement>("lib-filter");
+    select.value = filter;
+    select.dispatchEvent(new Event("change", { bubbles: true }));
   }
 
   /** Güncelleme sekmesinin durum satırı için. */
@@ -146,8 +159,10 @@ export class LibraryView {
       favorite: i => favorites.has(i.package_id),
       outdated: i => this.isOutdated(i),
       removed: i => this.records[i.workshop_id]?.available === false,
+      newer: i => needsNewerGame(i.supported_versions, this.game),
+      scenario: i => isScenario(this.records[i.workshop_id]),
       duplicate: i => (copies.get(i.package_id) ?? 0) > 1,
-      broken: i => !!i.problem,
+      broken: i => !!i.problem && !isScenario(this.records[i.workshop_id]),
       workshop: i => !!i.workshop_id,
       local: i => !i.workshop_id
     };
@@ -211,10 +226,19 @@ export class LibraryView {
     if (duplicate) badge("lib_badge_duplicate", i18n.t("issue_duplicate_help"));
     if (this.isOutdated(item)) badge("lib_badge_outdated", i18n.t("workshop_outdated"), true);
     if (this.records[item.workshop_id]?.available === false) badge("lib_badge_removed", i18n.t("workshop_removed"));
-    if (item.problem) badge("lib_badge_broken", item.problem);
+    const record = this.records[item.workshop_id];
+    if (needsNewerGame(item.supported_versions, this.game)) {
+      badge("badge_newer_game", i18n.t("launch_newer_hint").replace("{game}", this.game));
+      name.lastElementChild!.textContent = i18n.t("badge_newer_game").replace("{v}", newestVersion(item.supported_versions));
+    }
+    if (isScenario(record)) badge("lib_badge_scenario", i18n.t("guard_scenario"));
+    else if (item.problem) badge("lib_badge_broken", item.problem);
+    if (isDlcModId(item.package_id)) badge("lib_badge_dlc", i18n.t("issue_dlc_place_help"));
     const meta = document.createElement("div");
     meta.className = "lib-meta";
-    meta.textContent = [item.author, item.package_id, item.folder !== item.package_id ? item.folder : "", item.supported_versions.join(", ")]
+    // Kopyaları ayırt eden çoğu zaman Atölyedeki başlıktır ("[Deprecated] …" gibi).
+    const steamTitle = record?.title && record.title !== item.name ? `Steam: ${record.title}` : "";
+    meta.textContent = [steamTitle, item.author, item.package_id, item.folder !== item.package_id ? item.folder : "", item.supported_versions.join(", ")]
       .filter(Boolean)
       .join(" · ");
     info.append(name, meta);
