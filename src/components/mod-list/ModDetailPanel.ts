@@ -1,3 +1,4 @@
+import { fetchWorkshopRecords, formatDate, installedTime, isOutdated, workshopUrl } from "../../services/workshopRecords";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { Toast } from "../shared/Toast";
@@ -136,6 +137,8 @@ export class ModDetailPanel {
     packageSection.value.textContent = mod.package_id;
     body.appendChild(packageSection.section);
 
+    if (mod.workshop_id) body.appendChild(this.createWorkshopSection(mod, mod.workshop_id));
+
     // Desteklenen sürümler
     const supportedSection = this.createSection("detail_supported");
     supportedSection.value.className = "text-slate-300 text-sm";
@@ -206,7 +209,7 @@ export class ModDetailPanel {
 
     // Alt butonlar
     const footer = document.createElement("div");
-    footer.className = "p-3 border-t border-slate-700 flex gap-2 flex-shrink-0";
+    footer.className = "p-3 border-t border-slate-700 flex flex-wrap gap-2 flex-shrink-0";
 
     const toggleButton = document.createElement("button");
     toggleButton.className = "flex-1 px-3 py-2 text-xs text-white rounded-md font-semibold transition-colors duration-200 bg-rust hover:bg-rust-light detail-btn-toggle-status";
@@ -216,21 +219,56 @@ export class ModDetailPanel {
     });
     footer.appendChild(toggleButton);
 
-    if (mod.url) {
-      const urlButton = document.createElement("button");
-      urlButton.className = "px-3 py-2 text-xs bg-slate-800 text-slate-200 rounded-md border border-slate-700 hover:bg-slate-700 transition-colors duration-200 font-semibold detail-btn-url inline-flex items-center gap-1.5";
-      urlButton.innerHTML = ICON_LINK;
-      urlButton.appendChild(document.createTextNode(i18n.t("detail_web")));
-      urlButton.addEventListener("click", () => {
-        const url = mod.url!.trim();
-        openUrl(/^https?:\/\//i.test(url) ? url : `https://${url}`).catch((err) => {
-          Toast.show(`${i18n.t("detail_web_failed")}: ${err}`, "error");
-        });
-      });
-      footer.appendChild(urlButton);
+    const workshopId = mod.workshop_id;
+    if (workshopId) {
+      footer.appendChild(this.linkButton("detail_workshop_open", workshopUrl(workshopId)));
+    }
+    if (mod.url && !(workshopId && mod.url.includes(workshopId))) {
+      footer.appendChild(this.linkButton("detail_web", mod.url));
     }
 
     this.container.appendChild(footer);
+  }
+
+  private linkButton(labelKey: string, target: string): HTMLButtonElement {
+    const button = document.createElement("button");
+    button.className = "px-3 py-2 text-xs bg-slate-800 text-slate-200 rounded-md border border-slate-700 hover:bg-slate-700 transition-colors duration-200 font-semibold detail-btn-url inline-flex items-center gap-1.5";
+    button.innerHTML = ICON_LINK;
+    button.appendChild(document.createTextNode(i18n.t(labelKey)));
+    button.addEventListener("click", () => {
+      const url = target.trim();
+      openUrl(/^https?:\/\//i.test(url) ? url : `https://${url}`).catch((err) => {
+        Toast.show(`${i18n.t("detail_web_failed")}: ${err}`, "error");
+      });
+    });
+    return button;
+  }
+
+  /** Kimlik hemen, Steam'deki tarihler gelince yazılır. */
+  private createWorkshopSection(mod: ModMetadata, id: string): HTMLElement {
+    const { section, value } = this.createSection("detail_workshop");
+    value.className = "text-slate-300 text-xs leading-relaxed";
+    const line = (text: string, className = "") => {
+      const row = document.createElement("div");
+      row.className = className;
+      row.textContent = text;
+      value.appendChild(row);
+    };
+    line(id, "font-mono text-[11px] text-slate-400 select-all");
+    fetchWorkshopRecords([id]).then((records) => {
+      const record = records[id];
+      if (!record) return;
+      if (!record.available) {
+        line(i18n.t("workshop_removed"), "text-red-400");
+        return;
+      }
+      const lang = i18n.getCurrentLang();
+      const folder = mod.mtime ?? 0;
+      line(`${i18n.t("workshop_updated_at")}: ${formatDate(record.time_updated, lang)}`);
+      line(`${i18n.t("workshop_installed_at")}: ${formatDate(installedTime(record, folder), lang)}`);
+      if (isOutdated(record, folder)) line(i18n.t("workshop_outdated"), "text-rust-light font-semibold");
+    }).catch((err) => console.warn("Atölye bilgisi alınamadı:", err));
+    return section;
   }
 
   /** Bu moda bağımlı modları listeler; satıra tıklayınca o modun detayı açılır. */

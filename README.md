@@ -36,6 +36,7 @@ RimUI checks for a new release on startup and under Settings → About. **Instal
 - **Validate sorting** — success toast; a missing-dependency dialog activates what is already in the library and downloads the rest from the Workshop (DLC badge included); cycle errors; order violations with a SORT suggestion.
 - **Undo / Redo** — persistent history, 30 steps by default.
 - **Steam Workshop** — search (trending on an empty query), filters, cached details, gallery lightbox with wheel zoom and drag, batch queue, 1–100 concurrent downloads (3 by default), updates tab.
+- **Library** — every mod on disk in one window: add by dropping folders or ZIPs, pack selected mods or a whole preset into a ZIP, group, favorite, delete to the recycle bin, and see which Workshop mods have updates.
 - **Download methods** — SteamCMD (embedded bootstrap, anonymous) or the Steam client (Steam running + RimWorld license required); a missing license produces a clear error.
 - **Path detection** — Steam registry + `libraryfolders.vdf`, Epic manifests, GOG registry, Heroic, standard Linux paths, limited program scan; the picker never opens a wrong "Documents" folder.
 - **Performance** — single-flight scan in Rust + 10-second cache + SQLite metadata cache; diff rendering in the UI; duplicate scans are blocked.
@@ -60,7 +61,7 @@ Requirements: Node.js 18+, Rust stable, Tauri v2 prerequisites (Windows: WebView
 3. Press SORT to order by dependencies; use VALIDATE to check the list.
 4. Press SAVE to write the load order to the game files; press LAUNCH to write the active workspace to `ModsConfig.xml` and Default, then start the game.
 5. Create a profile, save it, export it when needed.
-6. `[STEAMCMD]` → Browse → add to queue → download.
+6. Library → Workshop → add to queue → download.
 
 LAUNCH does not sort. Sorting is always a separate SORT action.
 

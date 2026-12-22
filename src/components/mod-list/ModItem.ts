@@ -1,7 +1,10 @@
+import { favorites } from "../../services/favoritesStore";
+import { openModPage } from "../../services/libraryService";
+import { deleteMods } from "./deleteMods";
 import { confirmDelete } from "../shared/ConfirmModal";
 import { ModMetadata } from "../../types";
 import { modStore } from "../../store";
-import { setSourceIcon } from "../../ui/sourceIcons";
+import { favoriteStar, LINK_ICON, STAR_SVG, setSourceIcon } from "../../ui/sourceIcons";
 import { i18n } from "../../services/i18nService";
 import { normalizeModId } from "../../utils/modId";
 import { promptGroupName } from "../shared/GroupNameModal";
@@ -59,6 +62,8 @@ interface CardMenuContext {
 class ModCardMenu {
   private menu: HTMLElement | null = null;
   private toggleDot: HTMLSpanElement | null = null;
+  private favoriteLabel: HTMLSpanElement | null = null;
+  private pageItem: HTMLElement | null = null;
   private toggleLabel: HTMLSpanElement | null = null;
   private groupList: HTMLElement | null = null;
   private removeGroupItem: HTMLElement | null = null;
@@ -97,6 +102,10 @@ class ModCardMenu {
       this.toggleDot.classList.toggle("bg-emerald-400", !isActive);
     }
 
+    if (this.pageItem) this.pageItem.style.display = ctx.mod.workshop_id ? "" : "none";
+    if (this.favoriteLabel) {
+      this.favoriteLabel.textContent = i18n.t(favorites.has(ctx.mod.package_id) ? "favorite_remove" : "favorite_add");
+    }
     this.refreshGroupList(ctx.mod);
 
     menu.classList.remove("hidden");
@@ -143,6 +152,36 @@ class ModCardMenu {
       if (ctx) ctx.onToggle(ctx.mod.package_id);
     });
     menu.appendChild(toggleItem);
+
+    const favoriteItem = document.createElement("div");
+    favoriteItem.className = "action-item-favorite px-3 py-2 text-[10px] font-mono text-slate-300 hover:bg-rust hover:text-slate-50 cursor-pointer transition-colors flex items-center gap-2";
+    const star = createMenuIcon(STAR_SVG);
+    star.firstElementChild?.classList.add("w-3", "h-3");
+    this.favoriteLabel = document.createElement("span");
+    favoriteItem.append(star, this.favoriteLabel);
+    favoriteItem.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const ctx = this.context;
+      this.close();
+      if (ctx) favorites.toggle([ctx.mod.package_id]);
+    });
+    menu.appendChild(favoriteItem);
+
+    this.pageItem = document.createElement("div");
+    this.pageItem.className = favoriteItem.className.replace("action-item-favorite", "action-item-page");
+    const pageIcon = createMenuIcon(LINK_ICON);
+    pageIcon.firstElementChild?.classList.add("w-3", "h-3");
+    const pageLabel = document.createElement("span");
+    pageLabel.setAttribute("data-i18n", "workshop_page");
+    pageLabel.textContent = i18n.t("workshop_page");
+    this.pageItem.append(pageIcon, pageLabel);
+    this.pageItem.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const mod = this.context?.mod;
+      this.close();
+      if (mod) void openModPage(mod.name, mod.workshop_id);
+    });
+    menu.appendChild(this.pageItem);
     menu.appendChild(createDivider());
 
     // İndir
@@ -238,28 +277,7 @@ class ModCardMenu {
       if (!ctx) return;
       const mod = ctx.mod;
       if (await confirmDelete(i18n.t("mod_delete_confirm").replace("{name}", mod.name))) {
-        import("../../services/modService").then(async ({ ModService }) => {
-          try {
-            await ModService.deleteMod(mod.package_id);
-          } catch (err: any) {
-            const msg = String(err)
-              .toLowerCase()
-              .replace(/ı/g, "i")
-              .replace(/ş/g, "s")
-              .replace(/ğ/g, "g")
-              .replace(/ü/g, "u")
-              .replace(/ö/g, "o")
-              .replace(/ç/g, "c");
-            if (!msg.includes("bulunamad") && !msg.includes("not found")) {
-              const { ErrorModal } = await import("../../components/shared/ErrorModal");
-              new ErrorModal(i18n.t("error_title"), i18n.t("error_mod_delete_failed") + " " + err).open();
-              return;
-            }
-          }
-          modStore.removeMod(mod.package_id);
-          const { Toast } = await import("../../components/shared/Toast");
-          Toast.show(`"${mod.name}" ${i18n.t("toast_mod_deleted_records")}`, "success");
-        });
+        void deleteMods([mod.package_id]);
       }
     });
     menu.appendChild(deleteItem);
@@ -392,12 +410,13 @@ export class ModItem {
   private element: HTMLElement;
   private statusLabel: HTMLSpanElement;
   private sourceIcon: HTMLSpanElement;
+  private readonly star = favoriteStar();
   private conflictBadge: HTMLSpanElement;
   private depsBadge: HTMLButtonElement;
   private nameEl: HTMLSpanElement;
   private deadBadge: HTMLSpanElement;
   private dependentBadge: HTMLSpanElement;
-  private groupBadge: HTMLSpanElement;
+  private groupBadge: HTMLButtonElement;
   private metaPackage: HTMLSpanElement;
   private metaVersion: HTMLSpanElement;
   private metaAuthor: HTMLSpanElement;
@@ -458,14 +477,21 @@ export class ModItem {
     this.nameEl = name;
 
     // Grup badge — her zaman var, grup yoksa gizlenir
-    this.groupBadge = document.createElement("span");
-    this.groupBadge.className = "shrink-0 px-1.5 py-px rounded-sm text-[9px] font-mono uppercase tracking-wider bg-slate-700 text-slate-300 border border-slate-600";
+    this.groupBadge = document.createElement("button");
+    this.groupBadge.type = "button";
+    this.groupBadge.title = i18n.t("group_select");
+    this.groupBadge.addEventListener("click", (e) => {
+      e.stopPropagation();
+      document.dispatchEvent(new CustomEvent("select-group", { detail: this.mod.package_id }));
+    });
+    this.groupBadge.className = "mod-group-badge cursor-pointer hover:bg-slate-600 max-w-[120px] truncate shrink-0 px-1.5 py-px rounded-sm text-[9px] font-mono uppercase tracking-wider bg-slate-700 text-slate-300 border border-slate-600";
 
     // Status badge
     this.statusLabel = document.createElement("span");
     this.statusLabel.className = "mod-status-badge text-[9px] font-mono uppercase tracking-wider px-1 py-px rounded-sm shrink-0 border";
 
     nameRow.appendChild(this.deadBadge);
+    nameRow.appendChild(this.star);
     nameRow.appendChild(name);
     nameRow.appendChild(this.depsBadge);
     nameRow.appendChild(this.conflictBadge);
@@ -563,6 +589,7 @@ export class ModItem {
     this.nameEl.classList.toggle("text-red-400", mod.isDead === true);
     this.nameEl.classList.toggle("line-through", mod.isDead === true);
 
+    this.star.hidden = !favorites.has(mod.package_id);
     this.deadBadge.style.display = mod.isDead === true ? "" : "none";
     this.downloadBtn.style.display = mod.isDead === true ? "" : "none";
     const activeDependentCount = modStore.getActiveDependentCount(mod.package_id);

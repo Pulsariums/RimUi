@@ -157,12 +157,6 @@ export class ModService {
     return safeInvoke<string>("download_mod", { steamcmdPath: steamcmd_path || "", installDir: rimworld_mods_path, modId });
   }
 
-  static async updateMods(modIds: string[]): Promise<Array<[string, boolean]>> {
-    const { steamcmd_path, rimworld_mods_path } = settingsStore.getSettings();
-    if (!rimworld_mods_path) throw new Error(i18n.t("error_mods_path_missing"));
-    return safeInvoke<Array<[string, boolean]>>("update_mods", { steamcmdPath: steamcmd_path || "", installDir: rimworld_mods_path, modIds });
-  }
-
   /** SteamCMD eşzamanlı indirme sayısını backend'e bildirir (1-100). */
   static async setDownloadConcurrency(max: number): Promise<void> {
     await safeInvoke<void>("set_download_concurrency", { max });
@@ -176,11 +170,6 @@ export class ModService {
   /** Mod detayı + ekran görüntüleri (scrape) */
   static async getWorkshopDetails(id: string): Promise<WorkshopDetails> {
     return safeInvoke<WorkshopDetails>("workshop_details", { id });
-  }
-
-  /** Birden çok workshop ID'sinin en yüksek RimWorld sürüm etiketini toplu çeker. */
-  static async workshopVersions(ids: string[]): Promise<Record<string, string>> {
-    return safeInvoke<Record<string, string>>("workshop_versions", { ids });
   }
 
   /** Kurulu bir modun package_id / adı → nümerik workshop ID'sini bulur (güncelleme akışı) */
@@ -245,12 +234,6 @@ export class ModService {
     return safeInvoke<void>("clear_mods_cache", {
       dbPath: await ModService.resolveDbPath(dbPath)
     });
-  }
-
-  static async deleteMod(modId: string): Promise<void> {
-    const { rimworld_mods_path } = settingsStore.getSettings();
-    if (!rimworld_mods_path) throw new Error(i18n.t("error_mods_path_missing"));
-    return safeInvoke<void>("delete_mod", { modId, path: rimworld_mods_path });
   }
 
   static async launchGame(exePath: string): Promise<void> {

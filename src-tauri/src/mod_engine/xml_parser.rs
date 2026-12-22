@@ -36,6 +36,11 @@ pub struct ModMetadata {
     #[serde(skip)]
     pub by_version: HashMap<String, VersionRules>,
     pub dir_path: String,
+    /// Atölye kimliği ve klasörün değişme zamanı; önbelleğe yazılmaz, taramada doldurulur.
+    #[serde(default)]
+    pub workshop_id: String,
+    #[serde(default)]
+    pub mtime: u64,
     #[serde(default, rename = "isDead")]
     pub is_dead: bool,
     #[serde(default, rename = "isDlc")]

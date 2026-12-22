@@ -1,6 +1,8 @@
 mod child_env;
 pub mod data_store;
 pub mod mod_engine;
+mod library;
+mod workshop_records;
 mod log_doctor;
 mod path_detect;
 mod self_update;
@@ -27,7 +29,7 @@ static SCAN_CACHE: std::sync::Mutex<Option<(String, String, Instant, Vec<ModMeta
     std::sync::Mutex::new(None);
 const SCAN_CACHE_TTL: Duration = Duration::from_secs(10);
 
-fn invalidate_scan_cache() {
+pub(crate) fn invalidate_scan_cache() {
     if let Ok(mut guard) = SCAN_CACHE.lock() {
         *guard = None;
     }
@@ -204,6 +206,11 @@ async fn scan_mods(window: tauri::Window, mods_dir: String, db_path: String) -> 
             .and_then(|raw| mod_engine::xml_parser::minor_version(&raw));
         for m in &mut scanned {
             m.resolve_version(game_version.as_deref());
+            if !m.is_dlc {
+                let dir = std::path::Path::new(&m.dir_path);
+                m.workshop_id = library::workshop_id_of(dir);
+                m.mtime = library::modified_ms(dir);
+            }
         }
         Ok(scanned)
     })
@@ -283,13 +290,6 @@ async fn workshop_details(id: String) -> Result<WorkshopDetails, String> {
 }
 
 #[tauri::command]
-async fn workshop_versions(
-    ids: Vec<String>,
-) -> Result<std::collections::HashMap<String, String>, String> {
-    workshop::get_workshop_versions(ids).await
-}
-
-#[tauri::command]
 async fn workshop_resolve(package_id: String, name: String) -> Result<String, String> {
     workshop::resolve_workshop_id(&package_id, &name).await
 }
@@ -342,35 +342,22 @@ pub fn run() {
             steam_native_status,
             steam_download_mod,
             download_mod,
-            update_mods,
             workshop_search,
             workshop_details,
-            workshop_versions,
+            workshop_records::workshop_records,
             workshop_resolve,
             translate_text,
             launch_game,
-            delete_mod,
+            library::library_list,
+            library::library_sizes,
+            library::library_import,
+            library::library_export,
+            library::library_delete,
             move_mod_to_rimworld,
             clear_mods_cache
         ])
         .run(tauri::generate_context!())
         .unwrap_or_else(|e| eprintln!("Uygulama başlatılamadı: {e}"));
-}
-
-#[tauri::command]
-async fn delete_mod(mod_id: String, path: String) -> Result<(), String> {
-    // IS-01: yalnız <mods>/<tek-bileşen>; boş veya `..` içeren mod_id Mods dışına çıkamaz.
-    let mod_dir = safe_path::child_of(std::path::Path::new(&path), &mod_id)?;
-    if mod_dir.exists() && mod_dir.is_dir() {
-        std::fs::remove_dir_all(&mod_dir)
-            .map_err(|e| format!("Mod silinemedi '{}': {}", mod_id, e))?;
-        return Ok(());
-    }
-
-    Err(format!(
-        "Mod bulunamadı '{}' — belirtilen Mods dizininde mevcut değil: {}",
-        mod_id, path
-    ))
 }
 
 /// SQLite mod önbelleğini siler; bir sonraki taramada yeniden oluşturulur.
@@ -425,12 +412,14 @@ fn steam_native_status() -> steamworks_dl::NativeSteamStatus {
 /// Steam client üzerinden workshop indirme (kullanıcının açık oturumuyla).
 #[tauri::command]
 async fn steam_download_mod(window: tauri::Window, install_dir: String, mod_id: String) -> Result<(), String> {
+    let id = mod_id.clone();
     let result = tokio::task::spawn_blocking(move || {
         steamworks_dl::download_mod(window, mod_id, install_dir)
     })
     .await
     .map_err(|e| format!("Task join error: {}", e))?;
     if result.is_ok() {
+        workshop_records::note_installed(&id).await;
         invalidate_scan_cache();
     }
     result
@@ -441,6 +430,7 @@ async fn download_mod(window: tauri::Window, steamcmd_path: String, install_dir:
    if install_dir.trim().is_empty() {
        return Err("RimWorld Mods klasörü ayarlı değil (Ayarlar → Yol).".into());
    }
+   let id = mod_id.clone();
    let result = tokio::task::spawn_blocking(move || {
        // Ayar bozuk/eksikse: yönetilen → cihazda tespit → otomatik kurulum
        let exe = steamcmd::ensure_steamcmd(&window, &steamcmd_path)?;
@@ -450,26 +440,8 @@ async fn download_mod(window: tauri::Window, steamcmd_path: String, install_dir:
    .await
    .map_err(|e| format!("Task join error: {}", e))?;
    if result.is_ok() {
+       workshop_records::note_installed(&id).await;
        invalidate_scan_cache();
-   }
-   result
-}
-
-#[tauri::command]
-async fn update_mods(window: tauri::Window, steamcmd_path: String, install_dir: String, mod_ids: Vec<String>) -> Result<Vec<(String, bool)>, String> {
-   let result = tokio::task::spawn_blocking(move || {
-       // Ayar bozuk/eksikse: yönetilen → cihazda tespit → otomatik kurulum (download_mod ile aynı akış)
-       let exe = steamcmd::ensure_steamcmd(&window, &steamcmd_path)?;
-       let manager = SteamCmdManager::new(exe.to_string_lossy().into_owned());
-        manager.update_mods(mod_ids, window, install_dir)
-   })
-   .await
-   .map_err(|e| format!("Task join error: {}", e))?;
-   // En az bir mod başarıyla güncellendiyse disk değişti: tarama önbelleği tazelenmeli.
-   if let Ok(ref results) = result {
-       if results.iter().any(|(_, ok)| *ok) {
-           invalidate_scan_cache();
-       }
    }
    result
 }

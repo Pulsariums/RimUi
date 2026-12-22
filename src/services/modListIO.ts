@@ -1,4 +1,4 @@
-import { ModMetadata, ModProfile, ModsConfig } from "../types";
+import { ModGroup, ModMetadata, ModProfile, ModsConfig } from "../types";
 import { DLC_PACKAGE_IDS, isCoreModId, isDlcModId, normalizeModId, normalizeModIdList } from "../utils/modId";
 
 export type ExportFormat = "modsconfig" | "rimsort" | "rimpy" | "txt";
@@ -155,8 +155,8 @@ function extractJsonEntries(data: unknown): string[] {
         }
       }
     }
-    // RimPy / RimSort — activeMods / mods / inactiveMods
-    for (const key of ["activeMods", "mods", "inactiveMods"]) {
+    // RimPy / RimSort — activeMods / mods
+    for (const key of ["activeMods", "mods"]) {
       if (Array.isArray(record[key])) {
         for (const it of record[key] as unknown[]) {
           if (typeof it === "string") out.push(it);
@@ -167,9 +167,45 @@ function extractJsonEntries(data: unknown): string[] {
       }
     }
   }
-  return out;
+  // .rmod aynı listeyi hem loadOrder hem activeMods olarak taşır.
+  return [...new Set(out)];
 }
 
+/** Dosyada taşınan grup: kimlik ve açık/kapalı durumu alan tarafta üretilir. */
+export interface ModListGroup {
+  name: string;
+  mods: string[];
+}
+
+export const packGroups = (groups: ModGroup[] | undefined): ModListGroup[] =>
+  (groups ?? []).filter((g) => !g.isSystem && g.modIds.length > 0).map((g) => ({ name: g.name, mods: normalizeModIdList(g.modIds) }));
+
+/** Dosyadan gelen grupları mevcutlara ekler; aynı adlı grup tekrar açılmaz. */
+export function mergeGroups(current: ModGroup[], incoming: ModListGroup[]): ModGroup[] {
+  const groups = current.map((g) => ({ ...g, modIds: [...g.modIds] }));
+  const grouped = new Set(groups.flatMap((g) => normalizeModIdList(g.modIds)));
+  for (const { name, mods } of incoming) {
+    const ids = normalizeModIdList(mods).filter((id) => !grouped.has(id));
+    if (ids.length === 0) continue;
+    ids.forEach((id) => grouped.add(id));
+    const same = groups.find((g) => g.name === name);
+    if (same) same.modIds.push(...ids);
+    else groups.push({ id: crypto.randomUUID(), name, modIds: ids, expanded: true });
+  }
+  return groups;
+}
+
+/** Yalnız .rmod grup taşır; ModsConfig, RimPy ve düz metinde grup alanı yoktur. */
+export function parseModListGroups(content: string): ModListGroup[] {
+  try {
+    const groups: unknown = (JSON.parse(content) as { groups?: unknown } | null)?.groups;
+    if (!Array.isArray(groups)) return [];
+    return groups.filter((g): g is ModListGroup =>
+      typeof g?.name === "string" && Array.isArray(g.mods) && g.mods.every((m: unknown) => typeof m === "string"));
+  } catch {
+    return [];
+  }
+}
 
 /**
  * Import girdilerini kurulu mod kütüphanesine göre çözer.
@@ -288,6 +324,7 @@ export function buildExportContent(profile: ModProfile, format: ExportFormat, co
           customMods: [],
           name: profile.name,
           description: profile.description || "",
+          groups: packGroups(profile.groups),
         },
         null,
         2

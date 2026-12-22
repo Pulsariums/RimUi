@@ -45,3 +45,14 @@ export function setSourceIcon(host: HTMLElement, mod: ModMetadata, source: Sourc
   };
   image.src = convertFileSrc(`${mod.dir_path}/About/ModIcon.png`);
 }
+
+export const STAR_SVG = '<svg viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="m12 3.5 2.6 5.4 5.9.8-4.3 4.1 1 5.9-5.2-2.8-5.2 2.8 1-5.9-4.3-4.1 5.9-.8z"/></svg>';
+
+export function favoriteStar(): HTMLSpanElement {
+  const star = document.createElement("span");
+  star.className = "mod-favorite-star";
+  star.innerHTML = STAR_SVG;
+  return star;
+}
+
+export const LINK_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4"/></svg>';

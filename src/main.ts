@@ -11,6 +11,10 @@ import { Toast } from "./components/shared/Toast";
 import { i18n } from "./services/i18nService";
 import { getVersion } from "@tauri-apps/api/app";
 import { findUpdate } from "./services/updater";
+import { LINK_ICON } from "./ui/sourceIcons";
+import { setupModDrop } from "./ui/importMods";
+import { LibraryService, openModPage, type PackPreset } from "./services/libraryService";
+import { confirmAction } from "./components/shared/ConfirmModal";
 import { enhanceSelects } from "./ui/select";
 import { windowManager } from "./services/windowManager";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -18,7 +22,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { emit, listen } from "@tauri-apps/api/event";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
-import { buildExportContent, ExportFormat, formatExtension, parseModList, resolveImportEntries, suggestedFileName } from "./services/modListIO";
+import { buildExportContent, ExportFormat, formatExtension, mergeGroups, packGroups, parseModList, parseModListGroups, type ModListGroup, resolveImportEntries, suggestedFileName } from "./services/modListIO";
 import { diffLists, sameList } from "./utils/listDelta";
 import type { ModsConfig, ModMetadata, ModGroup } from "./types";
 
@@ -28,7 +32,7 @@ type OrderIssue = { mod: string; before: string; pair: string; reason: "dependen
 class App {
   private detailPanel: ModDetailPanel;
   /** İçe aktarma akışı — modal kapanınca sıfırlanır */
-  private importState: { path: string; resolved: string[]; missing: string[] } | null = null;
+  private importState: { path: string; resolved: string[]; missing: string[]; groups: ModListGroup[] } | null = null;
   /** Dışa aktarma için önbelleklenen ModsConfig.xml (versiyon + expansion bilgisi) */
   private exportConfig: ModsConfig | null = null;
   /** UYGULA çift tıklama kilidi (IS-27) */
@@ -208,6 +212,29 @@ class App {
 
     // SteamCMD penceresi indirme bitince yayın yapar → kütüphaneyi arka planda tazele
     listen("mods-library-changed", () => { void this.refreshLibraryQuiet(); }).catch(() => {});
+
+    // Kütüphane penceresinin listeyle ilgili istekleri: listeyi yalnız bu pencere değiştirir.
+    void listen<{ ids: string[] }>("library-activate", async (e) => {
+      await this.refreshLibraryQuiet();
+      const active = new Set(modStore.getActiveProfileMods());
+      const ids = e.payload.ids.map(normalizeModId).filter(id => !active.has(id));
+      if (ids.length > 0) modStore.placeActiveMods(ids);
+      Toast.show(i18n.t("lib_activated").replace("{n}", String(ids.length)), "success");
+    });
+    void listen<{ ids: string[]; name: string }>("library-group", async (e) => {
+      await this.refreshLibraryQuiet();
+      const { ids, name } = e.payload;
+      const group = modStore.getGroups().find(g => g.name === name)?.id ?? modStore.createGroup(name);
+      ids.forEach(id => modStore.addModToGroup(group, id));
+      Toast.show(i18n.t("lib_grouped").replace("{n}", String(ids.length)).replace("{name}", name), "success");
+    });
+    void listen<{ path: string }>("library-import-list", (e) => void this.importListFile(e.payload.path));
+    void listen<PackPreset>("library-import-preset", (e) => void this.offerPreset(e.payload));
+    setupModDrop({
+      onAdded: () => this.refreshLibraryQuiet(),
+      onList: (path) => void this.importListFile(path),
+      onPreset: (preset) => void this.offerPreset(preset)
+    });
 
     // Elle yenileme düğmeleri (kütüphane + aktif rafı) — aynı veri kaynağından yeniden tarar
     for (const btnId of ["btn-refresh-library", "btn-refresh-active"]) {
@@ -501,14 +528,18 @@ class App {
    * eventi gelince çalışır. Skeleton/overlay göstermez; SQLite önbellek sayesinde
    * hızlıdır, sadece farkları uygular (syncMods).
    */
-  private refreshingLibrary = false;
-  private async refreshLibraryQuiet(busyEl?: HTMLElement | null): Promise<void> {
-    if (this.refreshingLibrary) return;
+  /** Tazelemeler sıraya girer: bekleyen, kendinden önceki değişikliği de görmüş olur. */
+  private libraryRefresh: Promise<void> = Promise.resolve();
+  private refreshLibraryQuiet(busyEl?: HTMLElement | null): Promise<void> {
+    this.libraryRefresh = this.libraryRefresh.then(() => this.runLibraryRefresh(busyEl));
+    return this.libraryRefresh;
+  }
+
+  private async runLibraryRefresh(busyEl?: HTMLElement | null): Promise<void> {
     const s = settingsStore.getSettings();
     if (!s.rimworld_mods_path || !s.db_path) return;
     // İlk yükleme hâlâ sürüyorsa karışmasın
     if (modStore.isLoading()) return;
-    this.refreshingLibrary = true;
     busyEl?.classList.add("spinning");
     try {
       const mods = await ModService.scanMods(s.rimworld_mods_path, s.db_path);
@@ -524,9 +555,133 @@ class App {
     } catch (err) {
       console.warn("[main.ts] Arka plan kütüphane tazelemesi başarısız:", err);
     } finally {
-      this.refreshingLibrary = false;
       busyEl?.classList.remove("spinning");
     }
+  }
+
+  /** Bırakılan mod listesi dosyasından preset önerir. */
+  private async importListFile(path: string): Promise<void> {
+    try {
+      const file = path.split(/[\\/]/).pop() || path;
+      const extension = (file.split(".").pop() || "").toLowerCase();
+      const content = await ModService.readTextFile(path);
+      const entries = parseModList(content, extension);
+      if (entries.length === 0) {
+        Toast.show(i18n.t("preset_import_empty"), "warning");
+        return;
+      }
+      const { resolved, missing } = resolveImportEntries(entries, modStore.getMods());
+      await this.offerPreset({ name: file.replace(/\.[^.]+$/, ""), mods: [...resolved, ...missing], groups: parseModListGroups(content) });
+    } catch (err) {
+      Toast.show(`${i18n.t("preset_import_read_error")}: ${err}`, "error");
+    }
+  }
+
+  /** Dışarıdan gelen mod listesini sorarak yeni preset yapar. */
+  private async offerPreset(pack: PackPreset): Promise<void> {
+    await this.refreshLibraryQuiet();
+    const mods = toModList(pack.mods);
+    const missing = mods.filter(id => { const m = modStore.findMod(id); return !m || m.isDead; });
+    const lines = [i18n.t("pack_mod_count").replace("{n}", String(mods.length))];
+    if (missing.length > 0) lines.push(i18n.t("pack_missing").replace("{n}", String(missing.length)));
+    if (!(await confirmAction(i18n.t("pack_create_title").replace("{name}", pack.name), i18n.t("pack_create"), lines))) return;
+    let name = pack.name;
+    for (let i = 2; profileStore.getProfileNames().includes(name); i++) name = `${pack.name} (${i})`;
+    if (!profileStore.addProfile(name, mods, mergeGroups([], pack.groups), "", missing, missing.length > 0 ? "has_kayip" : "normal")) return;
+    this.switchToProfile(name);
+    Toast.show(i18n.t("toast_preset_created").replace("{name}", name), "success");
+  }
+
+  /** Preset'i modlarıyla birlikte tek ZIP yapar; açan kişide hem modlar hem liste kurulur. */
+  private async exportPack(presetName: string): Promise<void> {
+    const profile = profileStore.getProfiles().find(p => p.name === presetName);
+    if (!profile) return;
+    const mods = profile.active_mods.map(id => modStore.findMod(id)).filter((m): m is ModMetadata => !!m);
+    // DLC'ler satın alınır, paketlenmez.
+    const folders = mods.filter(m => !m.isDlc && !m.isDead && m.dir_path).map(m => m.dir_path);
+    const target = await save({ defaultPath: `${presetName.replace(/[\\/:*?"<>|]/g, " ").trim()}.zip`, filters: [{ name: "ZIP", extensions: ["zip"] }] });
+    if (!target) return;
+    Toast.show(i18n.t("pack_working"), "info");
+    try {
+      await LibraryService.export(folders, target, { name: presetName, mods: profile.active_mods, groups: packGroups(profile.groups) });
+      Toast.show(i18n.t("lib_exported").replace("{n}", String(folders.length)), "success");
+      void revealItemInDir(target).catch(() => {});
+    } catch (err) {
+      Toast.show(`${i18n.t("lib_export_failed")}: ${err}`, "error");
+    }
+  }
+
+  /** Bütün presetler tek listede: çok sayıda preset adıyla aranıp seçilir. */
+  private togglePresetPanel(): void {
+    const button = document.getElementById("btn-all-presets");
+    const open = document.querySelector(".preset-panel");
+    if (open) {
+      open.dispatchEvent(new Event("close"));
+      return;
+    }
+    const panel = document.createElement("div");
+    panel.className = "preset-panel";
+    const search = document.createElement("input");
+    search.type = "search";
+    search.className = "lib-search";
+    search.placeholder = i18n.t("presets_search");
+    const list = document.createElement("div");
+    list.className = "preset-panel-list";
+    panel.append(search, list);
+
+    const listeners = new AbortController();
+    const close = () => {
+      listeners.abort();
+      panel.remove();
+      button?.setAttribute("aria-expanded", "false");
+    };
+    const render = () => {
+      const lang = i18n.getCurrentLang();
+      const query = search.value.trim().toLocaleLowerCase(lang);
+      const selected = profileStore.getSelectedName();
+      const rows = profileStore.getProfiles().filter(p => p.name.toLocaleLowerCase(lang).includes(query)).map(p => {
+        const row = document.createElement("button");
+        row.type = "button";
+        row.className = "preset-panel-row";
+        row.setAttribute("aria-current", String(p.name === selected));
+        const letter = document.createElement("span");
+        letter.className = "preset-panel-letter";
+        letter.style.color = this.getPresetColor(p.name);
+        letter.textContent = p.name.charAt(0).toLocaleUpperCase(lang);
+        const name = document.createElement("span");
+        name.className = "preset-panel-name";
+        name.textContent = name.title = p.name;
+        const count = document.createElement("span");
+        count.className = "preset-panel-count";
+        count.textContent = `${p.active_mods.length} MOD`;
+        row.append(letter, name, count);
+        row.addEventListener("click", () => {
+          this.switchToProfile(p.name);
+          close();
+        });
+        row.addEventListener("contextmenu", (e) => {
+          e.preventDefault();
+          this.showPresetContextMenu(e, p.name);
+        });
+        return row;
+      });
+      list.replaceChildren(...rows);
+    };
+    const { signal } = listeners;
+    panel.addEventListener("close", close, { signal });
+    search.addEventListener("input", render, { signal });
+    search.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") (list.firstElementChild as HTMLElement | null)?.click();
+    }, { signal });
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape") close(); }, { signal });
+    document.addEventListener("pointerdown", (e) => {
+      if (!(e.target as HTMLElement).closest(".preset-panel, #btn-all-presets, .industrial-context-menu")) close();
+    }, { signal });
+    render();
+    document.body.append(panel);
+    button?.setAttribute("aria-expanded", "true");
+    search.focus();
+    list.querySelector('[aria-current="true"]')?.scrollIntoView({ block: "nearest" });
   }
 
   /** Aktif modların ad + workshop ID eşlemesini sakla (silinince yeniden indirmek için). */
@@ -694,7 +849,7 @@ class App {
       }
       const missing = this.collectMissingDependencies();
       if (missing.length > 0) {
-        const choice = await this.showMissingDepsDialog(missing, true);
+        const choice = await this.showMissingDepsDialog(undefined, true);
         if (choice === "cancel") return;
         if (choice === "add") this.addInstalledDependencies();
       }
@@ -982,7 +1137,7 @@ class App {
     menu.id = "active-context-menu";
     menu.className = "industrial-context-menu";
     menu.style.left = `${Math.min(e.clientX + 5, window.innerWidth - 190)}px`;
-    menu.style.top = `${Math.min(e.clientY, window.innerHeight - 240)}px`;
+    menu.style.top = `${Math.min(e.clientY, window.innerHeight - 280)}px`;
 
     // Dışa Aktar (RimSort / RimPy / ModsConfig.xml / TXT)
     const exportItem = this.menuItem(
@@ -1043,7 +1198,17 @@ class App {
       }
     );
 
+    const packItem = this.menuItem(
+      '<svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9"/></svg>',
+      i18n.t("menu_export_pack"),
+      () => {
+        menu.remove();
+        void this.exportPack(presetName);
+      }
+    );
+
     menu.appendChild(exportItem);
+    menu.appendChild(packItem);
     menu.appendChild(importItem);
 
     // IS-42: Default pakette yeniden adlandırma gizli.
@@ -1461,7 +1626,7 @@ class App {
           return;
         }
         const { resolved, missing } = resolveImportEntries(entries, modStore.getMods());
-        this.importState = { path: file, resolved, missing };
+        this.importState = { path: file, resolved, missing, groups: parseModListGroups(content) };
         const info = overlay.querySelector("#preset-modal-import-info") as HTMLElement | null;
         if (info) {
           // Dosya adı kullanıcı/OS kaynaklı olabilir — HTML olarak yorumlanmaz.
@@ -1518,7 +1683,7 @@ class App {
           return;
         }
         mods = [...this.importState.resolved];
-        groups = [];
+        groups = mergeGroups([], this.importState.groups);
         deadMods = [...this.importState.missing];
         health = deadMods.length > 0 ? "has_kayip" : "normal";
         const fname = this.importState.path.split(/[\\/]/).pop() || this.importState.path;
@@ -1645,7 +1810,7 @@ class App {
     const added = this.addInstalledDependencies([id]);
     if (added > 0) Toast.show(i18n.t("deps_added").replace("{n}", String(added)), "success");
     const absent = this.collectMissingDependencies([id]);
-    if (absent.length > 0) await this.showMissingDepsDialog(absent);
+    if (absent.length > 0) await this.showMissingDepsDialog([id]);
   }
 
   /** SIRALA düğmesi: sıralar ve sonucu bildirir; listeye mod eklemez. */
@@ -1718,21 +1883,6 @@ class App {
       overlay.addEventListener("click", (e) => { if (e.target === overlay) done(); });
       (overlay.querySelector("#info-ok") as HTMLButtonElement | null)?.focus();
     });
-  }
-
-  /** Aktif modları SteamCMD ile günceller */
-  private async handleUpdateMods(): Promise<void> {
-    const activeIds = modStore.getActiveProfileMods();
-    if (activeIds.length === 0) {
-      Toast.show(i18n.t('toast_no_active_mods'), "info");
-      return;
-    }
-    try {
-      await ModService.updateMods(activeIds);
-      Toast.show(i18n.t('toast_batch_updated').replace('{n}', String(activeIds.length)), "success");
-    } catch (err: any) {
-      Toast.show(err.toString(), "error");
-    }
   }
 
   /** Ekrandaki sıranın bozduğu kurallar; birbiriyle çelişen kurallar sayılmaz. */
@@ -1812,7 +1962,7 @@ class App {
     const fixable = this.isPresetSelected() ? [] : await this.findOrderIssues();
 
     if (missing.length > 0) {
-      if ((await this.showMissingDepsDialog(missing)) === "add") this.addInstalledDependencies();
+      if ((await this.showMissingDepsDialog()) === "add") this.addInstalledDependencies();
       return;
     }
     if (fixable.length > 0) {
@@ -1833,137 +1983,143 @@ class App {
 
   /**
    * Eksik bağımlılıklar: kütüphanedekiler eklenebilir, olmayanlar indirilebilir; hiçbiri sorulmadan
-   * eklenmez. "add" hepsini ekle, "skip" eklemeden devam et, "cancel" vazgeç demektir.
+   * eklenmez. İndirilen modun kendi bağımlılığı varsa liste kendini yeniler.
+   * "add" hepsini ekle, "skip" eklemeden devam et, "cancel" vazgeç demektir.
    */
-  private showMissingDepsDialog(missing: MissingDep[], forLaunch = false): Promise<"add" | "skip" | "cancel"> {
+  private showMissingDepsDialog(roots?: string[], forLaunch = false): Promise<"add" | "skip" | "cancel"> {
     return new Promise((resolve) => {
       const overlay = document.createElement("div");
       overlay.className = "industrial-popup-overlay";
       overlay.innerHTML = `
-        <div class="industrial-popup w-[520px] max-w-[calc(100vw-48px)]" role="dialog" aria-modal="true">
-          <h3 id="vd-missing-title"></h3>
-          <p id="vd-missing-desc" class="text-xs text-slate-400 leading-relaxed mb-3"></p>
-          <div id="vd-missing-list" class="space-y-2 max-h-[50vh] overflow-y-auto"></div>
+        <div class="industrial-popup w-[560px] max-w-[calc(100vw-48px)]" role="dialog" aria-modal="true">
+          <h3></h3>
+          <p class="dep-desc"></p>
+          <div class="dep-list"></div>
           <div class="industrial-popup-actions">
             <button type="button" class="btn-cancel" id="vd-missing-close"></button>
             <button type="button" class="btn-cancel" id="vd-missing-skip"></button>
+            <button type="button" class="btn-cancel" id="vd-missing-download"></button>
             <button type="button" class="btn-confirm" id="vd-missing-add"></button>
           </div>
         </div>`;
-      document.body.appendChild(overlay);
-
-      (overlay.querySelector("#vd-missing-title") as HTMLElement).textContent = i18n.t("validate_missing_title");
-      (overlay.querySelector("#vd-missing-desc") as HTMLElement).textContent =
-        i18n.t("validate_missing_desc").replace("{n}", String(missing.length));
-      const closeBtn = overlay.querySelector("#vd-missing-close") as HTMLButtonElement;
-      const skipBtn = overlay.querySelector("#vd-missing-skip") as HTMLButtonElement;
-      const addBtn = overlay.querySelector("#vd-missing-add") as HTMLButtonElement;
-      closeBtn.textContent = i18n.t(forLaunch ? "btn_cancel" : "validate_close");
-      skipBtn.textContent = i18n.t("launch_without_deps");
-      skipBtn.hidden = !forLaunch;
-      addBtn.textContent = i18n.t(forLaunch ? "launch_with_deps" : "deps_add_all");
-      addBtn.hidden = !missing.some(d => d.installed);
-
-      const list = overlay.querySelector("#vd-missing-list") as HTMLElement;
-
-      for (const item of missing) {
-        const row = document.createElement("div");
-        row.className = "flex items-start justify-between gap-3 border border-slate-800 rounded-sm p-2";
-
-        const info = document.createElement("div");
-        info.className = "min-w-0";
-        const code = document.createElement("strong");
-        code.className = "text-xs text-slate-200 break-words";
-        code.textContent = item.name;
-        const by = document.createElement("div");
-        by.className = "text-[10px] text-slate-500 mt-0.5 break-words";
-        by.textContent = i18n.t("deps_required_by").replace("{mods}", item.requiredBy.join(", "));
-        info.append(code, by);
-        row.appendChild(info);
-
-        const action = document.createElement("div");
-        action.className = "industrial-popup-actions shrink-0";
-        action.style.marginTop = "0";
-
-        const installed = item.installed;
-        if (installed) {
-          const btn = document.createElement("button");
-          btn.type = "button";
-          btn.className = "btn-confirm";
-          btn.textContent = i18n.t("deps_add_one");
-          btn.addEventListener("click", () => {
-            modStore.addDependencies([installed], !this.isPresetSelected());
-            btn.disabled = true;
-            btn.textContent = i18n.t("validate_activated");
-            Toast.show(i18n.t("validate_activated"), "info");
-          });
-          action.appendChild(btn);
-        } else if (isDlcModId(item.id)) {
-          const dlc = document.createElement("span");
-          dlc.className = "text-[10px] font-mono text-slate-500 tracking-wide";
-          dlc.textContent = i18n.t("validate_dlc");
-          action.appendChild(dlc);
-        } else {
-          const btn = document.createElement("button");
-          btn.type = "button";
-          btn.className = "btn-confirm";
-          btn.textContent = i18n.t("validate_download");
-          btn.addEventListener("click", async () => {
-            if (btn.disabled) return;
-            btn.disabled = true;
-            btn.textContent = i18n.t("validate_downloading");
-
-            let wid = item.workshopId;
-            if (!wid) {
-              try {
-                const resolvePackageId = item.name !== item.id ? "" : item.id;
-                wid = await ModService.workshopResolve(resolvePackageId, item.name);
-              } catch {
-                Toast.show(i18n.t("validate_resolve_failed"), "error");
-                void windowManager.open("steamcmd");
-                btn.disabled = false;
-                btn.textContent = i18n.t("validate_download");
-                return;
-              }
-            }
-
-            try {
-              await ModService.downloadMod(wid);
-              await this.refreshLibraryQuiet();
-              const found = modStore.findMod(item.id);
-              if (found && !found.isDead) {
-                modStore.addDependencies([item.id], !this.isPresetSelected());
-                btn.textContent = i18n.t("validate_activated");
-                Toast.show(i18n.t("validate_installed_activated"), "success");
-              } else {
-                btn.disabled = false;
-                btn.textContent = i18n.t("validate_download");
-                Toast.show(i18n.t("validate_installed_not_found"), "warning");
-              }
-            } catch (err) {
-              btn.disabled = false;
-              btn.textContent = i18n.t("validate_download");
-              Toast.show(String(err), "error");
-            }
-          });
-          action.appendChild(btn);
-        }
-
-        row.appendChild(action);
-        list.appendChild(row);
-      }
+      const find = <T extends HTMLElement>(selector: string) => overlay.querySelector(selector) as T;
+      const [closeBtn, skipBtn, downloadBtn, addBtn] =
+        ["close", "skip", "download", "add"].map(n => find<HTMLButtonElement>(`#vd-missing-${n}`));
+      const working = new Set<string>();
+      const errors = new Map<string, string>();
+      let open = true;
 
       const done = (choice: "add" | "skip" | "cancel" = "cancel") => {
+        open = false;
         document.removeEventListener("keydown", onKey);
         overlay.remove();
         resolve(choice);
       };
       const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") done(); };
+
+      const download = async (item: MissingDep) => {
+        if (working.has(item.id)) return;
+        working.add(item.id);
+        errors.delete(item.id);
+        render();
+        try {
+          const id = item.workshopId
+            ?? await ModService.workshopResolve(item.name !== item.id ? "" : item.id, item.name)
+              .catch(() => { throw new Error(i18n.t("validate_resolve_failed")); });
+          await ModService.downloadMod(id);
+          await this.refreshLibraryQuiet();
+          const found = modStore.findMod(item.id);
+          if (!found || found.isDead) errors.set(item.id, i18n.t("validate_installed_not_found"));
+        } catch (err) {
+          errors.set(item.id, err instanceof Error ? err.message : String(err));
+        }
+        working.delete(item.id);
+        if (open) render();
+      };
+
+      const button = (label: string, className: string, onClick: () => void) => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = className;
+        b.textContent = label;
+        b.addEventListener("click", onClick);
+        return b;
+      };
+
+      const row = (item: MissingDep) => {
+        const el = document.createElement("div");
+        el.className = "dep-row";
+        const info = document.createElement("div");
+        info.className = "dep-info";
+        const name = document.createElement("strong");
+        name.textContent = item.name;
+        const by = document.createElement("span");
+        by.textContent = i18n.t("deps_required_by").replace("{mods}", item.requiredBy.join(", "));
+        info.append(name, by);
+        const error = errors.get(item.id);
+        if (error) {
+          const line = document.createElement("span");
+          line.className = "dep-error";
+          line.textContent = error;
+          info.append(line);
+        }
+        el.append(info);
+
+        const { installed } = item;
+        const dlc = isDlcModId(item.id);
+        if (!installed && !dlc) {
+          const link = button("", "lib-icon", () => void openModPage(item.name, item.workshopId));
+          link.innerHTML = LINK_ICON;
+          link.title = i18n.t("open_mod_page");
+          el.append(link);
+        }
+        if (installed) {
+          el.append(button(i18n.t("deps_add_one"), "lib-act", () => {
+            modStore.addDependencies([installed], !this.isPresetSelected());
+            render();
+          }));
+        } else if (dlc) {
+          const note = document.createElement("span");
+          note.className = "dep-note";
+          note.textContent = i18n.t("deps_dlc_note");
+          el.append(note);
+        } else {
+          const busy = working.has(item.id);
+          const b = button(i18n.t(busy ? "validate_downloading" : errors.has(item.id) ? "deps_retry" : "validate_download"), "lib-act", () => void download(item));
+          b.disabled = busy;
+          el.append(b);
+        }
+        return el;
+      };
+
+      const render = () => {
+        const items = this.collectMissingDependencies(roots);
+        const absent = items.filter(d => !d.installed && !isDlcModId(d.id));
+        find(".dep-desc").textContent = items.length > 0
+          ? i18n.t("validate_missing_desc").replace("{n}", String(items.length))
+          : i18n.t("deps_all_ready");
+        find(".dep-list").replaceChildren(...items.map(row));
+        closeBtn.textContent = i18n.t(forLaunch ? "btn_cancel" : "validate_close");
+        skipBtn.textContent = i18n.t(items.length > 0 ? "launch_without_deps" : "launch");
+        skipBtn.hidden = !forLaunch;
+        downloadBtn.textContent = i18n.t("deps_download_all");
+        downloadBtn.hidden = absent.length < 2;
+        downloadBtn.disabled = absent.every(d => working.has(d.id));
+        downloadBtn.onclick = async () => { for (const d of absent) if (open) await download(d); };
+        addBtn.textContent = i18n.t(forLaunch ? "launch_with_deps" : "deps_add_all");
+        addBtn.hidden = !items.some(d => d.installed);
+        // İndirme sürerken başlatmak yarım kalmış mod yükletir.
+        addBtn.disabled = skipBtn.disabled = working.size > 0;
+      };
+
+      find("h3").textContent = i18n.t("validate_missing_title");
       document.addEventListener("keydown", onKey);
       closeBtn.addEventListener("click", () => done());
       skipBtn.addEventListener("click", () => done("skip"));
       addBtn.addEventListener("click", () => done("add"));
       overlay.addEventListener("click", (e) => { if (e.target === overlay) done(); });
+      render();
+      document.body.appendChild(overlay);
       (addBtn.hidden ? closeBtn : addBtn).focus();
     });
   }
@@ -2076,6 +2232,8 @@ class App {
     this.setupDefaultRefreshButton();
     this.setupHistoryBridge();
 
+    document.getElementById("btn-all-presets")?.addEventListener("click", () => this.togglePresetPanel());
+
     // Komut çubuğu menüleri (⋮)
     this.setupCommandMenus();
 
@@ -2083,7 +2241,7 @@ class App {
     document.getElementById("btn-undo")?.addEventListener("click", () => this.handleUndo());
     document.getElementById("btn-redo")?.addEventListener("click", () => this.handleRedo());
     document.getElementById("btn-sort")?.addEventListener("click", () => this.handleSortMods());
-    document.getElementById("btn-update")?.addEventListener("click", () => this.handleUpdateMods());
+    document.getElementById("btn-update")?.addEventListener("click", () => void windowManager.open("steamcmd", "updates"));
     document.getElementById("btn-validate")?.addEventListener("click", () => this.handleValidateSorting());
     this.updateUndoRedoButtons();
 
@@ -2439,6 +2597,7 @@ class App {
         health,
         historyType: "import"
       });
+      profileStore.saveGroupsToProfile(presetName, mergeGroups(profile.groups ?? [], parseModListGroups(content)));
 
       if (profileStore.getSelectedName() === presetName) {
         const fresh = profileStore.getProfiles().find(p => p.name === presetName);

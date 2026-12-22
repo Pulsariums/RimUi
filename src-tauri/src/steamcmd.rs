@@ -145,20 +145,6 @@ impl SteamCmdManager {
         let _ = std::fs::remove_dir_all(&work_dir);
         result
     }
-
-    pub fn update_mods(&self, mod_ids: Vec<String>, window: tauri::Window, install_dir: String) -> Result<Vec<(String, bool)>, String> {
-        let mut results = Vec::new();
-        for id in mod_ids {
-            match self.download_mod(window.clone(), id.clone(), install_dir.clone()) {
-                Ok(_) => results.push((id, true)),
-                Err(e) => {
-                    eprintln!("Mod {} güncellenirken hata oluştu: {}", id, e);
-                    results.push((id, false));
-                }
-            }
-        }
-        Ok(results)
-    }
 }
 
 /// Her indirme işi için benzersiz çalışma dizini üretir.
@@ -356,7 +342,7 @@ pub(crate) fn install_directory_staged(
     mod_id: &str,
     move_src: bool,
 ) -> Result<(), String> {
-    let target = Path::new(install_dir).join(mod_id);
+    let target = install_target(src, Path::new(install_dir), mod_id);
     if let Some(parent) = target.parent() {
         std::fs::create_dir_all(parent).map_err(|e| format!("Mods klasörü oluşturulamadı: {e}"))?;
     }
@@ -407,10 +393,28 @@ pub(crate) fn install_directory_staged(
             "Yeni mod klasörü yerine konamadı, eski içerik geri yüklendi: {e}"
         ));
     }
-    if had_target {
+    // Adı kimlik olmayan klasörü kullanıcı koymuştur; eski hâli çöp kutusundan geri alınabilir.
+    let named_by_user = target.file_name() != Some(std::ffi::OsStr::new(mod_id));
+    if had_target && !(named_by_user && crate::library::to_trash(&old_dir).is_ok()) {
         let _ = std::fs::remove_dir_all(&old_dir);
     }
     Ok(())
+}
+
+/// Aynı mod başka adlı bir klasörde kuruluysa o klasör güncellenir; ikinci kopya oluşmaz.
+fn install_target(src: &Path, mods_dir: &Path, mod_id: &str) -> PathBuf {
+    let own = mods_dir.join(mod_id);
+    let package = crate::library::package_id_of(src);
+    if own.exists() || package.is_none() {
+        return own;
+    }
+    std::fs::read_dir(mods_dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.path())
+        .find(|p| p.is_dir() && crate::library::workshop_id_of(p) == mod_id && crate::library::package_id_of(p) == package)
+        .unwrap_or(own)
 }
 
 fn staged_sibling(target: &Path, suffix: &str) -> PathBuf {

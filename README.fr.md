@@ -36,6 +36,7 @@ RimUI recherche les nouvelles versions au démarrage et dans Paramètres → À 
 - **Valider le tri** — toast de succès ; fenêtre des dépendances manquantes qui active les mods présents et télécharge les autres depuis le Workshop (badge DLC inclus) ; erreurs de cycle ; violations d'ordre avec suggestion SORT.
 - **Annuler / Rétablir** — historique persistant, 30 étapes par défaut.
 - **Workshop Steam** — recherche (tendances si la recherche est vide), filtres, détails en cache, lightbox de galerie avec zoom molette et glisser, file groupée, 1–100 téléchargements simultanés (3 par défaut), onglet mises à jour.
+- **Bibliothèque** — tous les mods du disque dans une fenêtre : ajout par dépôt de dossiers ou ZIP, empaquetage de mods ou d'un preset entier en ZIP, groupes, favoris, suppression vers la corbeille et mises à jour Workshop.
 - **Méthodes de téléchargement** — SteamCMD (bootstrap intégré, anonyme) ou client Steam (Steam lancé + licence RimWorld requise) ; erreur explicite sans licence.
 - **Détection des chemins** — registre Steam + `libraryfolders.vdf`, manifestes Epic, registre GOG, Heroic, chemins Linux standard, analyse limitée des programmes ; le sélecteur n'ouvre pas un mauvais dossier « Documents ».
 - **Performance** — analyse single-flight en Rust + cache de 10 s + cache de métadonnées SQLite ; rendu différentiel dans l'interface ; analyses simultanées bloquées.
@@ -60,7 +61,7 @@ Prérequis : Node.js 18+, Rust stable, prérequis Tauri v2 (Windows : WebView2 +
 3. SORT trie selon les dépendances ; VALIDATE vérifie la liste.
 4. SAVE écrit l'ordre de chargement dans les fichiers du jeu ; LAUNCH écrit l'espace de travail actif dans `ModsConfig.xml` et Default, puis lance le jeu.
 5. Créer un profil, l'enregistrer, l'exporter si besoin.
-6. `[STEAMCMD]` → Explorer → ajouter à la file → télécharger.
+6. Bibliothèque → Workshop → Explorer → ajouter à la file → télécharger.
 
 LAUNCH ne trie pas. Le tri reste toujours une action SORT distincte.
 

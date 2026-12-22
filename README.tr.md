@@ -36,6 +36,7 @@ RimUI yeni sürümü açılışta ve Ayarlar → Hakkında bölümünde denetler
 - **Sıralamayı doğrula** — başarı toast'ı; eksik bağımlılık penceresi kütüphanedekileri aktifleştirir, kalanları Atölye'den indirir (DLC etiketi dahil); döngü hataları; sıra ihlallerinde SORT önerisi.
 - **Geri Al / İleri Al** — kalıcı geçmiş, varsayılan 30 adım.
 - **Steam Atölye** — arama (boş aramada trend), filtreler, önbelleklenmiş detaylar, tekerlek zoom ve sürüklemeli galeri lightbox'ı, toplu kuyruk, 1–100 eşzamanlı indirme (varsayılan 3), güncelleme sekmesi.
+- **Kütüphane** — diskteki bütün modlar tek pencerede: klasör veya ZIP bırakarak ekleme, seçili modları ya da bütün preseti ZIP yapma, gruplama, favori, çöp kutusuna silme ve güncellemesi olan Atölye modlarını görme.
 - **İndirme yöntemleri** — SteamCMD (gömülü bootstrap, anonim) veya Steam istemcisi (Steam açık + RimWorld lisansı gerekir); lisans yoksa net hata.
 - **Yol tespiti** — Steam registry + `libraryfolders.vdf`, Epic manifest, GOG registry, Heroic, Linux standart yolları, sınırlı program taraması; seçici yanlış "Belgeler" klasörünü açmaz.
 - **Performans** — Rust'ta single-flight tarama + 10 sn önbellek + SQLite metadata önbelleği; arayüzde diff render; aynı anda çift tarama engellenir.
@@ -60,7 +61,7 @@ Gereksinimler: Node.js 18+, Rust stable, Tauri v2 ön koşulları (Windows: WebV
 3. Bağımlılıklara göre sıralamak için SORT; listeyi denetlemek için VALIDATE.
 4. Yükleme sırasını oyun dosyalarına yazmak için SAVE; aktif çalışma alanını `ModsConfig.xml` ve Default'a yazıp oyunu başlatmak için LAUNCH.
 5. Profil oluştur, kaydet, gerektiğinde dışa aktar.
-6. `[STEAMCMD]` → Keşfet → kuyruğa ekle → indir.
+6. Kütüphane → Atölye → kuyruğa ekle → indir.
 
 LAUNCH sıralama yapmaz. Sıralama her zaman ayrı bir SORT işlemidir.
 

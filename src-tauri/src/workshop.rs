@@ -53,7 +53,7 @@ pub struct WorkshopDetails {
     pub votes_down: u64,
 }
 
-fn client() -> Result<reqwest::Client, String> {
+pub(crate) fn client() -> Result<reqwest::Client, String> {
     reqwest::Client::builder()
         .user_agent(UA)
         .timeout(HTTP_TIMEOUT)
@@ -89,7 +89,7 @@ fn normalize_img(src: &str) -> String {
 /// GetPublishedFileDetails `tags` dizisinden en yüksek RimWorld sürüm etiketini
 /// bulur (örn. "1.2", "1.5", "1.6"). Steam, RimWorld modlarının desteklediği
 /// sürümleri etiket olarak döndürür; sürüm etiketi yoksa boş döner.
-fn version_from_tags(tags: &serde_json::Value) -> String {
+pub(crate) fn version_from_tags(tags: &serde_json::Value) -> String {
     let Ok(re) = Regex::new(r"^(\d+)\.(\d+)$") else {
         return String::new();
     };
@@ -111,14 +111,10 @@ fn version_from_tags(tags: &serde_json::Value) -> String {
         .unwrap_or_default()
 }
 
-/// Verilen workshop ID'lerinin sürüm bilgisini tek bir GetPublishedFileDetails
-/// isteğiyle toplu çeker (API tek istekte 100'e kadar ID kabul eder).
+/// Öğelerin GetPublishedFileDetails kayıtları (API tek istekte 100'e kadar kimlik kabul eder).
 /// Başarısız yanıt gövdesi ayrıştırılmaz; hata çağırana döndürülür.
-async fn fetch_versions(
-    client: &reqwest::Client,
-    ids: &[String],
-) -> Result<std::collections::HashMap<String, String>, String> {
-    let mut map = std::collections::HashMap::new();
+pub(crate) async fn fetch_details(client: &reqwest::Client, ids: &[String]) -> Result<Vec<serde_json::Value>, String> {
+    let mut all = Vec::new();
     for chunk in ids.chunks(100) {
         let mut form: Vec<(String, String)> = vec![("itemcount".into(), chunk.len().to_string())];
         for (i, id) in chunk.iter().enumerate() {
@@ -129,42 +125,16 @@ async fn fetch_versions(
             .form(&form)
             .send()
             .await
-            .map_err(|e| format!("Sürüm bilgisi isteği başarısız: {e}"))?;
-        let resp = ensure_success(resp, "Sürüm bilgisi isteği")?;
-        let json: serde_json::Value = resp
+            .map_err(|e| format!("Atölye bilgisi isteği başarısız: {e}"))?;
+        let mut json: serde_json::Value = ensure_success(resp, "Atölye bilgisi isteği")?
             .json()
             .await
-            .map_err(|e| format!("Sürüm bilgisi JSON'u okunamadı: {e}"))?;
-        if let Some(details) = json["response"]["publishedfiledetails"].as_array() {
-            for d in details {
-                let id = d["publishedfileid"].as_str().unwrap_or("");
-                if id.is_empty() {
-                    continue;
-                }
-                let v = version_from_tags(&d["tags"]);
-                if !v.is_empty() {
-                    map.insert(id.to_string(), v);
-                }
-            }
+            .map_err(|e| format!("Atölye bilgisi okunamadı: {e}"))?;
+        if let Some(details) = json["response"]["publishedfiledetails"].as_array_mut() {
+            all.append(details);
         }
     }
-    Ok(map)
-}
-
-/// Kurulu modların atölye sürüm etiketlerini toplu çeker (100'erli).
-pub async fn get_workshop_versions(
-    ids: Vec<String>,
-) -> Result<std::collections::HashMap<String, String>, String> {
-    let ids: Vec<String> = ids
-        .into_iter()
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty())
-        .collect();
-    if ids.is_empty() {
-        return Ok(std::collections::HashMap::new());
-    }
-    let client = client()?;
-    fetch_versions(&client, &ids).await
+    Ok(all)
 }
 
 pub async fn search_workshop(query: &str, page: u32, section: &str, sort: &str) -> Result<Vec<WorkshopItem>, String> {
@@ -202,7 +172,11 @@ pub async fn search_workshop(query: &str, page: u32, section: &str, sort: &str) 
             .map(|i| i.id.clone())
             .collect();
         if !ids.is_empty() {
-            let versions = fetch_versions(&client, &ids).await?;
+            let versions: std::collections::HashMap<String, String> = fetch_details(&client, &ids)
+                .await?
+                .iter()
+                .filter_map(|d| Some((d["publishedfileid"].as_str()?.to_string(), version_from_tags(&d["tags"]))))
+                .collect();
             for item in &mut items {
                 if item.version.trim().is_empty() {
                     if let Some(v) = versions.get(&item.id) {

@@ -1,5 +1,7 @@
+import { favorites } from "../../services/favoritesStore";
+import { deleteMods } from "./deleteMods";
 import { confirmDelete } from "../shared/ConfirmModal";
-import { modStore, settingsStore } from "../../store";
+import { modStore, profileStore, settingsStore } from "../../store";
 import type { DropPlace } from "../../store/modStore";
 import type { ShelfSort, ShelfSource } from "../../store";
 import { ModItem, closeCardMenu } from "./ModItem";
@@ -442,6 +444,17 @@ export class ModList {
       }, { signal });
     });
 
+    // Grup etiketi, o rafta gruptaki bütün modları seçer.
+    document.addEventListener('select-group', (e) => {
+      const id = normalizeModId((e as CustomEvent<string>).detail);
+      const members = modStore.getGroups().find(g => g.modIds.some(m => normalizeModId(m) === id))?.modIds.map(normalizeModId) ?? [];
+      const active = new Set(modStore.getActiveProfileMods());
+      this.selectedMods.clear();
+      members.filter(m => active.has(m) === active.has(id)).forEach(m => this.selectedMods.add(m));
+      this.shiftSelectAnchor = id;
+      this.scheduleRender();
+    }, { signal });
+
     // Ctrl+A — yalnız GÖRÜNÜR modları seç (input odaktayken devre dışı)
     document.addEventListener('keydown', (e) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') {
@@ -558,22 +571,8 @@ export class ModList {
     }
 
     if (toDelete.length > 0) {
-      import("../../services/modService").then(async ({ ModService }) => {
-        const { Toast } = await import("../shared/Toast");
-        if (await confirmDelete(i18n.t('mod_delete_multi_confirm').replace('{n}', String(toDelete.length)))) {
-          let ok = 0;
-          for (const id of toDelete) {
-            try {
-              await ModService.deleteMod(id);
-              modStore.removeMod(id);
-              ok++;
-            } catch (err) {
-              Toast.show(i18n.t("toast_mod_delete_failed").replace("{id}", id) + " " + err, "error");
-            }
-          }
-          if (ok > 0) Toast.show(i18n.t("toast_mods_deleted").replace("{n}", String(ok)), "success");
-        }
-      });
+      void confirmDelete(i18n.t('mod_delete_multi_confirm').replace('{n}', String(toDelete.length)))
+        .then(ok => { if (ok) void deleteMods(toDelete); });
     }
 
     this.clearSelection();
@@ -654,7 +653,7 @@ export class ModList {
     this.dragSuppressed = false;
 
     // ⋮ menü gibi elementlerde sürükleme başlatma
-    if ((e.target as HTMLElement).closest('.mod-actions-dropdown, .mod-actions-trigger, .group-context-menu, .mod-deps-badge')) return;
+    if ((e.target as HTMLElement).closest('.mod-actions-dropdown, .mod-actions-trigger, .group-context-menu, .mod-deps-badge, .mod-group-badge')) return;
 
     const target = (e.target as HTMLElement).closest('.mod-card, .group-header') as HTMLElement;
     if (!target) {
@@ -1034,27 +1033,14 @@ export class ModList {
 
       const ids = [...this.selectedMods];
 
+      const favBtn = this.selectionActionButton(i18n.t(ids.every(id => favorites.has(id)) ? 'favorite_remove' : 'favorite_add'));
+      favBtn.addEventListener('click', () => favorites.toggle(ids));
+      tb.appendChild(favBtn);
+
       // Gruba Ekle
       const grpBtn = this.selectionActionButton(i18n.t('batch_add_group'));
       grpBtn.addEventListener('click', () => this.batchAddToGroup(ids));
       tb.appendChild(grpBtn);
-
-      // Güncelle (yalnızca aktif raftaki seçimler)
-      const activeSel = ids.filter(id => modStore.getActiveProfileMods().includes(id));
-      if (activeSel.length > 0) {
-        const updBtn = this.selectionActionButton(i18n.t('batch_update'));
-        updBtn.addEventListener('click', async () => {
-          try {
-            await import("../../services/modService").then(({ ModService }) => ModService.updateMods(activeSel));
-            const { Toast } = await import("../shared/Toast");
-            Toast.show(i18n.t('toast_batch_updated').replace('{n}', String(activeSel.length)), "success");
-          } catch (err: any) {
-            const { Toast } = await import("../shared/Toast");
-            Toast.show(err.toString(), "error");
-          }
-        });
-        tb.appendChild(updBtn);
-      }
 
       // Sil
       const delBtn = this.selectionActionButton(i18n.t('batch_delete'), true);
@@ -1083,36 +1069,10 @@ export class ModList {
     this.clearSelection();
   }
 
-  /** Seçili modları diskten siler; dosya yoksa yalnızca kayıtlardan kaldırır */
   private async batchDelete(ids: string[]): Promise<void> {
-    const { Toast } = await import("../shared/Toast");
     if (!(await confirmDelete(i18n.t('mod_delete_multi_confirm').replace('{n}', String(ids.length))))) return;
-    const { ModService } = await import("../../services/modService");
-    let removed = 0;
-    for (const id of ids) {
-      try {
-        await ModService.deleteMod(id);
-        removed++;
-      } catch (err: any) {
-        // Dosya zaten yoksa (dead mod) sadece kayıtlardan kaldır
-        const msg = String(err)
-          .toLowerCase()
-          .replace(/ı/g, "i")
-          .replace(/ş/g, "s")
-          .replace(/ğ/g, "g")
-          .replace(/ü/g, "u")
-          .replace(/ö/g, "o")
-          .replace(/ç/g, "c");
-        if (msg.includes('bulunamad') || msg.includes('not found')) {
-          removed++;
-        } else {
-          console.warn("Mod silinemedi:", id, err);
-        }
-      }
-      modStore.removeMod(id);
-    }
+    await deleteMods(ids);
     this.clearSelection();
-    Toast.show(i18n.t('toast_batch_deleted').replace('{n}', String(removed)), "success");
   }
 
   /** Store'da artık olmayan modları ve grupları cache'ten temizle */
@@ -1183,7 +1143,13 @@ export class ModList {
     for (const m of shelfMods) shelfModById.set(normalizeModId(m.package_id), m);
 
     let renderedGroupCount = 0;
-    groups.forEach(group => {
+    // Oyunun sırası gösterilirken gruplar modları yerinden oynatmaz; grup kartın etiketinde kalır.
+    const sort = modStore.getShelfSort(targetActive);
+    const showsGameOrder = targetActive
+      && (sort === "game" || (sort === "load" && profileStore.getActiveProfile()?.isDefault === true));
+    if (showsGameOrder) groupedIds.clear();
+
+    (showsGameOrder ? [] : groups).forEach(group => {
       // Bu gruba ait VE bu rafta görünen modlar
       const groupMods: ModMetadata[] = [];
       for (const rawId of group.modIds) {

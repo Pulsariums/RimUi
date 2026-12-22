@@ -36,14 +36,16 @@
 
         <!-- KATMAN 1: PRESET MASTER STRIP (En Sol) -->
         <aside id="ui-preset-strip" class="w-12 bg-slate-900 border-r border-slate-800 flex flex-col items-center py-4 shrink-0">
+          <button id="btn-all-presets" type="button" data-i18n-title="presets_all" aria-expanded="false" class="cmd-icon-btn shrink-0" style="margin-bottom: 12px">
+            <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h10" /></svg>
+          </button>
           <div id="preset-scroll" class="w-full flex-1 min-h-0 flex flex-col items-center overflow-y-auto">
             <div id="preset-container" class="w-full flex flex-col items-center">
             </div>
-
-            <!-- Preset Ekleme Butonu — liste kaydırılırken altta sabit kalır -->
-            <div class="preset-btn-wrapper sticky bottom-0 z-10 bg-slate-900 mt-auto">
+          </div>
+          <!-- Kaydırılan listenin dışında: kaç preset olursa olsun görünür -->
+          <div class="shrink-0 pt-3">
               <button id="btn-add-preset" data-i18n-title="preset_add_title" class="w-8 h-8 rounded-[var(--radius-industrial)] bg-slate-950 border border-dashed border-slate-700 text-xs hover:bg-slate-800 hover:border-slate-600 transition-all flex items-center justify-center text-slate-400 hover:text-slate-300" title="Yeni Preset Ekle">+</button>
-            </div>
           </div>
         </aside>
 
@@ -106,6 +108,9 @@
 
               <!-- Grup 3: Pencere — ikincil eylemler tek ⋮ taşma menüsünde -->
               <div class="relative flex items-center shrink-0">
+                <button id="btn-open-steamcmd" type="button" class="cmd-icon-btn" style="margin-right: 4px" data-i18n-title="menu_open_library">
+                  <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 5v14M8.5 5v14M13 5.5l4.5 13.5M4 19h17" /></svg>
+                </button>
                 <button id="btn-command-more" type="button" class="cmd-icon-btn" aria-haspopup="menu" aria-expanded="false" data-i18n-title="more_actions" title="Diğer eylemler">
                   <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><circle cx="12" cy="5" r="1.5" /><circle cx="12" cy="12" r="1.5" /><circle cx="12" cy="19" r="1.5" /></svg>
                 </button>
@@ -119,10 +124,6 @@
                     <span data-i18n="menu_validate_sort">Sıralamayı doğrula</span>
                   </button>
                   <div class="my-1 border-t border-slate-700/60"></div>
-                  <button id="btn-open-steamcmd" type="button" role="menuitem" class="context-menu-item w-full text-left" data-i18n-title="menu_open_steamcmd" title="SteamCMD penceresini aç">
-                    <span class="w-2 h-2 rounded-full bg-slate-600 shrink-0"></span>
-                    <span data-i18n="steamcmd_btn">[STEAMCMD]</span>
-                  </button>
                   <button id="btn-open-settings" type="button" role="menuitem" class="context-menu-item w-full text-left" data-i18n-title="menu_open_settings" title="Ayarlar penceresini aç">
                     <svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" /><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" /></svg>
                     <span data-i18n="settings_btn">[AYAR]</span>
@@ -154,6 +155,7 @@
                   <div class="shelf-filter-row">
                     <select id="library-sort" class="shelf-filter-select" data-i18n-title="shelf_sort_title">
                       <option value="load" data-i18n="shelf_sort_load">Yükleme sırası</option>
+                      <option value="favorite" data-i18n="sort_favorite">Favoriler önce</option>
                       <option value="name" data-i18n="shelf_sort_name">Ad A-Z</option>
                       <option value="author" data-i18n="shelf_sort_author">Yazar A-Z</option>
                       <option value="updated" data-i18n="shelf_sort_updated">Son değişiklik</option>
@@ -161,6 +163,7 @@
                     </select>
                     <select id="library-source" class="shelf-filter-select" data-i18n-title="shelf_filter_source_title">
                       <option value="all" data-i18n="shelf_filter_all_sources">Tüm kaynaklar</option>
+                      <option value="favorite" data-i18n="filter_favorite">Favoriler</option>
                       <option value="workshop" data-i18n="shelf_filter_workshop">Steam Atölye</option>
                       <option value="local" data-i18n="shelf_filter_local">Yerel</option>
                       <option value="external" data-i18n="shelf_filter_external">Harici</option>
@@ -210,6 +213,7 @@
                   <div class="shelf-filter-row">
                     <select id="active-sort" class="shelf-filter-select" data-i18n-title="shelf_sort_title">
                       <option value="load" data-i18n="shelf_sort_load">Yükleme sırası</option>
+                      <option value="favorite" data-i18n="sort_favorite">Favoriler önce</option>
                       <option value="name" data-i18n="shelf_sort_name">Ad A-Z</option>
                       <option value="author" data-i18n="shelf_sort_author">Yazar A-Z</option>
                       <option value="updated" data-i18n="shelf_sort_updated">Son değişiklik</option>
@@ -217,6 +221,7 @@
                     </select>
                     <select id="active-source" class="shelf-filter-select" data-i18n-title="shelf_filter_source_title">
                       <option value="all" data-i18n="shelf_filter_all_sources">Tüm kaynaklar</option>
+                      <option value="favorite" data-i18n="filter_favorite">Favoriler</option>
                       <option value="workshop" data-i18n="shelf_filter_workshop">Steam Atölye</option>
                       <option value="local" data-i18n="shelf_filter_local">Yerel</option>
                       <option value="external" data-i18n="shelf_filter_external">Harici</option>

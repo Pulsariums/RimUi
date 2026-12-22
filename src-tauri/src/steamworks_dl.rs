@@ -12,7 +12,7 @@ use std::path::Path;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 use tauri::Emitter;
-use steamworks::{Client, PublishedFileId};
+use steamworks::{Client, ItemState, PublishedFileId};
 
 const APP_ID: u32 = 294100;
 
@@ -224,7 +224,12 @@ pub fn download_mod(window: tauri::Window, mod_id: String, install_dir: String) 
     emit(1.0, "Öğe kontrol ediliyor...");
 
     // Zaten Steam'de kuruluysa doğrudan kopyala (yeniden indirmeden).
-    if let Some(info) = client.ugc().item_install_info(id) {
+    // Steam'deki kopya eskiyse önce indirilir, yoksa eski içerik yeni sanılırdı.
+    let ready = || {
+        let state = client.ugc().item_state(id);
+        state.contains(ItemState::INSTALLED) && !state.intersects(ItemState::NEEDS_UPDATE | ItemState::DOWNLOADING | ItemState::DOWNLOAD_PENDING)
+    };
+    if let Some(info) = client.ugc().item_install_info(id).filter(|_| ready()) {
         emit(96.0, "Steam'de kurulu — Mods klasörüne kopyalanıyor...");
         copy_from_steam(Path::new(&info.folder), &install_dir, &mod_id)?;
         emit(100.0, "Tamamlandı");
@@ -251,7 +256,7 @@ pub fn download_mod(window: tauri::Window, mod_id: String, install_dir: String) 
             }
         }
 
-        if let Some(info) = client.ugc().item_install_info(id) {
+        if let Some(info) = client.ugc().item_install_info(id).filter(|_| ready()) {
             emit(97.0, "Mods klasörüne kopyalanıyor...");
             copy_from_steam(Path::new(&info.folder), &install_dir, &mod_id)?;
             emit(100.0, "Tamamlandı");

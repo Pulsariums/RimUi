@@ -1,3 +1,4 @@
+import { favorites } from "../services/favoritesStore";
 import { ModMetadata, ModGroup, ModProfile, HistoryType, Incompatibility } from "../types";
 import { profileStore } from "./profileStore";
 import { DLC_PACKAGE_IDS, isCoreModId, normalizeModId, normalizeModIdList, sameModId, toModList } from "../utils/modId";
@@ -33,9 +34,9 @@ function placeInList(list: string[], ids: string[], place?: DropPlace): string[]
 }
 
 /** Raf kaynak filtresi — "all" dışındaki değerler modSource() ile eşleşir. */
-export type ShelfSource = "all" | "workshop" | "local" | "external" | "dlc" | "dead";
+export type ShelfSource = "all" | "favorite" | "workshop" | "local" | "external" | "dlc" | "dead";
 /** Raf görünüm sıralaması — "load" kanonik yükleme sırasıdır. */
-export type ShelfSort = "load" | "game" | "name" | "author" | "updated" | "deps";
+export type ShelfSort = "load" | "game" | "favorite" | "name" | "author" | "updated" | "deps";
 
 const SHELF_COLLATOR = new Intl.Collator("tr", { sensitivity: "base" });
 
@@ -54,6 +55,7 @@ class ModStore {
     // ve profil seçildiğinde loadWorkspaceFromProfile ile yüklenir.
     // Harici ve ölü kayıtlar taramada görünmediği için önbellekten geri yüklenir.
     this.hydratePersistentMods();
+    favorites.subscribe(() => this.notifyMods());
   }
 
   /**
@@ -598,7 +600,9 @@ class ModStore {
     const seen = new Set<string>();
 
     const passesShelfFilters = (mod: ModMetadata): boolean => {
-      if (source !== "all" && this.modSource(mod) !== source) return false;
+      if (source === "favorite") {
+        if (!favorites.has(mod.package_id)) return false;
+      } else if (source !== "all" && this.modSource(mod) !== source) return false;
       if (version !== "all" && !(mod.supported_versions || []).includes(version)) return false;
       return true;
     };
@@ -637,19 +641,20 @@ class ModStore {
   }
 
   /** Kaynak sınıflandırması — ölü > DLC > harici > Steam atölye yolu > yerel. */
-  public modSource(mod: ModMetadata): Exclude<ShelfSource, "all"> {
+  public modSource(mod: ModMetadata): Exclude<ShelfSource, "all" | "favorite"> {
     if (mod.isDead === true) return "dead";
     if (mod.isDlc === true) return "dlc";
     if (mod.isExternal === true) return "external";
-    // Yol ayracı normalize edilir; Heroic'teki sayısal klasörler atölye sayılmaz.
-    const normalizedPath = (mod.dir_path || "").replace(/\\/g, "/").toLowerCase();
-    if (normalizedPath.includes("steamapps/workshop/content/294100")) return "workshop";
+    if (mod.workshop_id) return "workshop";
     return "local";
   }
 
   /** Görünüm sıralaması karşılaştırıcısı ("load" için çağrılmaz). */
   private compareShelfMods(sort: ShelfSort, a: ModMetadata, b: ModMetadata): number {
     switch (sort) {
+      // Favoriler öne geçer, kendi aralarındaki sıra değişmez.
+      case "favorite":
+        return Number(favorites.has(b.package_id)) - Number(favorites.has(a.package_id));
       case "game": {
         const rank = (m: ModMetadata) => this.gameRank.get(normalizeModId(m.package_id)) ?? Infinity;
         return rank(a) - rank(b) || 0;

@@ -1,24 +1,17 @@
+import { openModPage, type LibraryItem } from "../../services/libraryService";
+import { formatDate, installedTime } from "../../services/workshopRecords";
+import { LINK_ICON } from "../../ui/sourceIcons";
+import { LibraryView } from "./library";
 import "../../styles.css";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { listen, emit } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { enhanceSelects } from "../../ui/select";
-import { MODS_CACHE_KEY } from "../../store";
 import { settingsStore } from "../../store/settingsStore";
 import { ModService, WorkshopItem, WorkshopDetails } from "../../services/modService";
 import { i18n } from "../../services/i18nService";
 import { renderModDescription, modDescriptionToPlainText } from "../../utils/modDescription";
 import { Toast } from "../../components/shared/Toast";
-
-interface InstalledMod {
-  id: string;
-  name: string;
-  author: string;
-  version: string;
-  dirPath: string;
-  workshopId: string;
-  targetVersion: string;
-}
 
 type QueueStatus = "queued" | "connecting" | "downloading" | "done" | "error" | "cancelled";
 
@@ -288,16 +281,11 @@ class DownloadManager {
 }
 
 class SteamCmdApp {
-  private installed: InstalledMod[] = [];
+  private readonly library = new LibraryView(() => this.renderUpdates(), (items) => void this.update(items));
   private results: WorkshopItem[] = [];
   private downloads: DownloadManager;
   private searching = false;
-  private installedLoading = false;
-  private workshopIds = new Map<string, string>();
-  /** Atölye ID → en yüksek RimWorld sürüm etiketi (ör. "1.6"); kalıcı önbellek. */
-  private knownWorkshopVersions = new Map<string, string>();
   private updatesQuery = "";
-  private versionsLoading = false;
   private page = 1;
   private lastQuery = "";
   /** Keşfet sekmesi ilk kez açıldığında boş aramayla varsayılan liste bir kez yüklensin. */
@@ -312,8 +300,6 @@ class SteamCmdApp {
   /** Aynı mod için uçuştaki istek; eşzamanlı açılışlar tek ağ çağrısını bekler. */
   private detailPending = new Map<string, Promise<WorkshopDetails>>();
   private static readonly DETAIL_TTL_MS = 10 * 60 * 1000;
-  /** Toplu güncelleme öncesi workshop ID çözümü sürüyor. */
-  private preparing = false;
   private lightboxEl: HTMLElement | null = null;
   private lightboxImages: string[] = [];
   private lightboxIndex = 0;
@@ -349,13 +335,13 @@ class SteamCmdApp {
     this.setupListeners();
     void ModService.setDownloadConcurrency(this.readConcurrency());
     void this.checkSteamcmdHealth();
-    this.loadWorkshopIds();
-    this.loadKnownWorkshopVersions();
-    void this.loadInstalled();
     this.setupProgressListener();
     i18n.applyI18n();
     this.updateSearchState();
-    this.ensureBrowseLoaded();
+    this.switchTab(location.hash.slice(1) || "installed");
+    void listen<{ label: string; tab: string }>("open-tab", (e) => {
+      if (e.payload.label === "steamcmd") this.switchTab(e.payload.tab);
+    });
     document.addEventListener("lang-changed", () => {
       i18n.applyI18n();
       this.renderAll();
@@ -379,7 +365,7 @@ class SteamCmdApp {
 
   /** İndirme ya da ID çözümü sürüyor: tüm girişler kilitli. */
   private get busy(): boolean {
-    return this.downloads.isRunning || this.preparing;
+    return this.downloads.isRunning;
   }
 
   /** localStorage'daki eşzamanlı indirme sayısı (1-100); yoksa/geçersizse 3. */
@@ -409,12 +395,8 @@ class SteamCmdApp {
       p.classList.toggle("hidden", p.id !== `tab-${tab}`);
     });
     if (tab === "browse") this.ensureBrowseLoaded();
-    if (tab === "installed" || tab === "updates") {
-      void this.loadInstalled().then(() => {
-        if (tab === "installed") this.renderInstalled();
-        else this.renderUpdates();
-      });
-    }
+    if (tab === "installed") void this.library.load();
+    if (tab === "updates") void this.library.load();
     if (tab === "queue") {
       this.renderQueue();
       this.updateRunControls();
@@ -464,13 +446,13 @@ class SteamCmdApp {
       this.downloads.stopAll();
       this.toast(i18n.t("scmd_stopped"), "info");
     });
-    document.getElementById("btn-update-all")?.addEventListener("click", () => void this.updateAll());
+    document.getElementById("btn-update-all")?.addEventListener("click", () => void this.update(this.library.updates().map(u => u.item)));
+    document.getElementById("btn-check-updates")?.addEventListener("click", (e) => void this.checkUpdates(e.currentTarget as HTMLButtonElement));
     const updatesSearch = document.getElementById("updates-search") as HTMLInputElement | null;
     updatesSearch?.addEventListener("input", () => {
       this.updatesQuery = updatesSearch.value;
       this.renderUpdates();
     });
-    document.getElementById("btn-resolve-ids")?.addEventListener("click", () => void this.resolveAllIds());
     document.getElementById("ws-detail-close")?.addEventListener("click", () => this.closeDetail());
     document.getElementById("method-steamcmd")?.addEventListener("click", () => this.chooseMethod("steamcmd"));
     document.getElementById("method-steam")?.addEventListener("click", () => void this.chooseSteamIfAvailable());
@@ -1038,7 +1020,7 @@ class SteamCmdApp {
     const downloadBtn = document.getElementById("btn-download-queue") as HTMLButtonElement | null;
     if (downloadBtn) downloadBtn.disabled = running;
     const updateAllBtn = document.getElementById("btn-update-all") as HTMLButtonElement | null;
-    if (updateAllBtn) updateAllBtn.disabled = running;
+    if (updateAllBtn) updateAllBtn.disabled = running || this.library.updates().length === 0;
     const clearBtn = document.getElementById("btn-clear-queue") as HTMLButtonElement | null;
     if (clearBtn) {
       clearBtn.disabled = running;
@@ -1165,286 +1147,95 @@ class SteamCmdApp {
     this.lightboxImages = [];
   }
 
-  /** Kurulu bir modu kuyruğa satır olarak ekler (güncelleme akışı). */
-  private enqueueUpdateItem(workshopId: string, m: InstalledMod) {
-    this.downloads.add({
-      id: workshopId,
-      title: m.name,
-      author: m.author,
-      preview_url: "",
-      version: m.version
-    });
+  private async checkUpdates(button: HTMLButtonElement) {
+    button.disabled = true;
+    await this.library.checkWorkshop(true);
+    button.disabled = false;
   }
 
-  private async updateAll() {
-    if (this.busy) return;
-    if (this.installed.length === 0) {
-      this.toast(i18n.t("scmd_no_installed"), "info");
-      return;
-    }
-    this.preparing = true;
-    this.updateRunControls();
-    try {
-      await this.syncSteamcmdPath();
-      const numericIds: string[] = [];
-      for (const m of this.installed) {
-        this.showProgressBar(true, `${i18n.t("scmd_resolving")} ${m.name}`, "connecting");
-        const wid = await this.resolveWorkshop(m);
-        numericIds.push(wid);
-        this.enqueueUpdateItem(wid, m);
-      }
-      this.preparing = false;
-      this.updateRunControls();
-      await this.downloads.start(numericIds);
-    } catch (err) {
-      this.toast(`${i18n.t("scmd_update_start_failed")}: ${err}`, "error");
-      this.showProgressBar(true, `${i18n.t("scmd_st_error")}: ${String(err)}`, "error");
-    } finally {
-      this.preparing = false;
-      this.updateRunControls();
-    }
-  }
-
-  private async resolveWorkshop(m: InstalledMod): Promise<string> {
-    const key = m.id.toLowerCase();
-    const cached = this.workshopIds.get(key);
-    if (cached) return cached;
-    const wid = await ModService.workshopResolve(m.id, m.name);
-    this.workshopIds.set(key, wid);
-    this.saveWorkshopIds();
-    return wid;
-  }
-
-  private async resolveAllIds() {
-    const btn = document.getElementById("btn-resolve-ids") as HTMLButtonElement | null;
-    if (!btn || btn.disabled) return;
-    btn.disabled = true;
-    try {
-      for (const m of this.installed) {
-        const key = m.id.toLowerCase();
-        if (this.workshopIds.has(key)) continue;
-        this.showProgressBar(true, `${i18n.t("scmd_resolving")} ${m.name}`);
-        try {
-          await this.resolveWorkshop(m);
-        } catch (err) {
-          console.warn(`ID çözülemedi ${m.id}:`, err);
-        }
-        this.showProgressBar(false, "");
-        this.renderInstalled();
-      }
-    } finally {
-      btn.disabled = false;
-      this.showProgressBar(false, "");
-      this.renderInstalled();
-    }
-  }
-
-  private async updateMod(m: InstalledMod) {
+  /** Verilen kurulu modları kuyruğa ekleyip yeniden indirir. */
+  private async update(items: LibraryItem[]) {
+    if (items.length === 0) return;
     if (this.busy) {
       this.toast(i18n.t("scmd_busy"), "warning");
       return;
     }
+    for (const i of items) {
+      this.downloads.add({ id: i.workshop_id, title: i.name, author: i.author, preview_url: "", version: i.supported_versions[i.supported_versions.length - 1] ?? "" });
+    }
+    this.switchTab("queue");
     try {
-      const wid = await this.resolveWorkshop(m);
-      this.enqueueUpdateItem(wid, m);
-      await this.downloads.start([wid]);
+      await this.downloads.start([...new Set(items.map(i => i.workshop_id))]);
     } catch (err) {
-      this.toast(`${m.name}: ${err}`, "error");
+      this.toast(`${i18n.t("scmd_update_start_failed")}: ${err}`, "error");
     }
   }
 
   private onDownloaded() {
     // Yeni indirilen modları Kurulu listesine yansıt
-    void this.loadInstalled();
+    void this.library.load();
     // Ana pencereye haber ver → kütüphane arka planda sessizce tazelenir
     emit("mods-library-changed", {}).catch(() => {});
-  }
-
-  private async loadInstalled() {
-    this.installedLoading = true;
-    this.renderInstalled();
-    try {
-      const { rimworld_mods_path, db_path } = settingsStore.getSettings();
-      if (rimworld_mods_path) {
-        const storeMods = await ModService.scanMods(rimworld_mods_path, db_path);
-        this.installed = (storeMods as any[])
-          .map((m) => {
-            const dirPath = m.dir_path || "";
-            const folder = dirPath.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || "";
-            const dirWid = /^\d+$/.test(folder) ? folder : "";
-            const wid = dirWid || this.workshopIds.get(String(m.package_id).toLowerCase()) || "";
-            return {
-              id: m.package_id,
-              name: m.name || m.package_id,
-              author: m.author || "",
-              version: m.version || "",
-              dirPath,
-              workshopId: wid,
-              targetVersion: this.knownWorkshopVersions.get(wid) || ""
-            };
-          })
-          .filter((m) => !!m.id);
-      } else {
-        // Yol ayarlı değilse localStorage önbelleğine düş
-        const cached = localStorage.getItem(MODS_CACHE_KEY);
-        if (cached) {
-          this.installed = (JSON.parse(cached) as any[])
-            .map((m) => {
-              const dirPath = m.dir_path || "";
-              const folder = dirPath.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || "";
-              const dirWid = /^\d+$/.test(folder) ? folder : "";
-              const wid = dirWid || this.workshopIds.get(String(m.package_id).toLowerCase()) || "";
-              return {
-                id: m.package_id,
-                name: m.name || m.package_id,
-                author: m.author || "",
-                version: m.version || "",
-                dirPath,
-                workshopId: wid,
-                targetVersion: this.knownWorkshopVersions.get(wid) || ""
-              };
-            })
-            .filter((m) => !!m.id);
-        }
-      }
-    } catch (e) {
-      console.error("Modlar yüklenirken hata:", e);
-    } finally {
-      this.installedLoading = false;
-      this.renderInstalled();
-      this.renderUpdates();
-      void this.loadTargetVersions();
-    }
-  }
-
-  private loadWorkshopIds() {
-    try {
-      const raw = localStorage.getItem("rimwordl_workshop_ids");
-      if (raw) this.workshopIds = new Map(Object.entries(JSON.parse(raw)));
-    } catch (e) {
-      console.error("Workshop ID önbelleği okunamadı:", e);
-    }
-  }
-
-  private saveWorkshopIds() {
-    try {
-      localStorage.setItem("rimwordl_workshop_ids", JSON.stringify(Object.fromEntries(this.workshopIds)));
-    } catch (e) {
-      console.error("Workshop ID önbelleği kaydedilemedi:", e);
-    }
-  }
-
-  private loadKnownWorkshopVersions() {
-    try {
-      const raw = localStorage.getItem("rimui_scmd_workshop_versions");
-      if (raw) this.knownWorkshopVersions = new Map(Object.entries(JSON.parse(raw)));
-    } catch (e) {
-      console.error("Atölye sürüm önbelleği okunamadı:", e);
-    }
-  }
-
-  /** Kurulu modların atölye hedef sürüm etiketlerini toplu çeker ve satırlara yazar. */
-  private async loadTargetVersions(): Promise<void> {
-    if (this.versionsLoading) return;
-    const ids = [...new Set(this.installed.map(m => m.workshopId).filter(Boolean))];
-    if (ids.length === 0) return;
-    this.versionsLoading = true;
-    this.renderUpdates();
-    try {
-      const missing = ids.filter(id => !this.knownWorkshopVersions.has(id));
-      if (missing.length > 0) {
-        const fetched = await ModService.workshopVersions(missing);
-        for (const [id, v] of Object.entries(fetched)) {
-          if (v) this.knownWorkshopVersions.set(id, v);
-        }
-        try {
-          localStorage.setItem("rimui_scmd_workshop_versions", JSON.stringify(Object.fromEntries(this.knownWorkshopVersions)));
-        } catch { /* önbellek yazılamazsa yok say */ }
-      }
-      for (const m of this.installed) {
-        m.targetVersion = this.knownWorkshopVersions.get(m.workshopId) || "";
-      }
-    } catch (e) {
-      console.warn("[SteamCMD] atölye sürümleri alınamadı:", e);
-    } finally {
-      this.versionsLoading = false;
-      this.renderUpdates();
-    }
-  }
-
-  private renderInstalled() {
-    const el = document.getElementById("installed-list");
-    if (!el) return;
-    if (this.installedLoading) {
-      el.innerHTML = `<div class="scmd-empty">${i18n.t("scmd_loading_installed")}</div>`;
-      return;
-    }
-    if (this.installed.length === 0) {
-      el.innerHTML = `<div class="scmd-empty">${i18n.t("scmd_no_installed")}</div>`;
-      return;
-    }
-    el.innerHTML = this.installed
-      .map(
-        (m) => {
-          const wid = this.workshopIds.get(m.id.toLowerCase());
-          return `
-        <div class="ws-queue-row">
-          <div class="flex-1 min-w-0">
-            <div class="ws-card-title truncate">${this.escapeHtml(m.name)}</div>
-            <div class="ws-card-author">${m.id}${wid ? ` → <span class="text-emerald-400">${wid}</span>` : ""}${m.version ? " · v" + this.escapeHtml(m.version) : ""}</div>
-          </div>
-          ${wid ? `<span class="scmd-status ok">${i18n.t("scmd_downloaded")}</span>` : ""}
-        </div>`;
-        }
-      )
-      .join("");
   }
 
   private renderUpdates() {
     const el = document.getElementById("updates-list");
     if (!el) return;
-    if (this.installed.length === 0) {
-      el.innerHTML = `<div class="scmd-empty">${i18n.t("scmd_no_installed")}</div>`;
-      return;
+    const updates = this.library.updates();
+    const { tracked, checked, error } = this.library.status();
+    const badge = document.getElementById("updates-badge");
+    if (badge) {
+      badge.textContent = String(updates.length);
+      badge.hidden = updates.length === 0;
     }
+    const status = document.getElementById("updates-status");
+    if (status) status.textContent = i18n.t("updates_status").replace("{n}", String(updates.length)).replace("{all}", String(tracked));
+    this.updateRunControls();
+
     const q = this.updatesQuery.trim().toLowerCase();
-    const rows = this.installed.filter((m) => !q || [m.name, m.id, m.version, m.targetVersion, m.workshopId].some((v) => (v || "").toLowerCase().includes(q)));
+    const rows = updates.filter(({ item }) => !q || [item.name, item.package_id, item.workshop_id, item.author].some(v => v.toLowerCase().includes(q)));
     if (rows.length === 0) {
-      el.innerHTML = `<div class="scmd-empty">${i18n.t("scmd_no_match")}</div>`;
+      const empty = document.createElement("p");
+      empty.className = "scmd-empty";
+      empty.textContent = error || i18n.t(q && updates.length > 0 ? "scmd_no_match" : checked || tracked === 0 ? "updates_none" : "updates_checking");
+      el.replaceChildren(empty);
       return;
     }
-    const running = this.busy;
-    el.innerHTML = rows
-      .map(
-        (m) => {
-          const wid = m.workshopId;
-          return `
-        <div class="ws-queue-row">
-          <div class="flex-1 min-w-0">
-            <div class="ws-card-title truncate">${this.escapeHtml(m.name)}</div>
-            <div class="ws-card-author">${this.escapeHtml(m.id)}${wid ? ` → <span class="text-emerald-400">${this.escapeHtml(wid)}</span>` : ""}</div>
-            <div class="flex flex-wrap gap-x-3 gap-y-1 mt-1 text-[10px] font-mono">
-              <span class="text-slate-500">${i18n.t("scmd_current")}: <span class="text-slate-300">${m.version ? "v" + this.escapeHtml(m.version) : "—"}</span></span>
-              <span class="text-slate-500">${i18n.t("scmd_target")}: <span class="text-rust-light">${m.targetVersion ? "RimWorld " + this.escapeHtml(m.targetVersion) : (this.versionsLoading ? "..." : "—")}</span></span>
-            </div>
-          </div>
-          <button class="ws-btn ws-btn-primary" data-upd="${this.escapeAttr(m.id)}" ${running ? "disabled" : ""}>${i18n.t("scmd_update")}</button>
-        </div>`;
-        }
-      )
-      .join("");
-    el.querySelectorAll<HTMLElement>("[data-upd]").forEach((b) =>
-      b.addEventListener("click", () => {
-        const m = this.installed.find((x) => x.id === b.dataset.upd);
-        if (m) void this.updateMod(m);
-      })
-    );
+    const lang = i18n.getCurrentLang();
+    el.replaceChildren(...rows.map(({ item, record }) => {
+      const row = document.createElement("div");
+      row.className = "lib-row is-static";
+      const info = document.createElement("div");
+      info.className = "lib-info";
+      const name = document.createElement("div");
+      name.className = "lib-name";
+      const title = document.createElement("strong");
+      title.textContent = item.name;
+      name.append(title);
+      const meta = document.createElement("div");
+      meta.className = "lib-meta";
+      meta.textContent = `${i18n.t("workshop_installed_at")}: ${formatDate(installedTime(record, item.modified_ms), lang)} → ${i18n.t("workshop_updated_at")}: ${formatDate(record.time_updated, lang)}`;
+      info.append(name, meta);
+      const page = document.createElement("button");
+      page.type = "button";
+      page.className = "lib-icon";
+      page.innerHTML = LINK_ICON;
+      page.title = i18n.t("open_mod_page");
+      page.addEventListener("click", () => void openModPage(item.name, item.workshop_id));
+      const update = document.createElement("button");
+      update.type = "button";
+      update.className = "lib-act";
+      update.textContent = i18n.t("scmd_update");
+      update.disabled = this.busy;
+      update.addEventListener("click", () => void this.update([item]));
+      row.append(info, page, update);
+      return row;
+    }));
   }
 
   private renderAll() {
     this.renderResults();
     this.renderQueue();
-    this.renderInstalled();
     this.renderUpdates();
     this.updateRunControls();
   }

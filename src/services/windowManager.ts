@@ -1,3 +1,4 @@
+import { emit } from "@tauri-apps/api/event";
 import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
 
 type WindowLabel = "settings" | "steamcmd";
@@ -16,11 +17,12 @@ class WindowManager {
       url: "/steamcmd.html",
       width: 1100,
       height: 760,
-      title: "RimUI - SteamCMD",
+      title: "RimUI - Library",
     },
   };
 
-  async open(label: WindowLabel): Promise<void> {
+  /** `tab`: açık pencerede o sekmeye geçilir, yeni pencere o sekmeyle açılır. */
+  async open(label: WindowLabel, tab = ""): Promise<void> {
     let existing = this.windows.get(label) ?? null;
     if (!existing) {
       try {
@@ -36,6 +38,7 @@ class WindowManager {
         await existing.unminimize().catch(() => {});
         await existing.show().catch(() => {});
         await existing.setFocus();
+        if (tab) await emit("open-tab", { label, tab });
         return;
       } catch {
         this.windows.set(label, null);
@@ -45,7 +48,7 @@ class WindowManager {
     const cfg = this.configs[label];
     try {
       const webview = new WebviewWindow(label, {
-        url: cfg.url,
+        url: tab ? `${cfg.url}#${tab}` : cfg.url,
         title: cfg.title,
         width: cfg.width,
         height: cfg.height,

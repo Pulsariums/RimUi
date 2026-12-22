@@ -333,6 +333,7 @@ impl CacheEngine {
             is_dead: false,
             is_dlc: false,
             is_external: false,
+            ..Default::default()
         })
     }
 

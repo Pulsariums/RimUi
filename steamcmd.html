@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>RimUI - SteamCMD</title>
+    <title>RimUI - Library</title>
     <link rel="icon" type="image/png" href="/rimui-icon.png" />
     <link rel="stylesheet" href="/src/styles.css" />
   </head>
@@ -14,7 +14,7 @@
       <div id="ui-title-bar" class="flex h-8 bg-slate-950 border-b border-slate-900 shrink-0 select-none z-50">
         <div data-tauri-drag-region class="flex-1 flex items-center px-3 cursor-move">
           <img src="/rimui-mark.svg" alt="" class="h-5 w-5 mr-2 pointer-events-none shrink-0" />
-          <span class="pointer-events-none text-[9px] font-mono font-bold tracking-[0.2em] text-rust">RIMUI // STEAMCMD</span>
+          <span class="pointer-events-none text-[9px] font-mono font-bold tracking-[0.2em] text-rust" data-i18n="app_brand_library">RIMUI // KÜTÜPHANE</span>
         </div>
         <div class="flex items-center space-x-1 px-3 shrink-0">
           <button id="btn-window-min" class="p-1 text-slate-500 hover:text-slate-50 hover:bg-slate-800 rounded-sm transition-colors">
@@ -31,15 +31,15 @@
 
       <!-- Sekme Çubuğu -->
       <div id="scmd-tabs" class="flex items-center gap-1 px-3 py-1.5 border-b border-slate-900 bg-slate-950 shrink-0">
-        <button class="scmd-tab active" data-tab="browse" data-i18n="scmd_tab_browse">KEŞFET</button>
+        <button class="scmd-tab active" data-tab="installed" data-i18n="scmd_tab_installed">KÜTÜPHANE</button>
+        <button class="scmd-tab" data-tab="browse" data-i18n="scmd_tab_browse">KEŞFET</button>
         <button class="scmd-tab" data-tab="queue"><span data-i18n="scmd_tab_queue">KUYRUK</span> <span id="queue-badge" class="scmd-badge">0</span></button>
-        <button class="scmd-tab" data-tab="updates" data-i18n="scmd_tab_updates">GÜNCELLEMELER</button>
-        <button class="scmd-tab" data-tab="installed" data-i18n="scmd_tab_installed">KURULU</button>
+        <button class="scmd-tab" data-tab="updates"><span data-i18n="scmd_tab_updates">GÜNCELLEMELER</span> <span id="updates-badge" class="scmd-badge" hidden>0</span></button>
       </div>
 
       <!-- İçerik -->
       <div id="scmd-content" class="flex-1 overflow-hidden p-3">
-        <div id="tab-browse" class="scmd-panel">
+        <div id="tab-browse" class="scmd-panel hidden">
           <div class="scmd-browse-box">
             <div class="scmd-browse-toolbar">
               <div class="relative flex-1 min-w-[180px]">
@@ -100,23 +100,50 @@
         </div>
 
         <div id="tab-updates" class="scmd-panel hidden">
-          <div class="flex items-center justify-between mb-3 shrink-0">
-            <div>
-              <h2 class="text-xs font-mono font-bold uppercase tracking-widest text-slate-400" data-i18n="scmd_tab_updates">GÜNCELLEMELER</h2>
-              <p class="text-[10px] text-slate-500 mt-1" data-i18n="scmd_updates_hint">Kurulu modların atölyedeki en son sürümünü yeniden indirir.</p>
-            </div>
-            <button id="btn-update-all" class="px-4 py-2 bg-rust/80 border border-rust/50 text-[10px] font-mono font-bold hover:bg-rust rounded transition-colors text-white" data-i18n="scmd_update_all">TÜMÜNÜ GÜNCELLE</button>
+          <div class="lib-bar">
+            <input id="updates-search" type="search" class="lib-search" data-i18n="updates_search_placeholder" autocomplete="off" />
+            <span id="updates-status" class="lib-count"></span>
+            <button id="btn-check-updates" type="button" class="lib-act" data-i18n="updates_check">DENETLE</button>
+            <button id="btn-update-all" type="button" class="lib-act is-primary" data-i18n="scmd_update_all">TÜMÜNÜ GÜNCELLE</button>
           </div>
-          <input id="updates-search" data-i18n="updates_search_placeholder" type="text" placeholder="Mod adı, ID veya sürüm ara..." class="w-full bg-slate-900 border border-slate-700/50 px-3 py-2 mb-2 text-[10px] font-mono text-slate-300 placeholder-slate-600 rounded focus:outline-none focus:border-rust shrink-0" />
-          <div id="updates-list" class="flex-1 overflow-y-auto space-y-2"></div>
+          <div id="updates-list" class="lib-list"></div>
         </div>
 
-        <div id="tab-installed" class="scmd-panel hidden">
-          <div class="flex items-center justify-between mb-3 shrink-0">
-            <h2 class="text-xs font-mono font-bold uppercase tracking-widest text-slate-400" data-i18n="scmd_tab_installed">KURULU MODLAR</h2>
-            <button id="btn-resolve-ids" class="px-3 py-2 bg-slate-800 border border-slate-700/50 text-[10px] font-mono hover:bg-slate-700 rounded transition-colors text-slate-400 hover:text-slate-100" data-i18n="scmd_resolve_ids">WORKSHOP ID ÇÖZ</button>
+        <div id="tab-installed" class="scmd-panel">
+          <div class="lib-bar">
+            <input id="lib-search" type="search" class="lib-search" data-i18n="updates_search_placeholder" autocomplete="off" />
+            <select id="lib-filter" class="ws-sel" data-i18n-title="shelf_filter_source_title">
+              <option value="all" data-i18n="lib_filter_all">Tümü</option>
+              <option value="favorite" data-i18n="filter_favorite">Favoriler</option>
+              <option value="outdated" data-i18n="lib_filter_outdated">Güncellemesi olanlar</option>
+              <option value="removed" data-i18n="lib_filter_removed">Atölyeden kalkanlar</option>
+              <option value="duplicate" data-i18n="lib_filter_duplicate">Kopyalar</option>
+              <option value="broken" data-i18n="lib_filter_broken">Bozuk</option>
+              <option value="workshop" data-i18n="lib_filter_workshop">Atölye</option>
+              <option value="local" data-i18n="lib_filter_local">Yerel</option>
+            </select>
+            <select id="lib-sort" class="ws-sel" data-i18n-title="shelf_sort_title">
+              <option value="name" data-i18n="shelf_sort_name">Ad A-Z</option>
+              <option value="favorite" data-i18n="sort_favorite">Favoriler önce</option>
+              <option value="author" data-i18n="shelf_sort_author">Yazar A-Z</option>
+              <option value="size" data-i18n="lib_sort_size">Boyut</option>
+              <option value="newest" data-i18n="lib_sort_newest">En yeni</option>
+            </select>
+            <button id="lib-all" type="button" class="lib-act" data-i18n="lib_all">HEPSİNİ SEÇ</button>
+            <button id="lib-add-files" type="button" class="lib-act" data-i18n="lib_add_files">ZIP EKLE</button>
+            <button id="lib-add-folder" type="button" class="lib-act" data-i18n="lib_add_folder">KLASÖR EKLE</button>
+            <span id="lib-count" class="lib-count"></span>
           </div>
-          <div id="installed-list" class="flex-1 overflow-y-auto space-y-2"></div>
+          <div id="lib-selection" class="lib-selection is-empty">
+            <span id="lib-selected" class="lib-selected"></span>
+            <button id="lib-activate" type="button" class="lib-act" data-i18n="lib_activate">LİSTEYE EKLE</button>
+            <button id="lib-favorite" type="button" class="lib-act" data-i18n="favorite_add">FAVORİ</button>
+            <button id="lib-update" type="button" class="lib-act" data-i18n="scmd_update">GÜNCELLE</button>
+            <button id="lib-group" type="button" class="lib-act" data-i18n="lib_group">GRUPLA</button>
+            <button id="lib-export" type="button" class="lib-act" data-i18n="lib_export">PAKETLE</button>
+            <button id="lib-delete" type="button" class="lib-act is-danger" data-i18n="lib_delete">SİL</button>
+          </div>
+          <div id="lib-list" class="lib-list" role="listbox" aria-multiselectable="true"></div>
         </div>
       </div>
 
