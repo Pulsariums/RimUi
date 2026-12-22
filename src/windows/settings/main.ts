@@ -544,7 +544,7 @@ class SettingsApp {
       try {
         if (pending) {
           status.textContent = i18n.t("update_installing");
-          await installUpdate(pending);
+          if ((await installUpdate()) === "page") status.textContent = i18n.t("update_page_opened");
           return;
         }
         status.textContent = i18n.t("update_checking");

@@ -512,5 +512,6 @@
   "update_available": "Yeni sürüm hazır: v{v}",
   "update_install": "KUR VE YENİDEN BAŞLAT",
   "update_installing": "İndiriliyor ve kuruluyor…",
+  "update_page_opened": "İndirme sayfası tarayıcıda açıldı.",
   "update_failed": "Güncelleme başarısız"
 }

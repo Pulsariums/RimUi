@@ -512,5 +512,6 @@
   "update_available": "Neue Version verfügbar: v{v}",
   "update_install": "INSTALLIEREN UND NEU STARTEN",
   "update_installing": "Wird heruntergeladen und installiert…",
+  "update_page_opened": "Die Download-Seite wurde im Browser geöffnet.",
   "update_failed": "Update fehlgeschlagen"
 }
