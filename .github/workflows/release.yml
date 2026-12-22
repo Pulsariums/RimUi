@@ -28,6 +28,13 @@ jobs:
         with:
           tagName: v__VERSION__
           releaseName: RimUI v__VERSION__
+          releaseBody: |
+            **English:** Download the portable ZIP, extract it and run `RimUI.exe`.
+            **Türkçe:** Portable ZIP'i indir, aç ve `RimUI.exe` dosyasını çalıştır.
+            **Русский:** Скачайте портативный ZIP, распакуйте и запустите `RimUI.exe`.
+            **Deutsch:** Lade das portable ZIP, entpacke es und starte `RimUI.exe`.
+            **Français:** Téléchargez le ZIP portable, extrayez-le et lancez `RimUI.exe`.
+            **Español:** Descarga el ZIP portátil, extráelo y ejecuta `RimUI.exe`.
           includeUpdaterJson: true
           args: ${{ env.HAS_KEY == 'true' && '--config ''{"bundle":{"createUpdaterArtifacts":true}}''' || '' }}
       - name: Portable ZIP
