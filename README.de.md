@@ -28,7 +28,7 @@ RimUI sucht beim Start und unter Einstellungen → Über nach neuen Versionen. D
 
 - **Zwei Regale** — Bibliothek (passiv) ↔ aktive Ladereihenfolge; Drag & Drop mit orangefarbener Einfügemarkierung.
 - **Suche und Filter** — Volltextsuche, Quellenfilter (Alle / Workshop / Lokal / Extern / DLC / Defekt), RimWorld-Versionsfilter sowie Sortierung nach Ladereihenfolge, Name, Autor, letzter Änderung oder Abhängigkeitsanzahl.
-- **Profile (Presets)** — erstellen, speichern, anwenden, duplizieren, umbenennen, löschen; die Arbeitskopie bleibt von Default getrennt; Import/Export als RimSort `.rmod`, RimPy `.json`, `ModsConfig.xml` oder `.txt`.
+- **Profile (Presets)** — erstellen, speichern, anwenden, duplizieren, umbenennen, löschen; die Arbeitskopie bleibt von Default getrennt; Import/Export als `.rimui` (groups + mod files), `.rml`, `ModsConfig.xml`, `.txt`.
 - **Sortierung nach Regeln** — Mod-Regeln (`About.xml`), RimSort-Community-Regeln und Abhängigkeiten in einem Graphen; eine korrekte Liste bleibt unverändert.
 - **Speichern und Starten** — Default ist die Liste des Spiels und ändert sich nur beim Speichern; Presets speichern sich selbst. Presets lassen sich frei anordnen; die Ladereihenfolge des Spiels wird getrennt berechnet. Starten speichert und öffnet das Spiel.
 - **Fehlerberichte** — liest RimWorld-Protokolle, nennt verantwortliche Mods und erklärt das Problem.

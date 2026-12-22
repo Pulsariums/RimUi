@@ -26,12 +26,26 @@ pub struct LibraryItem {
     pub problem: String,
 }
 
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 pub struct PackPreset {
     pub name: String,
     pub mods: Vec<String>,
     #[serde(default)]
     pub groups: Vec<PackGroup>,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub game_version: String,
+    /// Paket kimliği → ad ve Atölye kimliği: alan kişi eksik modları buradan indirir.
+    #[serde(default)]
+    pub info: HashMap<String, PackInfo>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(default)]
+pub struct PackInfo {
+    pub name: String,
+    pub workshop_id: String,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -295,7 +309,7 @@ pub fn import(
         let temp = mods_dir.join(format!(".rimui-zip-{}", std::process::id()));
         let (roots, from_zip) = if path.is_dir() {
             (mod_roots(path, 2), false)
-        } else if extension == "zip" {
+        } else if extension == "zip" || extension == "rimui" {
             let _ = std::fs::remove_dir_all(&temp);
             match std::fs::create_dir_all(&temp).map_err(|e| e.to_string()).and_then(|()| unzip(path, &temp)) {
                 Ok(preset) => report.preset = preset.or(report.preset.take()),
@@ -308,13 +322,14 @@ pub fn import(
             (mod_roots(&temp, 3), true)
         } else {
             let status = match extension.as_str() {
-                "xml" | "rws" | "rmod" | "json" | "txt" => ImportStatus::List,
+                "rml" | "xml" | "rws" | "rmod" | "json" | "txt" => ImportStatus::List,
                 _ => ImportStatus::Unsupported,
             };
             add(folder_name(path), status, String::new());
             continue;
         };
-        if roots.is_empty() {
+        // Yalnız liste taşıyan .rimui dosyasında mod klasörü olmaması hata değildir.
+        if roots.is_empty() && !(from_zip && report.preset.is_some()) {
             add(folder_name(path), ImportStatus::NotAMod, String::new());
         }
         for root in roots {
@@ -398,6 +413,47 @@ async fn blocking<T: Send + 'static>(work: impl FnOnce() -> Result<T, String> + 
 #[tauri::command]
 pub async fn library_list(mods_dir: String) -> Result<Vec<LibraryItem>, String> {
     blocking(move || list(Path::new(&mods_dir))).await
+}
+
+/// Mod listesi dosyasının metni. `.rimui` içinden yalnız liste, oyun kaydından yalnız başlık okunur
+/// (kayıt yüzlerce MB olabilir, mod listesi başındadır).
+pub fn read_list(path: &Path) -> Result<String, String> {
+    let fail = |e: &dyn std::fmt::Display| format!("{}: {e}", path.display());
+    let extension = path.extension().unwrap_or_default().to_string_lossy().to_lowercase();
+    let mut text = String::new();
+    if extension == "rimui" || extension == "zip" {
+        let mut zip = zip::ZipArchive::new(File::open(path).map_err(|e| fail(&e))?).map_err(|e| fail(&e))?;
+        let entry = zip.by_name(PRESET_FILE).map_err(|e| fail(&e))?;
+        entry.take(4 * 1024 * 1024).read_to_string(&mut text).map_err(|e| fail(&e))?;
+        return Ok(text);
+    }
+    let mut bytes = Vec::new();
+    File::open(path).and_then(|f| f.take(8 * 1024 * 1024).read_to_end(&mut bytes)).map_err(|e| fail(&e))?;
+    text = String::from_utf8_lossy(&bytes).into_owned();
+    if extension == "rws" {
+        let end = text.find("</meta>").ok_or_else(|| fail(&"kayıtta mod listesi yok"))?;
+        text.truncate(end);
+    }
+    Ok(text)
+}
+
+#[tauri::command]
+pub async fn read_mod_list(path: String) -> Result<String, String> {
+    blocking(move || read_list(Path::new(&path))).await
+}
+
+/// Kaydetme penceresinde seçilen yere mod listesi yazar.
+#[tauri::command]
+pub async fn export_text_file(path: String, content: String) -> Result<(), String> {
+    blocking(move || {
+        let target = Path::new(&path);
+        let extension = target.extension().unwrap_or_default().to_string_lossy().to_lowercase();
+        if !target.is_absolute() || !["rml", "xml", "txt"].contains(&extension.as_str()) {
+            return Err(format!("Geçersiz dosya adı: {path}"));
+        }
+        std::fs::write(target, content).map_err(|e| format!("{path}: {e}"))
+    })
+    .await
 }
 
 /// Klasör boyutları ayrı istenir: büyük kütüphanede uzun sürer, listeyi bekletmez.
@@ -507,6 +563,22 @@ mod tests {
     }
 
     #[test]
+    fn list_only_pack_and_save_header_are_readable() {
+        let d = temp("rimui");
+        let preset = PackPreset { name: "P".into(), mods: vec!["a.a".into()], description: "d".into(), ..Default::default() };
+        let file = d.join("p.rimui");
+        export(&[], Some(&preset), &file, |_| {}).unwrap();
+        assert_eq!(serde_json::from_str::<PackPreset>(&read_list(&file).unwrap()).unwrap(), preset);
+        let r = import(&d, &[text(file)], false, &remove).unwrap();
+        assert!(r.results.is_empty() && r.preset == Some(preset));
+
+        std::fs::write(d.join("s.rws"), "<savegame><meta><modIds><li>a.a</li></modIds></meta><game><li>x</li></game></savegame>").unwrap();
+        let header = read_list(&d.join("s.rws")).unwrap();
+        assert!(header.contains("a.a") && !header.contains("<game>"));
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
     fn list_shows_duplicates_and_broken_mods() {
         let d = temp("list");
         make_mod(&d, "1", "a.a", "");
@@ -549,7 +621,7 @@ mod tests {
     fn pack_round_trip_keeps_mods_and_preset() {
         let (d, e) = (temp("pack"), temp("pack_out"));
         let folders = [make_mod(&d, "1", "a.a", "x"), make_mod(&d, "2", "b.b", "y")];
-        let preset = PackPreset { name: "Paket".into(), mods: vec!["b.b".into(), "a.a".into()], groups: vec![PackGroup { name: "G".into(), mods: vec!["a.a".into()] }] };
+        let preset = PackPreset { name: "Paket".into(), mods: vec!["b.b".into(), "a.a".into()], groups: vec![PackGroup { name: "G".into(), mods: vec!["a.a".into()] }], ..Default::default() };
         let target = e.join("paket.zip");
         let mut last = 0;
         export(&folders, Some(&preset), &target, |p| last = p).unwrap();

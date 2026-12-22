@@ -1143,13 +1143,41 @@ export class ModList {
     for (const m of shelfMods) shelfModById.set(normalizeModId(m.package_id), m);
 
     let renderedGroupCount = 0;
-    // Oyunun sırası gösterilirken gruplar modları yerinden oynatmaz; grup kartın etiketinde kalır.
+    // Oyunun sırası gösterilirken gruplar modları yerinden oynatmaz. Üyeleri zaten art arda duran
+    // grubun başlığı yerinde gösterilir (DLC'ler gibi); dağınık grup kartın etiketinde kalır.
     const sort = modStore.getShelfSort(targetActive);
     const showsGameOrder = targetActive
       && (sort === "game" || (sort === "load" && profileStore.getActiveProfile()?.isDefault === true));
-    if (showsGameOrder) groupedIds.clear();
+    if (showsGameOrder) {
+      const at = new Map(shelfMods.map((m, i) => [normalizeModId(m.package_id), i]));
+      const starts = new Map<number, ModGroup>();
+      const runs = new Map<string, ModGroup>();
+      for (const group of groups) {
+        const members = group.modIds.map(normalizeModId).filter(id => modToGroup.get(id) === group && at.has(id));
+        const places = members.map(id => at.get(id)!);
+        const first = Math.min(...places);
+        if (members.length < 2 || Math.max(...places) - first !== members.length - 1) continue;
+        starts.set(first, group);
+        members.forEach(id => runs.set(id, group));
+      }
+      shelfMods.forEach((m, i) => {
+        const group = starts.get(i);
+        if (group) {
+          const count = [...runs.values()].filter(g => g === group).length;
+          orderedElements.push({ type: 'group', id: group.id, el: this.groupHeader(group, targetActive, count) });
+        }
+        const id = normalizeModId(m.package_id);
+        const run = runs.get(id);
+        if (run && !this.isExpanded(run, targetActive)) return;
+        const el = this.getOrCreateModElement(m, targetActive, groupNameById);
+        el.classList.toggle('is-in-run', !!run);
+        orderedElements.push({ type: 'mod', id, el });
+      });
+      this.syncDOM(container, orderedElements);
+      return;
+    }
 
-    (showsGameOrder ? [] : groups).forEach(group => {
+    groups.forEach(group => {
       // Bu gruba ait VE bu rafta görünen modlar
       const groupMods: ModMetadata[] = [];
       for (const rawId of group.modIds) {
@@ -1163,28 +1191,8 @@ export class ModList {
       }
       renderedGroupCount++;
 
-      // Sistem gruplarında aç-kapa durumu raf başınadır (aktif/kütüphane ayrı)
-      const expanded = group.isSystem === true
-        ? modStore.isGroupExpanded(group.id, targetActive)
-        : group.expanded;
-
-      // Grup header elementi — önbellek anahtarı raf + grup kimliği.
-      // Aynı grup iki rafta iki ayrı başlık öğesi üretir.
-      const headerKey = `${targetActive ? 'active' : 'library'}:${group.id}`;
-      let groupEl = this.groupHeaderElements.get(headerKey);
-      if (!groupEl) {
-        groupEl = this.createGroupHeaderElement(group, targetActive, expanded);
-        this.groupHeaderElements.set(headerKey, groupEl);
-      } else {
-        // Cache'ten alınan header'ın chevron yönünü güncelle
-        const arrow = groupEl.querySelector(".group-arrow") as SVGElement | null;
-        if (arrow) {
-          arrow.classList.toggle("group-arrow-open", expanded);
-        }
-      }
-      // Sayaç raf başına görünen mod sayısını gösterir (kütüphanede 3, aktif rafta 1)
-      const countEl = groupEl.querySelector(".group-count") as HTMLElement | null;
-      if (countEl) countEl.textContent = String(groupMods.length);
+      const expanded = this.isExpanded(group, targetActive);
+      const groupEl = this.groupHeader(group, targetActive, groupMods.length);
       orderedElements.push({ type: 'group', id: group.id, el: groupEl });
 
       // Grup içi modlar (genişletilmişse) — sıra içeride korunur (zaten getModsForShelf ile sıralı)
@@ -1202,6 +1210,7 @@ export class ModList {
         groupMods.forEach(m => {
           const modId = normalizeModId(m.package_id);
           const modEl = this.getOrCreateModElement(m, targetActive, groupNameById);
+          modEl.classList.remove('is-in-run');
           orderedElements.push({ type: 'mod', id: modId, el: modEl });
           groupedIds.add(modId);
         });
@@ -1226,6 +1235,7 @@ export class ModList {
 
     ungroupedMods.forEach(m => {
       const modEl = this.getOrCreateModElement(m, targetActive, groupNameById);
+      modEl.classList.remove('is-in-run');
       orderedElements.push({ type: 'mod', id: normalizeModId(m.package_id), el: modEl });
     });
 
@@ -1389,6 +1399,26 @@ export class ModList {
     const toolbarDiv = document.createElement('div');
     toolbarDiv.className = 'shelf-toolbar flex items-center gap-2 px-3 py-2 mb-1 bg-slate-900 border-l-2 border-rust';
     return toolbarDiv;
+  }
+
+  /** Sistem gruplarında aç-kapa durumu raf başınadır. */
+  private isExpanded(group: ModGroup, targetActive: boolean): boolean {
+    return group.isSystem === true ? modStore.isGroupExpanded(group.id, targetActive) : group.expanded;
+  }
+
+  /** Raf başına bir başlık öğesi; ok yönü ve o rafta görünen mod sayısı güncellenir. */
+  private groupHeader(group: ModGroup, targetActive: boolean, count: number): HTMLElement {
+    const expanded = this.isExpanded(group, targetActive);
+    const key = `${targetActive ? 'active' : 'library'}:${group.id}`;
+    let el = this.groupHeaderElements.get(key);
+    if (!el) {
+      el = this.createGroupHeaderElement(group, targetActive, expanded);
+      this.groupHeaderElements.set(key, el);
+    }
+    el.querySelector('.group-arrow')?.classList.toggle('group-arrow-open', expanded);
+    const counter = el.querySelector<HTMLElement>('.group-count');
+    if (counter) counter.textContent = String(count);
+    return el;
   }
 
   private createGroupHeaderElement(group: ModGroup, targetActive: boolean, expanded: boolean): HTMLElement {

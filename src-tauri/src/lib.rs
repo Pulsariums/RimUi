@@ -360,6 +360,8 @@ pub fn run() {
             translate_text,
             launch_game,
             library::library_list,
+            library::read_mod_list,
+            library::export_text_file,
             library::library_sizes,
             library::library_import,
             library::library_export,

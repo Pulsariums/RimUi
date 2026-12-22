@@ -143,6 +143,15 @@ export class ModService {
     return safeInvoke<SteamNativeStatus>("steam_native_status");
   }
 
+  /** Mod listesi dosyası; `.rimui` içinden yalnız liste, oyun kaydından yalnız başlık okunur. */
+  static async readModList(path: string): Promise<string> {
+    return invoke<string>("read_mod_list", { path });
+  }
+
+  static async exportTextFile(path: string, content: string): Promise<void> {
+    return invoke<void>("export_text_file", { path, content });
+  }
+
   /** Steam client üzerinden workshop indirme (kullanıcının açık oturumuyla). */
   static async steamDownloadMod(modId: string): Promise<void> {
     const { rimworld_mods_path } = settingsStore.getSettings();

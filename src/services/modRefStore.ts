@@ -46,6 +46,15 @@ class ModRefStore {
     };
   }
 
+  /** Dışarıdan gelen paketin bildirdiği ad ve Atölye kimliği; bilinen kayıt ezilmez. */
+  public addFromPack(info: Record<string, { name: string; workshop_id: string }>): void {
+    for (const [rawId, { name, workshop_id }] of Object.entries(info)) {
+      const id = normalizeModId(rawId);
+      this.refs[id] ??= { name: name || id, ...(/^\d+$/.test(workshop_id) ? { workshop_id } : {}) };
+    }
+    this.persist();
+  }
+
   /** Yalnız aktif modlar için tek localStorage yazımı. */
   public saveMany(mods: ModMetadata[]): void {
     for (const mod of mods) this.saveFromMod(mod);

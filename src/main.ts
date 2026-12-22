@@ -16,17 +16,17 @@ import { gameVersion, needsNewerGame, newestVersion } from "./services/gameVersi
 import { approveDownloads } from "./ui/downloadGuard";
 import { toggleHistoryMenu } from "./ui/historyMenu";
 import { workshopStatus } from "./components/mod-list/workshopStatus";
-import { setupModDrop } from "./ui/importMods";
-import { LibraryService, openModPage, type PackPreset } from "./services/libraryService";
+import { showExportDialog } from "./ui/exportDialog";
+import { importMods, setupModDrop } from "./ui/importMods";
+import { openModPage, type PackPreset } from "./services/libraryService";
 import { confirmAction } from "./components/shared/ConfirmModal";
 import { enhanceSelects } from "./ui/select";
 import { windowManager } from "./services/windowManager";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { invoke } from "@tauri-apps/api/core";
 import { emit, listen } from "@tauri-apps/api/event";
-import { open, save } from "@tauri-apps/plugin-dialog";
-import { revealItemInDir } from "@tauri-apps/plugin-opener";
-import { buildExportContent, ExportFormat, formatExtension, mergeGroups, packGroups, parseModList, parseModListGroups, type ModListGroup, resolveImportEntries, suggestedFileName } from "./services/modListIO";
+import { open } from "@tauri-apps/plugin-dialog";
+import { mergeGroups, parseModList, parseModListGroups, type ModListGroup, resolveImportEntries } from "./services/modListIO";
 import { diffLists, sameList } from "./utils/listDelta";
 import type { ModsConfig, ModMetadata, ModGroup } from "./types";
 
@@ -38,7 +38,6 @@ class App {
   /** İçe aktarma akışı — modal kapanınca sıfırlanır */
   private importState: { path: string; resolved: string[]; missing: string[]; groups: ModListGroup[] } | null = null;
   /** Dışa aktarma için önbelleklenen ModsConfig.xml (versiyon + expansion bilgisi) */
-  private exportConfig: ModsConfig | null = null;
   /** UYGULA çift tıklama kilidi (IS-27) */
   private applying = false;
   /** Oyunun dosyasında oyunun kendisi var mı? Yoksa liste aynı olsa da yeniden yazılır. */
@@ -568,19 +567,31 @@ class App {
     }
   }
 
+  /**
+   * Mod listesi dosyasını okur. `.rimui` ise eksik modların adı ve bağlantısı kaydedilir,
+   * içinde mod dosyaları varsa onlar da kütüphaneye kurulur.
+   */
+  private async readListFile(path: string): Promise<{ entries: string[]; groups: ModListGroup[] }> {
+    const content = await ModService.readModList(path);
+    const extension = (path.split(".").pop() || "").toLowerCase();
+    if (extension === "rimui") {
+      modRefStore.addFromPack((JSON.parse(content) as PackPreset).info ?? {});
+      await importMods([path], { onAdded: () => this.refreshLibraryQuiet(), onList: () => {}, onPreset: () => {} });
+    }
+    return { entries: parseModList(content, extension), groups: parseModListGroups(content) };
+  }
+
   /** Bırakılan mod listesi dosyasından preset önerir. */
   private async importListFile(path: string): Promise<void> {
     try {
       const file = path.split(/[\\/]/).pop() || path;
-      const extension = (file.split(".").pop() || "").toLowerCase();
-      const content = await ModService.readTextFile(path);
-      const entries = parseModList(content, extension);
+      const { entries, groups } = await this.readListFile(path);
       if (entries.length === 0) {
         Toast.show(i18n.t("preset_import_empty"), "warning");
         return;
       }
       const { resolved, missing } = resolveImportEntries(entries, modStore.getMods());
-      await this.offerPreset({ name: file.replace(/\.[^.]+$/, ""), mods: [...resolved, ...missing], groups: parseModListGroups(content) });
+      await this.offerPreset({ name: file.replace(/\.[^.]+$/, ""), mods: [...resolved, ...missing], groups });
     } catch (err) {
       Toast.show(`${i18n.t("preset_import_read_error")}: ${err}`, "error");
     }
@@ -588,6 +599,7 @@ class App {
 
   /** Dışarıdan gelen mod listesini sorarak yeni preset yapar. */
   private async offerPreset(pack: PackPreset): Promise<void> {
+    modRefStore.addFromPack(pack.info ?? {});
     await this.refreshLibraryQuiet();
     const mods = toModList(pack.mods);
     const missing = mods.filter(id => { const m = modStore.findMod(id); return !m || m.isDead; });
@@ -596,28 +608,9 @@ class App {
     if (!(await confirmAction(i18n.t("pack_create_title").replace("{name}", pack.name), i18n.t("pack_create"), lines))) return;
     let name = pack.name;
     for (let i = 2; profileStore.getProfileNames().includes(name); i++) name = `${pack.name} (${i})`;
-    if (!profileStore.addProfile(name, mods, mergeGroups([], pack.groups), "", missing, missing.length > 0 ? "has_kayip" : "normal")) return;
+    if (!profileStore.addProfile(name, mods, mergeGroups([], pack.groups), pack.description ?? "", missing, missing.length > 0 ? "has_kayip" : "normal")) return;
     this.switchToProfile(name);
     Toast.show(i18n.t("toast_preset_created").replace("{name}", name), "success");
-  }
-
-  /** Preset'i modlarıyla birlikte tek ZIP yapar; açan kişide hem modlar hem liste kurulur. */
-  private async exportPack(presetName: string): Promise<void> {
-    const profile = profileStore.getProfiles().find(p => p.name === presetName);
-    if (!profile) return;
-    const mods = profile.active_mods.map(id => modStore.findMod(id)).filter((m): m is ModMetadata => !!m);
-    // DLC'ler satın alınır, paketlenmez.
-    const folders = mods.filter(m => !m.isDlc && !m.isDead && m.dir_path).map(m => m.dir_path);
-    const target = await save({ defaultPath: `${presetName.replace(/[\\/:*?"<>|]/g, " ").trim()}.zip`, filters: [{ name: "ZIP", extensions: ["zip"] }] });
-    if (!target) return;
-    Toast.show(i18n.t("pack_working"), "info");
-    try {
-      await LibraryService.export(folders, target, { name: presetName, mods: profile.active_mods, groups: packGroups(profile.groups) });
-      Toast.show(i18n.t("lib_exported").replace("{n}", String(folders.length)), "success");
-      void revealItemInDir(target).catch(() => {});
-    } catch (err) {
-      Toast.show(`${i18n.t("lib_export_failed")}: ${err}`, "error");
-    }
   }
 
   /** Bütün presetler tek listede: çok sayıda preset adıyla aranıp seçilir. */
@@ -1217,17 +1210,7 @@ class App {
       }
     );
 
-    const packItem = this.menuItem(
-      '<svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9"/></svg>',
-      i18n.t("menu_export_pack"),
-      () => {
-        menu.remove();
-        void this.exportPack(presetName);
-      }
-    );
-
     menu.appendChild(exportItem);
-    menu.appendChild(packItem);
     menu.appendChild(importItem);
 
     // IS-42: Default pakette yeniden adlandırma gizli.
@@ -1295,129 +1278,18 @@ class App {
     return item;
   }
 
-  /** Dışa aktarma modalı — format seç + kaydet (plugin-dialog save + Rust yazma) */
-  private async showExportModal(profileName: string) {
-    const presetName = profileName;
+  /** Dosyayı okuyan program sıraya uyar: preset'in düzeni değil, oyun sırası yazılır. */
+  private async showExportModal(profileName: string): Promise<void> {
     const profile = profileStore.getProfiles().find(p => p.name === profileName);
     if (!profile) return;
-
-    // ModsConfig.xml formatı için mevcut versiyon/expansion bilgisini önbellekle
-    try {
-      const s = settingsStore.getSettings();
-      if (s.rimworld_config_path) {
-        this.exportConfig = await ModService.readModsConfig(s.rimworld_config_path);
-      }
-    } catch { /* yok say — varsayılan expansion listesi kullanılır */ }
-
-    const modCount = (profile.active_mods || []).length;
-    const overlay = document.createElement("div");
-    overlay.className = "industrial-popup-overlay";
-    overlay.innerHTML = `
-      <div class="industrial-popup w-[480px] max-w-[calc(100vw-48px)]" role="dialog" aria-modal="true">
-        <h3>${i18n.t('preset_export_title')}</h3>
-        <p id="export-subtitle" class="text-[11px] font-mono text-slate-400 mb-3"></p>
-        <div class="preset-modal-options">
-          <label class="preset-modal-radio">
-            <input type="radio" name="export-format" value="modsconfig" checked />
-            <span>
-              <span class="preset-radio-title">ModsConfig.xml</span>
-              <span class="preset-radio-sub">${i18n.t('preset_export_modsconfig_sub')}</span>
-            </span>
-          </label>
-          <label class="preset-modal-radio">
-            <input type="radio" name="export-format" value="rimsort" />
-            <span>
-              <span class="preset-radio-title">RimSort (.rmod)</span>
-              <span class="preset-radio-sub">${i18n.t('preset_export_rimsort_sub')}</span>
-            </span>
-          </label>
-          <label class="preset-modal-radio">
-            <input type="radio" name="export-format" value="rimpy" />
-            <span>
-              <span class="preset-radio-title">RimPy (.json)</span>
-              <span class="preset-radio-sub">${i18n.t('preset_export_rimpy_sub')}</span>
-            </span>
-          </label>
-          <label class="preset-modal-radio">
-            <input type="radio" name="export-format" value="txt" />
-            <span>
-              <span class="preset-radio-title">Plain Text (.txt)</span>
-              <span class="preset-radio-sub">${i18n.t('preset_export_txt_sub')}</span>
-            </span>
-          </label>
-        </div>
-        <div id="export-status" class="hidden text-xs font-mono mt-3 break-all"></div>
-        <div class="industrial-popup-actions">
-          <button type="button" class="btn-cancel" id="export-cancel">${i18n.t('popup_cancel')}</button>
-          <button type="button" class="btn-cancel hidden" id="export-reveal">${i18n.t('export_reveal')}</button>
-          <button type="button" class="btn-confirm" id="export-confirm">${i18n.t('preset_export')}</button>
-        </div>
-      </div>`;
-    document.body.appendChild(overlay);
-
-    const subtitle = overlay.querySelector("#export-subtitle") as HTMLElement | null;
-    if (subtitle) subtitle.textContent = `${presetName} — ${modCount} ${i18n.t('consistency_mods')}`;
-
-    const statusEl = overlay.querySelector("#export-status") as HTMLElement;
-    const confirmBtn = overlay.querySelector("#export-confirm") as HTMLButtonElement;
-    const revealBtn = overlay.querySelector("#export-reveal") as HTMLButtonElement;
-    let exportedPath: string | null = null;
-
-    const close = () => overlay.remove();
-    const setStatus = (message: string, kind: "error" | "success") => {
-      statusEl.textContent = message;
-      statusEl.className = `text-xs font-mono mt-3 break-all ${kind === "error" ? "text-red-400" : "text-emerald-400"}`;
-    };
-
-    overlay.querySelector("#export-cancel")?.addEventListener("click", close);
-
-    revealBtn.addEventListener("click", () => {
-      if (!exportedPath) return;
-      void revealItemInDir(exportedPath).catch((err) => {
-        Toast.show(i18n.t("toast_folder_open_failed") + " " + err, "error");
-      });
-    });
-
-    // IS-44: modal yazma başarılı olana kadar KAPANMAZ; hata modal içinde gösterilir.
-    confirmBtn.addEventListener("click", async () => {
-      if (exportedPath) {
-        close();
-        return;
-      }
-      const fmt = (overlay.querySelector('input[name="export-format"]:checked') as HTMLInputElement)?.value as ExportFormat || "txt";
-      confirmBtn.disabled = true;
-      const previousLabel = confirmBtn.textContent;
-      confirmBtn.textContent = i18n.t("btn_writing");
-      try {
-        // Dosyayı okuyan program sıraya uyar: preset'in düzeni değil, oyun sırası yazılır.
-        const ids = [...(profile.active_mods || [])];
-        const order = profile.isDefault
-          ? ids
-          : (await ModService.sortModsRimworld(ids.sort(), id => modStore.findMod(id))).order;
-        const content = buildExportContent({ ...profile, active_mods: await ModService.withCore(order, id => modStore.findMod(id)) }, fmt, this.exportConfig || undefined);
-        const path = await save({
-          defaultPath: suggestedFileName(profile.name, fmt),
-          filters: [{ name: fmt.toUpperCase(), extensions: [formatExtension(fmt)] }]
-        });
-        if (!path) {
-          // Kaydetme dialogu iptal edildi: modal ve seçili format korunur.
-          confirmBtn.disabled = false;
-          confirmBtn.textContent = previousLabel;
-          return;
-        }
-        await ModService.writeTextFile(path, content);
-        exportedPath = path;
-        setStatus(i18n.t("export_saved") + " " + path, "success");
-        revealBtn.classList.remove("hidden");
-        confirmBtn.disabled = false;
-        confirmBtn.textContent = i18n.t("btn_close");
-        Toast.show(i18n.t('toast_preset_exported').replace('{name}', presetName), "success");
-      } catch (err: any) {
-        setStatus(`${i18n.t('toast_export_failed')}: ${err?.message || err}`, "error");
-        confirmBtn.disabled = false;
-        confirmBtn.textContent = i18n.t("btn_retry");
-      }
-    });
+    const path = settingsStore.getSettings().rimworld_config_path;
+    const config = path ? await ModService.readModsConfig(path).catch(() => undefined) : undefined;
+    const find = (id: string) => modStore.findMod(id);
+    await showExportDialog(profile, async () => {
+      const ids = [...profile.active_mods];
+      const order = profile.isDefault ? ids : (await ModService.sortModsRimworld(ids.sort(), find)).order;
+      return ModService.withCore(order, find);
+    }, config);
   }
 
   /**
@@ -1634,18 +1506,16 @@ class App {
       try {
         const file = await open({
           multiple: false,
-          filters: [{ name: i18n.t('preset_import_filter'), extensions: ["rws", "rmod", "json", "txt", "xml"] }]
+          filters: [{ name: i18n.t('preset_import_filter'), extensions: ["rimui", "rml", "xml", "rws", "txt", "json", "rmod"] }]
         });
         if (typeof file !== "string") return;
-        const content = await ModService.readTextFile(file);
-        const ext = (file.split(".").pop() || "").toLowerCase();
-        const entries = parseModList(content, ext);
+        const { entries, groups } = await this.readListFile(file);
         if (entries.length === 0) {
           Toast.show(i18n.t('preset_import_empty'), "warning");
           return;
         }
         const { resolved, missing } = resolveImportEntries(entries, modStore.getMods());
-        this.importState = { path: file, resolved, missing, groups: parseModListGroups(content) };
+        this.importState = { path: file, resolved, missing, groups };
         const info = overlay.querySelector("#preset-modal-import-info") as HTMLElement | null;
         if (info) {
           // Dosya adı kullanıcı/OS kaynaklı olabilir — HTML olarak yorumlanmaz.
@@ -2599,7 +2469,7 @@ class App {
     try {
       file = await open({
         multiple: false,
-        filters: [{ name: i18n.t('preset_import_filter'), extensions: ["rws", "rmod", "json", "txt", "xml"] }]
+        filters: [{ name: i18n.t('preset_import_filter'), extensions: ["rimui", "rml", "xml", "rws", "txt", "json", "rmod"] }]
       });
     } catch (err: any) {
       Toast.show(`${i18n.t('preset_import_read_error')}: ${err?.message || err}`, "error");
@@ -2608,9 +2478,7 @@ class App {
     if (typeof file !== "string") return;
 
     try {
-      const content = await ModService.readTextFile(file);
-      const ext = (file.split(".").pop() || "").toLowerCase();
-      const entries = parseModList(content, ext);
+      const { entries, groups } = await this.readListFile(file);
       if (entries.length === 0) {
         Toast.show(i18n.t('preset_import_empty'), "warning");
         return;
@@ -2636,7 +2504,7 @@ class App {
         health,
         historyType: "import"
       });
-      profileStore.saveGroupsToProfile(presetName, mergeGroups(profile.groups ?? [], parseModListGroups(content)));
+      profileStore.saveGroupsToProfile(presetName, mergeGroups(profile.groups ?? [], groups));
 
       if (profileStore.getSelectedName() === presetName) {
         const fresh = profileStore.getProfiles().find(p => p.name === presetName);

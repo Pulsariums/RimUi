@@ -28,7 +28,7 @@ RimUI checks for a new release on startup and under Settings → About. **Instal
 
 - **Two shelves** — Library (passive) ↔ active load order; drag and drop with an orange insertion marker.
 - **Search and filters** — full-text search, source filter (All / Workshop / Local / External / DLC / Dead), RimWorld version filter, and sorting by load order, name, author, last modified or dependency count.
-- **Profiles (presets)** — create, save, apply, duplicate, rename, delete; the working copy stays separate from Default; import/export as RimSort `.rmod`, RimPy `.json`, `ModsConfig.xml` or `.txt`.
+- **Profiles (presets)** — create, save, apply, duplicate, rename, delete; the working copy stays separate from Default; import/export as `.rimui` (groups + mod files), `.rml`, `ModsConfig.xml`, `.txt`.
 - **Dependency-aware sorting** — mod rules (`About.xml`), RimSort community rules and dependencies in one graph; a correct list is left unchanged and conflicting rules are skipped.
 - **Save and Launch** — Default is the game's own list and changes only when you save; presets save every change by themselves. You can arrange a preset however you like: the game's load order is computed separately. Launch saves and starts the game.
 - **Error reports** — reads RimWorld's logs, names the responsible mods and explains each problem.

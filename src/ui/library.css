@@ -410,3 +410,19 @@ select[data-ui-select] { display: none; }
 .detail-btn-update:hover:not(:disabled) { background: var(--color-rust); color: #fff; }
 .detail-btn-update:disabled { opacity: 0.6; cursor: default; }
 .detail-btn-update svg { width: 14px; height: 14px; }
+
+/* Oyun sırasında art arda duran grup: üyeler içeriden başlar, sonraki modla karışmaz. */
+.mod-card.is-in-run { margin-left: 14px; }
+
+/* Dışa aktarma penceresi */
+.export-format, .export-option { display: flex; gap: 10px; align-items: flex-start; padding: 9px 12px; border: 1px solid var(--color-slate-700); border-radius: 8px; cursor: pointer; }
+.export-formats { display: flex; flex-direction: column; gap: 6px; }
+.export-format:has(input:checked) { border-color: var(--color-rust-light); background: color-mix(in srgb, var(--color-rust) 14%, transparent); }
+.industrial-popup .export-format input, .industrial-popup .export-option input { flex: none; width: 15px; height: 15px; margin: 1px 0 0; padding: 0; accent-color: var(--color-rust); }
+.export-format > span, .export-option > span { flex: 1; min-width: 0; }
+.export-format span { display: flex; flex-direction: column; gap: 2px; font-size: 12px; color: var(--color-slate-100); }
+.export-format small { font-size: 11px; line-height: 1.45; color: var(--color-slate-400); }
+.export-options { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--color-slate-700); }
+.export-option { padding: 7px 12px; font-size: 12px; color: var(--color-slate-200); }
+.export-option.is-off { opacity: 0.5; cursor: default; }
+.export-size { margin: 12px 0 0; font-size: 12px; color: var(--color-slate-300); }

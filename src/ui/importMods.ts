@@ -24,7 +24,7 @@ export async function importMods(sources: string[], handlers: ImportHandlers): P
   }
   importing = true;
   try {
-    Toast.show(i18n.t("import_working"), "info");
+    if (sources.some(s => !/\.(rml|xml|rws|rmod|json|txt)$/i.test(s))) Toast.show(i18n.t("import_working"), "info");
     const first = await LibraryService.import(sources, false);
     let results = first.results;
     const existing = results.filter(r => r.status === "exists");

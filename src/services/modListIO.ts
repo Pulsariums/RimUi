@@ -1,7 +1,8 @@
 import { ModGroup, ModMetadata, ModProfile, ModsConfig } from "../types";
-import { DLC_PACKAGE_IDS, isCoreModId, isDlcModId, normalizeModId, normalizeModIdList } from "../utils/modId";
+import { isCoreModId, isDlcModId, normalizeModId, normalizeModIdList } from "../utils/modId";
 
-export type ExportFormat = "modsconfig" | "rimsort" | "rimpy" | "txt";
+/** `rimui` kendi biçimimizdir. `rml` oyunun mod menüsünün listesidir; RimSort ve RimPy de onu ve ModsConfig.xml'i okur. */
+export type ExportFormat = "rimui" | "rml" | "modsconfig" | "txt";
 
 export interface ImportResolution {
   /** Eşleşen modların package_id'leri (dosya sırası korunur) */
@@ -107,11 +108,14 @@ export function parseModList(content: string, ext: string): string[] {
   const trimmed = (content || "").trim();
   if (!trimmed) return [];
 
-  const isXml = /\.xml$/i.test(ext) || trimmed.startsWith("<?xml") || trimmed.includes("<ModsConfigData");
+  const isXml = /\.xml$/i.test(ext) || trimmed.startsWith("<?xml") || /^<(ModsConfigData|savedModList|savegame)/.test(trimmed);
   const isJson = /\.json$/i.test(ext) || trimmed.startsWith("{") || trimmed.startsWith("[");
 
   // --- ModsConfig.xml / XML ---
   if (isXml) {
+    // .rml listesi ve .rws kaydı: aynı dosyada mod adları ve Steam numaraları da <li> içindedir.
+    const saved = /<modIds[^>]*>([\s\S]*?)<\/modIds>/i.exec(trimmed) ?? /<ids[^>]*>([\s\S]*?)<\/ids>/i.exec(trimmed);
+    if (saved) return extractLiValues(saved[1]);
     return parseModsConfigXml(trimmed).activeMods;
   }
 
@@ -271,99 +275,48 @@ export function resolveImportEntries(entries: string[], allMods: ModMetadata[]):
   return { resolved, missing };
 }
 
-/**
- * Profili seçilen formata göre serileştirir.
- * ModsConfig.xml çıktısında `activeMods` ve `knownExpansions` AYRI bloklar
- * olarak üretilir; DLC kimlikleri aktif bloğa yazılmaz.
- */
-export function buildExportContent(profile: ModProfile, format: ExportFormat, config?: ModsConfig): string {
-  const active = profile.active_mods || [];
+/** `order`: oyunun kendisi dahil yazılacak sıra. DLC'ler ModsConfig'te ayrıca knownExpansions'ta yer alır. */
+export function buildExportContent(
+  profile: ModProfile,
+  order: string[],
+  format: Exclude<ExportFormat, "rimui">,
+  find: (id: string) => ModMetadata | undefined,
+  config?: ModsConfig
+): string {
+  const version = config?.version || "1.6";
+  const list = (tag: string, values: string[], indent: string) =>
+    [`${indent}<${tag}>`, ...values.map((v) => `${indent}  <li>${escapeXml(v)}</li>`), `${indent}</${tag}>`].join("\n");
+  const nameOf = (id: string) => (isCoreModId(id) ? "Core" : find(id)?.name || id);
 
   switch (format) {
-    case "modsconfig": {
-      const activeIds = normalizeModIdList(active);
-      const configuredExpansions = config?.known_expansions?.length
-        ? config.known_expansions
-        : [];
-      // Profilde DLC varsa knownExpansions'a taşı, aktif bloktan çıkar.
-      const activeDlcIds = activeIds.filter((id) => DLC_PACKAGE_IDS.includes(id));
-      const expansions = normalizeModIdList(
-        [...configuredExpansions, ...activeDlcIds].filter((id) => !isCoreModId(id))
-      );
-      const expansionSet = new Set(expansions);
-      const normalActive = activeIds.filter((id) => !expansionSet.has(id));
-
-      const modLines = normalActive.length
-        ? normalActive.map((id) => `      <li>${escapeXml(id)}</li>`).join("\n")
-        : "      <!-- aktif mod yok -->";
-      const expLines = expansions.map((id) => `      <li>${escapeXml(id)}</li>`).join("\n");
+    case "rml":
+      return [
+        '<?xml version="1.0" encoding="utf-8"?>',
+        "<savedModList>",
+        "  <meta>",
+        `    <gameVersion>${escapeXml(version)}</gameVersion>`,
+        list("modIds", order, "    "),
+        list("modSteamIds", order.map((id) => find(id)?.workshop_id || "0"), "    "),
+        list("modNames", order.map(nameOf), "    "),
+        "  </meta>",
+        "  <modList>",
+        list("ids", order, "    "),
+        list("names", order.map(nameOf), "    "),
+        "  </modList>",
+        "</savedModList>",
+        ""
+      ].join("\n");
+    case "modsconfig":
       return [
         '<?xml version="1.0" encoding="utf-8"?>',
         "<ModsConfigData>",
-        `  <version>${escapeXml(config?.version || "1.5.4134")}</version>`,
-        "  <activeMods>",
-        modLines,
-        "  </activeMods>",
-        "  <knownExpansions>",
-        expLines,
-        "  </knownExpansions>",
+        `  <version>${escapeXml(version)}</version>`,
+        list("activeMods", order, "  "),
+        list("knownExpansions", normalizeModIdList([...(config?.known_expansions ?? []), ...order.filter(isDlcModId)]), "  "),
         "</ModsConfigData>",
-        "",
+        ""
       ].join("\n");
-    }
-
-    case "rimsort": {
-      const now = new Date();
-      const date = now.toISOString().replace("T", " ").slice(0, 19);
-      return JSON.stringify(
-        {
-          date,
-          loadOrder: active.map((packageId) => ({ packageId: normalizeModId(packageId), enabled: true })),
-          activeMods: normalizeModIdList(active),
-          inactiveMods: [],
-          customMods: [],
-          name: profile.name,
-          description: profile.description || "",
-          groups: packGroups(profile.groups),
-        },
-        null,
-        2
-      );
-    }
-
-    case "rimpy":
-      return JSON.stringify(normalizeModIdList(active), null, 2);
-
     case "txt":
-    default:
-      return [...normalizeModIdList(active), ""].join("\n");
-  }
-}
-
-/** Seçilen formata göre kayıt diyaloğu için önerilen dosya adı */
-export function suggestedFileName(profileName: string, format: ExportFormat): string {
-  const safe = (profileName || "preset").replace(/[\\/:*?"<>|]/g, "_");
-  switch (format) {
-    case "modsconfig":
-      return "ModsConfig.xml";
-    case "rimsort":
-      return `${safe}.rmod`;
-    case "rimpy":
-      return `${safe}_rimpy.json`;
-    case "txt":
-      return `${safe}.txt`;
-  }
-}
-
-export function formatExtension(format: ExportFormat): string {
-  switch (format) {
-    case "modsconfig":
-      return "xml";
-    case "rimsort":
-      return "rmod";
-    case "rimpy":
-      return "json";
-    case "txt":
-      return "txt";
+      return [`# ${profile.name}`, ...order, ""].join("\n");
   }
 }

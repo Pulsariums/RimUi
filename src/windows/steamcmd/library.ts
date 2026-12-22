@@ -328,7 +328,7 @@ export class LibraryView {
     const picked = await open({
       directory,
       multiple: true,
-      ...(directory ? {} : { filters: [{ name: "ZIP", extensions: ["zip"] }] })
+      ...(directory ? {} : { filters: [{ name: "ZIP", extensions: ["zip", "rimui"] }] })
     });
     if (picked) await importMods([picked].flat(), this.handlers);
   }

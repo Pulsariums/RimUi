@@ -28,7 +28,7 @@ RimUI busca versiones nuevas al iniciar y en Ajustes → Acerca de. La instalaci
 
 - **Dos estantes** — Biblioteca (pasiva) ↔ orden de carga activo; arrastrar y soltar con marcador de inserción naranja.
 - **Búsqueda y filtros** — búsqueda de texto completo, filtro de origen (Todo / Workshop / Local / Externo / DLC / Muerto), filtro de versión de RimWorld y orden por orden de carga, nombre, autor, última modificación o número de dependencias.
-- **Perfiles (presets)** — crear, guardar, aplicar, duplicar, renombrar, eliminar; copia de trabajo separada de Default; importar/exportar RimSort `.rmod`, RimPy `.json`, `ModsConfig.xml` o `.txt`.
+- **Perfiles (presets)** — crear, guardar, aplicar, duplicar, renombrar, eliminar; copia de trabajo separada de Default; importar/exportar `.rimui` (groups + mod files), `.rml`, `ModsConfig.xml`, `.txt`.
 - **Orden por reglas** — reglas de los mods (`About.xml`), reglas comunitarias de RimSort y dependencias en un solo grafo; una lista correcta no cambia.
 - **Guardar e Iniciar** — Default es la lista del juego y solo cambia al guardar; los presets se guardan solos. Un preset se organiza como quieras; el orden de carga del juego se calcula aparte. Iniciar guarda y abre el juego.
 - **Informes de errores** — lee los registros de RimWorld, nombra los mods responsables y explica el problema.

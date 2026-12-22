@@ -23,6 +23,10 @@ export interface PackPreset {
   name: string;
   mods: string[];
   groups: ModListGroup[];
+  description?: string;
+  game_version?: string;
+  /** Paket kimliği → ad ve Atölye kimliği. */
+  info?: Record<string, { name: string; workshop_id: string }>;
 }
 
 export interface ImportResult {
