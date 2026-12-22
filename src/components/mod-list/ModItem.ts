@@ -37,7 +37,7 @@ async function downloadModByReference(mod: ModMetadata): Promise<void> {
     Toast.show(i18n.t("toast_mod_downloading").replace("{name}", mod.name), "info");
     const workshopId = mod.workshop_id ||
       await ModService.workshopResolve(mod.package_id, mod.name);
-    if (!workshopId) throw new Error("Workshop ID bulunamadı");
+    if (!workshopId) throw new Error(i18n.t("error_no_workshop_id"));
     await ModService.downloadMod(workshopId);
     window.dispatchEvent(new CustomEvent("rimui:refresh-library"));
   } catch (err) {
@@ -295,7 +295,7 @@ class ModCardMenu {
       name.className = "flex-1 truncate";
       name.textContent = group.name;
       const check = document.createElement("span");
-      check.className = "text-slate-600 ml-auto";
+      check.className = "text-slate-500 ml-auto";
       check.textContent = isInGroup ? "✓" : "";
 
       groupItem.appendChild(dot);
@@ -588,11 +588,11 @@ export class ModItem {
     const indicator = this.statusIndicator.classList;
     indicator.toggle("bg-rust", isActive);
     indicator.toggle("bg-slate-600", !isActive);
-    indicator.toggle("shadow-[0_0_6px_rgba(179,93,45,0.5)]", isActive);
 
-    const versionText = mod.version && mod.version.trim() ? `v${mod.version}` : "\u2014";
+    const versionText = mod.version && mod.version.trim() ? `v${mod.version}` : "";
     this.metaPackage.textContent = mod.package_id;
     this.metaVersion.textContent = versionText;
+    this.metaVersion.hidden = !versionText;
     this.metaAuthor.textContent = mod.author;
   }
 

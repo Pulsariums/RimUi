@@ -1,0 +1,106 @@
+/* RimUI stil kütüphanesi — üç pencerenin ortak bileşen stilleri. Renkler styles.css @theme'den gelir. */
+
+:root {
+  --ui-radius: 6px;
+  --ui-radius-sm: 4px;
+  --ui-ease: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+select[data-ui-select] { display: none; }
+
+.ui-select {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: 34px;
+  min-width: 0;
+  padding: 0 8px 0 12px;
+  background: var(--color-steel);
+  border: 1px solid var(--color-iron);
+  border-radius: var(--ui-radius);
+  color: var(--color-text-main);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.4;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 120ms, border-color 120ms;
+}
+.ui-select:hover { background: var(--color-iron); }
+.ui-select:focus-visible,
+.ui-select[aria-expanded="true"] { border-color: var(--color-rust); outline: none; }
+.ui-select:disabled { color: var(--color-text-muted); cursor: not-allowed; }
+.ui-select--form { display: flex; width: 100%; max-width: 20rem; font-size: 12px; }
+.ui-select--sm {
+  flex: 1 1 0;
+  gap: 2px;
+  height: 24px;
+  padding: 0 4px 0 6px;
+  border-radius: var(--ui-radius-sm);
+  font-size: 9px;
+}
+
+.ui-select-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ui-select-chevron { flex: none; width: 14px; height: 14px; color: var(--color-text-muted); transition: transform 200ms var(--ui-ease), color 120ms; }
+.ui-select--sm .ui-select-chevron { width: 10px; height: 10px; }
+.ui-select[aria-expanded="true"] .ui-select-chevron { transform: rotate(180deg); color: var(--color-rust-light); }
+
+.ui-select-menu {
+  position: fixed;
+  z-index: 1250;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 4px;
+  background: var(--color-steel);
+  border: 1px solid var(--color-iron);
+  border-radius: var(--ui-radius);
+  box-shadow: 0 8px 20px #000;
+  transform-origin: top;
+  animation: ui-menu-in 180ms var(--ui-ease);
+}
+.ui-select-menu.is-up { transform-origin: bottom; }
+.ui-select-menu.is-closing { opacity: 0; transform: scaleY(0.94); pointer-events: none; transition: opacity 110ms, transform 110ms; }
+
+.ui-select-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 28px;
+  padding: 4px 8px;
+  border-radius: var(--ui-radius-sm);
+  color: var(--color-text-main);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.4;
+  cursor: pointer;
+  animation: ui-item-in 200ms var(--ui-ease) backwards;
+  animation-delay: calc(var(--i) * 14ms);
+}
+.ui-select-item.is-active { background: var(--color-iron); }
+.ui-select-item[aria-selected="true"] { color: var(--color-rust-light); }
+.ui-select-item-text { min-width: 0; overflow-wrap: anywhere; }
+.ui-select-check { flex: none; width: 12px; height: 12px; visibility: hidden; }
+.ui-select-item[aria-selected="true"] .ui-select-check { visibility: visible; }
+
+@keyframes ui-menu-in { from { opacity: 0; transform: scaleY(0.9); } }
+@keyframes ui-item-in { from { opacity: 0; transform: translateY(-4px); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .ui-select-menu, .ui-select-item { animation: none; }
+  .ui-select-chevron, .ui-select-menu.is-closing { transition: none; }
+}
+
+/* Detay panelleri — tek dikey kaydırma, yatay taşma yok: uzun metin kırılır, geniş içerik panele sığar. */
+.detail-body,
+.ws-detail-body { overflow: hidden auto; scrollbar-gutter: stable; }
+#ui-inspector-content,
+.ws-detail-body { overflow-wrap: anywhere; }
+.mod-desc *,
+.ws-desc * { max-width: 100%; }
+.mod-desc pre,
+.ws-desc pre { overflow-x: hidden; overflow-wrap: anywhere; }
+.mod-desc table,
+.ws-desc table { width: 100%; table-layout: fixed; }
+.ws-gallery { flex-wrap: wrap; }

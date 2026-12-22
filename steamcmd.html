@@ -17,13 +17,13 @@
           <span class="pointer-events-none text-[9px] font-mono font-bold tracking-[0.2em] text-rust">RIMUI // STEAMCMD</span>
         </div>
         <div class="flex items-center space-x-1 px-3 shrink-0">
-          <button id="btn-window-min" class="p-1 text-slate-600 hover:text-white hover:bg-slate-800 rounded-sm transition-colors">
+          <button id="btn-window-min" class="p-1 text-slate-500 hover:text-white hover:bg-slate-800 rounded-sm transition-colors">
             <svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 12h14" /></svg>
           </button>
-          <button id="btn-window-max" class="p-1 text-slate-600 hover:text-white hover:bg-slate-800 rounded-sm transition-colors">
+          <button id="btn-window-max" class="p-1 text-slate-500 hover:text-white hover:bg-slate-800 rounded-sm transition-colors">
             <svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 8V4h16v4M4 16v4h16v-4" /></svg>
           </button>
-          <button id="btn-window-close" class="p-1 text-slate-600 hover:text-red-500 hover:bg-red-500/20 rounded-sm transition-colors">
+          <button id="btn-window-close" class="p-1 text-slate-500 hover:text-red-500 hover:bg-red-500/20 rounded-sm transition-colors">
             <svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M6 18L18 6M6 6l12 12" /></svg>
           </button>
         </div>
@@ -44,7 +44,7 @@
             <div class="scmd-browse-toolbar">
               <div class="relative flex-1 min-w-[180px]">
                 <input type="text" id="ws-search" data-i18n="scmd_search_ws" placeholder="Workshop'ta ara..." class="w-full bg-slate-900 border border-slate-700/40 px-4 py-2 text-xs font-mono text-slate-200 placeholder-slate-600 focus:outline-none focus:border-rust focus:ring-1 focus:ring-rust/20 rounded pl-10" />
-                <span class="absolute left-3 top-1/2 -translate-y-1/2 text-slate-600">
+                <span class="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500">
                   <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
                 </span>
               </div>
@@ -103,11 +103,11 @@
           <div class="flex items-center justify-between mb-3 shrink-0">
             <div>
               <h2 class="text-xs font-mono font-bold uppercase tracking-widest text-slate-400" data-i18n="scmd_tab_updates">GÜNCELLEMELER</h2>
-              <p class="text-[10px] text-slate-600 mt-1" data-i18n="scmd_updates_hint">Kurulu modların atölyedeki en son sürümünü yeniden indirir.</p>
+              <p class="text-[10px] text-slate-500 mt-1" data-i18n="scmd_updates_hint">Kurulu modların atölyedeki en son sürümünü yeniden indirir.</p>
             </div>
             <button id="btn-update-all" class="px-4 py-2 bg-rust/80 border border-rust/50 text-[10px] font-mono font-bold hover:bg-rust rounded transition-colors text-white" data-i18n="scmd_update_all">TÜMÜNÜ GÜNCELLE</button>
           </div>
-          <input id="updates-search" type="text" placeholder="Mod adı, ID veya sürüm ara..." class="w-full bg-slate-900 border border-slate-700/50 px-3 py-2 mb-2 text-[10px] font-mono text-slate-300 placeholder-slate-600 rounded focus:outline-none focus:border-rust shrink-0" />
+          <input id="updates-search" data-i18n="updates_search_placeholder" type="text" placeholder="Mod adı, ID veya sürüm ara..." class="w-full bg-slate-900 border border-slate-700/50 px-3 py-2 mb-2 text-[10px] font-mono text-slate-300 placeholder-slate-600 rounded focus:outline-none focus:border-rust shrink-0" />
           <div id="updates-list" class="flex-1 overflow-y-auto space-y-2"></div>
         </div>
 
@@ -128,21 +128,21 @@
         <div class="scmd-modal-backdrop" data-method-cancel></div>
         <div class="scmd-modal-card" role="dialog" aria-modal="true" aria-labelledby="method-modal-title" tabindex="-1" style="width: min(540px, 100%)">
           <div class="scmd-modal-head">
-            <span id="method-modal-title" class="text-sm font-mono font-bold text-slate-200">İNDİRME YÖNTEMİ SEÇ</span>
+            <span id="method-modal-title" data-i18n="method_title" class="text-sm font-mono font-bold text-slate-200">İNDİRME YÖNTEMİ SEÇ</span>
           </div>
           <div class="scmd-modal-body">
-            <p class="text-[10px] text-slate-500 mb-3 font-mono">Bu varsayılan indirme yöntemidir; sonradan Ayarlar → İNDİRME sekmesinden değiştirebilirsin.</p>
+            <p data-i18n="method_intro" class="text-[10px] text-slate-500 mb-3 font-mono">Bu varsayılan indirme yöntemidir; sonradan Ayarlar → İNDİRME sekmesinden değiştirebilirsin.</p>
             <button id="method-steamcmd" class="method-card">
-              <b>STEAMCMD (OTOMATİK)</b>
-              <span>Tek tıkla arka planda kurulur — yol dahil her şeyi kendisi halleder. ~150 MB, yalnızca bir kez. Hesap gerekmez.</span>
+              <b data-i18n="method_steamcmd_title">STEAMCMD (OTOMATİK)</b>
+              <span data-i18n="method_steamcmd_desc">Tek tıkla arka planda kurulur — yol dahil her şeyi kendisi halleder. ~150 MB, yalnızca bir kez. Hesap gerekmez.</span>
             </button>
             <button id="method-steam" class="method-card">
-              <b>STEAM'E BAĞLAN</b>
-              <span>Açık Steam client'ı üzerinden indirir, ek indirme yoktur. Steam açık olmalı ve RimWorld'e sahip olmalısın.</span>
-              <span class="block text-[9px] font-mono text-slate-500 mt-1">Steam hesabınızda RimWorld yoksa çalışmaz; SteamCMD kullanın.</span>
+              <b data-i18n="method_steam_title">STEAM'E BAĞLAN</b>
+              <span data-i18n="method_steam_desc">Açık Steam client'ı üzerinden indirir, ek indirme yoktur. Steam açık olmalı ve RimWorld'e sahip olmalısın.</span>
+              <span data-i18n="method_steam_note" class="block text-[9px] font-mono text-slate-500 mt-1">Steam hesabınızda RimWorld yoksa çalışmaz; SteamCMD kullanın.</span>
             </button>
             <div class="flex justify-end mt-3">
-              <button id="method-cancel" class="px-3 py-2 bg-slate-800 border border-slate-700/50 text-[10px] font-mono hover:bg-slate-700 rounded transition-colors text-slate-400 hover:text-slate-100">Vazgeç</button>
+              <button id="method-cancel" data-i18n="btn_cancel" class="px-3 py-2 bg-slate-800 border border-slate-700/50 text-[10px] font-mono hover:bg-slate-700 rounded transition-colors text-slate-400 hover:text-slate-100">Vazgeç</button>
             </div>
           </div>
         </div>

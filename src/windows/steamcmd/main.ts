@@ -2,6 +2,7 @@ import "../../styles.css";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { listen, emit } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
+import { enhanceSelects } from "../../ui/select";
 import { MODS_CACHE_KEY } from "../../store";
 import { settingsStore } from "../../store/settingsStore";
 import { ModService, WorkshopItem, WorkshopDetails } from "../../services/modService";
@@ -735,7 +736,7 @@ class SteamCmdApp {
       .map((item) => {
         const inQueue = this.queue.has(item.id);
         const img = item.preview_url
-          ? `<img src="${item.preview_url}" loading="lazy" onerror="this.parentElement.classList.add('no-img');this.remove();" />`
+          ? `<img src="${item.preview_url}" loading="lazy" />`
           : `<div class="ws-noimg">NO IMG</div>`;
         const ver = item.version
           ? `<span class="ws-ver-badge">v${this.escapeHtml(item.version)}</span>`
@@ -870,7 +871,7 @@ class SteamCmdApp {
     const images = [d.preview_url, ...d.screenshots].filter(Boolean);
     const gallery = images.length
       ? `<div class="ws-gallery">${images
-          .map((src, i) => `<img src="${src}" class="${i === 0 ? "active" : ""}" data-shot="${i}" loading="lazy" onerror="this.remove();" />`)
+          .map((src, i) => `<img src="${src}" class="${i === 0 ? "active" : ""}" data-shot="${i}" loading="lazy" />`)
           .join("")}</div>`
       : "";
     const verBadge = d.version
@@ -988,7 +989,7 @@ class SteamCmdApp {
         return `
         <div class="ws-queue-row">
           <span class="ws-queue-idx">${i + 1}</span>
-          ${item.preview_url ? `<img src="${item.preview_url}" onerror="this.remove();" />` : ""}
+          ${item.preview_url ? `<img src="${item.preview_url}" />` : ""}
           <div class="flex-1 min-w-0">
             <div class="ws-card-title truncate">${this.escapeHtml(item.title) || item.id}</div>
             <div class="ws-card-author">${item.id}${busy ? ` · %${Math.round(item.progress)}` : ""}</div>
@@ -1587,5 +1588,12 @@ class SteamCmdApp {
 }
 
 document.addEventListener("DOMContentLoaded", () => {
+  enhanceSelects();
+  // CSP satır içi onerror'u engeller; yüklenemeyen görseller buradan kaldırılır.
+  document.addEventListener("error", (e) => {
+    if (!(e.target instanceof HTMLImageElement)) return;
+    e.target.closest(".ws-card")?.querySelector("img")?.parentElement?.classList.add("no-img");
+    e.target.remove();
+  }, true);
   new SteamCmdApp();
 });

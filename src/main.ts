@@ -9,7 +9,9 @@ import { ModList } from "./components/mod-list/ModList";
 import { ModDetailPanel } from "./components/mod-list/ModDetailPanel";
 import { Toast } from "./components/shared/Toast";
 import { i18n } from "./services/i18nService";
+import { getVersion } from "@tauri-apps/api/app";
 import { findUpdate } from "./services/updater";
+import { enhanceSelects } from "./ui/select";
 import { windowManager } from "./services/windowManager";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { listen } from "@tauri-apps/api/event";
@@ -73,57 +75,22 @@ class App {
     // SONRA: Modları tara (chunked - kademeli UI yükleme)
     const finalSettings = settingsStore.getSettings();
     if (finalSettings.rimworld_mods_path && finalSettings.db_path) {
-      // Tutarlılık kontrolü için ModsConfig.xml'i oku (modlardan bağımsız).
+      // Seçili profili yükle; Default seçiliyse ModsConfig.xml'i ona yansıt.
       // IS-29: Bu kontrol ARTIK tarama bitmeden çalışmaz; kullanıcı önce listeyi görür.
-      const performConsistencyCheck = async () => {
-        if (!finalSettings.rimworld_config_path) return;
+      const syncActiveProfile = async () => {
         try {
-          const config = await ModService.readModsConfig(finalSettings.rimworld_config_path);
-          console.log("[DEBUG main.ts] ModsConfig.xml okundu - aktif mod sayisi:", config.active_mods.length);
-
-          const diskMods = config.active_mods.map(m => m.toLowerCase());
-
           const lastSelected = profileStore.getLastSelectedName();
           const lastProfile = lastSelected
             ? profileStore.getProfiles().find(p => p.name === lastSelected)
             : undefined;
 
-          // Disk imzası: içerik değişirse modal yeniden sorar.
-          // "Profili koru" cevabı bu imza için bir kez verilir (localStorage işareti).
-          const diskHash = [...diskMods].sort().join("|") || "__empty__";
-          const ackKey = `rimui_consistency_ack:${lastProfile?.name ?? "__none__"}`;
-          const readAck = () => { try { return localStorage.getItem(ackKey); } catch { return null; } };
-          const setAck = (v: string) => { try { localStorage.setItem(ackKey, v); } catch {} };
-          const clearAck = () => { try { localStorage.removeItem(ackKey); } catch {} };
-
-          const isConsistent = lastProfile &&
-            JSON.stringify([...lastProfile.active_mods].sort()) === JSON.stringify([...diskMods].sort());
-
-          if (isConsistent) {
-            clearAck();
-            if (lastProfile) modStore.loadWorkspaceFromProfile(lastProfile);
-            console.log("[DEBUG main.ts] Tutarli profil yuklendi:", lastProfile?.name);
-          } else if (lastProfile && !lastProfile.isDefault) {
-            // 🔴 Çakışma: kullanıcıya SOR (sessizce Default'a atlama)
-            const acked = readAck() === diskHash;
-            if (acked) {
-              // Kullanıcı bu disk içeriği için "profili koru" demişti; tekrar sorma.
-              modStore.loadWorkspaceFromProfile(lastProfile);
-            } else {
-              const useDisk = await this.showConsistencyModal(lastProfile.name, diskMods, lastProfile.active_mods);
-              if (useDisk) {
-                clearAck();
-                lastProfile.active_mods = diskMods;
-                profileStore.saveActiveToProfile(lastProfile.name, diskMods);
-                modStore.loadWorkspaceFromProfile(lastProfile);
-              } else {
-                // "USE PROFILE" veya Esc: bu disk imzası için bir daha sorma.
-                setAck(diskHash);
-                modStore.loadWorkspaceFromProfile(lastProfile);
-              }
-            }
-          } else {
+          if (lastProfile && !lastProfile.isDefault) {
+            // Seçili profil geçerlidir; BAŞLAT onu ModsConfig.xml'e yazar. Disk farkı kullanıcıya sorulmaz.
+            modStore.loadWorkspaceFromProfile(lastProfile);
+          } else if (finalSettings.rimworld_config_path) {
             // Default (veya profil yok): diski Default'a yansıt
+            const config = await ModService.readModsConfig(finalSettings.rimworld_config_path);
+            const diskMods = config.active_mods.map(m => m.toLowerCase());
             const defaultProfile = profileStore.getProfiles().find(p => p.isDefault);
             if (defaultProfile) {
               profileStore.selectProfile(defaultProfile.name);
@@ -142,11 +109,11 @@ class App {
         }
       };
 
-      let consistencyStarted = false;
-      const runConsistencyCheck = () => {
-        if (consistencyStarted) return;
-        consistencyStarted = true;
-        void performConsistencyCheck();
+      let profileSyncStarted = false;
+      const runProfileSync = () => {
+        if (profileSyncStarted) return;
+        profileSyncStarted = true;
+        void syncActiveProfile();
       };
 
       // Rust tarama ilerlemesini dinle → skeleton'da canlı "x / y" göster
@@ -191,8 +158,7 @@ class App {
             this.updateLoadingProgress(mods.length, mods.length);
             this.hideShelfLoading();
             this.updateApplyButtonState();
-            // IS-29: tutarlılık modalı ancak liste görünür olduktan sonra açılır.
-            runConsistencyCheck();
+            runProfileSync();
           };
 
           const loadNextChunk = () => {
@@ -431,7 +397,7 @@ class App {
   private updateProfileLabel(name?: string | null): void {
     const label = document.getElementById("active-profile-label");
     if (!label) return;
-    const resolved = (name || profileStore.getSelectedName() || profileStore.getDefaultName()).toUpperCase();
+    const resolved = (name || profileStore.getSelectedName() || profileStore.getDefaultName()).toLocaleUpperCase(i18n.getCurrentLang());
     const prefix = i18n.t("profile_prefix");
     label.textContent = `${prefix} ${resolved}`;
   }
@@ -889,7 +855,7 @@ class App {
         ? `${presetName} — ${desc} (${modCount} mod)`
         : `${presetName} (${modCount} mod)`;
 
-      const firstLetter = presetName.charAt(0).toUpperCase();
+      const firstLetter = presetName.charAt(0).toLocaleUpperCase(i18n.getCurrentLang());
       const color = this.getPresetColor(presetName);
 
       btn.style.borderLeft = `3px solid ${color}`;
@@ -1017,7 +983,7 @@ class App {
         timestamp: Date.now()
       }
     });
-    this.showUndoToast(`${active.name}: kaydedilmemiş değişiklikler geçildi`, () => {
+    this.showUndoToast(i18n.t("toast_changes_skipped").replace("{name}", active.name), () => {
       const fresh = profileStore.getProfiles().find(p => p.name === active.name);
       if (!fresh) return;
       profileStore.saveActiveToProfile(fresh.name, dirty);
@@ -1432,7 +1398,7 @@ class App {
         <div class="preset-modal-body">
           <div class="preset-modal-field">
             <label for="preset-modal-name">${i18n.t('preset_modal_name')}</label>
-            <input type="text" id="preset-modal-name" autofocus placeholder="örn: Kombo Modpack" />
+            <input type="text" id="preset-modal-name" autofocus placeholder="${i18n.t('preset_name_placeholder')}" />
           </div>
           <div class="preset-modal-field">
             <label>${i18n.t('preset_modal_source')}</label>
@@ -1609,58 +1575,6 @@ class App {
       if (e.key === "Escape") close();
     });
     overlay.addEventListener("click", (e) => { if (e.target === overlay) close(); });
-  }
-
-  /**
-   * IS-29 — Tutarlılık çakışması. true = disk, false = paketteki sıra.
-   * Güvenli varsayılan: Escape ve arka plan tıklaması paketteki sırayı korur.
-   * Modal yalnız tarama bittikten sonra açılır (bkz. initApp).
-   */
-  private showConsistencyModal(profileName: string, diskMods: string[], profileMods: string[]): Promise<boolean> {
-    return new Promise((resolve) => {
-      const overlay = document.createElement("div");
-      overlay.className = "industrial-popup-overlay";
-      overlay.innerHTML = `
-        <div class="industrial-popup w-[430px] max-w-[calc(100vw-48px)]" role="dialog" aria-modal="true">
-          <h3>${i18n.t('consistency_title')}</h3>
-          <p id="cc-desc" class="text-xs text-slate-400 leading-relaxed mb-3"></p>
-          <div class="consistency-counts">
-            <div class="consistency-row">
-              <span class="consistency-label">${i18n.t('consistency_disk')}</span>
-              <span class="consistency-value">${diskMods.length} ${i18n.t('consistency_mods')}</span>
-            </div>
-            <div class="consistency-row">
-              <span class="consistency-label">${i18n.t('consistency_profile')}</span>
-              <span class="consistency-value">${profileMods.length} ${i18n.t('consistency_mods')}</span>
-            </div>
-          </div>
-          <p class="text-[10px] font-mono text-slate-400 mt-3 mb-0">Esc: paketteki sırayı koru</p>
-          <div class="industrial-popup-actions">
-            <button type="button" class="btn-cancel" id="cc-profile">${i18n.t('consistency_use_profile')}</button>
-            <button type="button" class="btn-cancel" id="cc-disk">${i18n.t('consistency_use_disk')}</button>
-          </div>
-        </div>`;
-      document.body.appendChild(overlay);
-
-      const descEl = overlay.querySelector("#cc-desc");
-      if (descEl) descEl.textContent = i18n.t('consistency_desc').replace('{name}', profileName);
-
-      const onKey = (e: KeyboardEvent) => {
-        if (e.key === "Escape") {
-          e.preventDefault();
-          done(false);
-        }
-      };
-      const done = (val: boolean) => {
-        document.removeEventListener("keydown", onKey);
-        overlay.remove();
-        resolve(val);
-      };
-      // Arka plan tıklaması karar SAYMAZ; yalnız iki düğme karar üretir.
-      document.addEventListener("keydown", onKey);
-      overlay.querySelector("#cc-profile")?.addEventListener("click", () => done(false));
-      overlay.querySelector("#cc-disk")?.addEventListener("click", () => done(true));
-    });
   }
 
   /** IS-28 — Kısayol hedefi metin alanı veya açık modal ise global kısayol çalışmaz. */
@@ -1906,11 +1820,11 @@ class App {
   /** Sıralama kümesi değiştiyse farkı gösterir; hiçbir şey yazılmaz. */
   private async showSortMismatchDialog(missing: string[], extra: string[]): Promise<void> {
     const lines: string[] = [];
-    if (missing.length > 0) lines.push(`Eksik kimlikler: ${missing.slice(0, 10).join(", ")}${missing.length > 10 ? " …" : ""}`);
-    if (extra.length > 0) lines.push(`Fazla kimlikler: ${extra.slice(0, 10).join(", ")}${extra.length > 10 ? " …" : ""}`);
-    if (lines.length === 0) lines.push("Sıralama boş döndü.");
-    lines.push("Sıralama yazılmadı; mevcut sıra korundu.");
-    await this.showInfoDialog("SIRALAMA UYUŞMUYOR", lines);
+    if (missing.length > 0) lines.push(`${i18n.t('sort_mismatch_missing')}: ${missing.slice(0, 10).join(", ")}${missing.length > 10 ? " …" : ""}`);
+    if (extra.length > 0) lines.push(`${i18n.t('sort_mismatch_extra')}: ${extra.slice(0, 10).join(", ")}${extra.length > 10 ? " …" : ""}`);
+    if (lines.length === 0) lines.push(i18n.t("sort_mismatch_empty"));
+    lines.push(i18n.t("sort_mismatch_kept"));
+    await this.showInfoDialog(i18n.t("sort_mismatch_title"), lines);
   }
 
   /** Bilgi dialogu — yalnız Tamam düğmesi; Escape ve arka plan güvenli kapatır. */
@@ -1923,7 +1837,7 @@ class App {
           <h3 id="info-title"></h3>
           <div id="info-body" class="text-xs text-slate-400 leading-relaxed space-y-1"></div>
           <div class="industrial-popup-actions">
-            <button type="button" class="btn-confirm" id="info-ok">Tamam</button>
+            <button type="button" class="btn-confirm" id="info-ok">${i18n.t('btn_ok')}</button>
           </div>
         </div>`;
       document.body.appendChild(overlay);
@@ -2235,7 +2149,7 @@ class App {
           <h3 id="vd-error-title"></h3>
           <div id="vd-error-body" class="text-xs text-slate-400 leading-relaxed space-y-1"></div>
           <div class="industrial-popup-actions">
-            <button type="button" class="btn-confirm" id="vd-error-ok">TAMAM</button>
+            <button type="button" class="btn-confirm" id="vd-error-ok">${i18n.t('btn_ok')}</button>
           </div>
         </div>`;
       document.body.appendChild(overlay);
@@ -2885,32 +2799,32 @@ class App {
       overlay.className = "industrial-popup-overlay";
       overlay.innerHTML = `
         <div class="industrial-popup w-[430px] max-w-[calc(100vw-48px)]" role="dialog" aria-modal="true">
-          <h3>İÇE AKTAR (BU PAKETE)</h3>
+          <h3>${i18n.t('import_title')}</h3>
           <p id="import-target" class="text-xs text-slate-400 leading-relaxed mb-2"></p>
           <div class="consistency-counts">
             <div class="consistency-row">
-              <span class="consistency-label">Eşleşen</span>
+              <span class="consistency-label">${i18n.t('import_matched')}</span>
               <span class="consistency-value" id="import-resolved"></span>
             </div>
             <div class="consistency-row">
-              <span class="consistency-label">Yeni eklenecek</span>
+              <span class="consistency-label">${i18n.t('import_new')}</span>
               <span class="consistency-value" id="import-additions"></span>
             </div>
             <div class="consistency-row">
-              <span class="consistency-label">Eksik (kayıp)</span>
+              <span class="consistency-label">${i18n.t('import_missing')}</span>
               <span class="consistency-value" id="import-missing"></span>
             </div>
           </div>
           <p id="import-file" class="text-[10px] font-mono text-slate-400 mt-2 mb-0"></p>
           <div class="industrial-popup-actions">
-            <button type="button" class="btn-cancel" id="import-cancel">Vazgeç</button>
-            <button type="button" class="btn-confirm" id="import-confirm">İçe aktar</button>
+            <button type="button" class="btn-cancel" id="import-cancel">${i18n.t('btn_cancel')}</button>
+            <button type="button" class="btn-confirm" id="import-confirm">${i18n.t('import_confirm')}</button>
           </div>
         </div>`;
       document.body.appendChild(overlay);
 
       const targetEl = overlay.querySelector("#import-target");
-      if (targetEl) targetEl.textContent = `Hedef paket: ${presetName} · ${additions.length} yeni mod birleştirilecek.`;
+      if (targetEl) targetEl.textContent = i18n.t("import_target").replace("{name}", presetName).replace("{n}", String(additions.length));
       const resolvedEl = overlay.querySelector("#import-resolved");
       if (resolvedEl) resolvedEl.textContent = `${resolvedCount}`;
       const additionsEl = overlay.querySelector("#import-additions");
@@ -3005,7 +2919,12 @@ class App {
 }
 
 window.addEventListener("DOMContentLoaded", () => {
+  enhanceSelects();
   new App();
+  void getVersion().then((v) => {
+    const brand = document.getElementById("app-brand");
+    if (brand) brand.textContent = `RIMUI // v${v}`;
+  });
   // Açılışta sessiz sürüm kontrolü: hata (ağ yok, sürüm yok) kullanıcıya gösterilmez
   findUpdate()
     .then((u) => u && Toast.show(i18n.t("update_available").replace("{v}", u.version), "info"))

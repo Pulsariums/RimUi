@@ -16,16 +16,16 @@
       <div id="ui-title-bar" class="flex h-8 bg-slate-950 border-b border-slate-900 shrink-0 select-none z-50">
         <div data-tauri-drag-region class="flex-1 flex items-center px-3 cursor-move">
           <img src="/rimui-mark.svg" alt="" class="h-5 w-5 mr-2 pointer-events-none shrink-0" />
-          <span data-i18n="app_brand_main" class="pointer-events-none text-[9px] font-mono font-bold tracking-[0.2em] text-rust">RIMUI // v1.0.6</span>
+          <span id="app-brand" class="pointer-events-none text-[9px] font-mono font-bold tracking-[0.2em] text-rust">RIMUI</span>
         </div>
         <div class="flex items-center space-x-1 px-3 shrink-0">
-          <button id="btn-window-min" class="min-w-7 min-h-7 p-1 flex items-center justify-center text-slate-600 hover:text-white hover:bg-slate-800 rounded-sm transition-colors">
+          <button id="btn-window-min" class="min-w-7 min-h-7 p-1 flex items-center justify-center text-slate-500 hover:text-white hover:bg-slate-800 rounded-sm transition-colors">
             <svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 12h14" /></svg>
           </button>
-          <button id="btn-window-max" class="min-w-7 min-h-7 p-1 flex items-center justify-center text-slate-600 hover:text-white hover:bg-slate-800 rounded-sm transition-colors">
+          <button id="btn-window-max" class="min-w-7 min-h-7 p-1 flex items-center justify-center text-slate-500 hover:text-white hover:bg-slate-800 rounded-sm transition-colors">
             <svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 8V4h16v4M4 16v4h16v-4" /></svg>
           </button>
-          <button id="btn-window-close" class="min-w-7 min-h-7 p-1 flex items-center justify-center text-slate-600 hover:text-red-500 hover:bg-red-500/20 rounded-sm transition-colors">
+          <button id="btn-window-close" class="min-w-7 min-h-7 p-1 flex items-center justify-center text-slate-500 hover:text-red-500 hover:bg-red-500/20 rounded-sm transition-colors">
             <svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M6 18L18 6M6 6l12 12" /></svg>
           </button>
         </div>
@@ -66,7 +66,7 @@
             <div id="ui-command-center" class="flex items-center min-w-0">
               <div class="relative w-full">
                 <input type="text" id="mod-search" data-i18n="search_global" placeholder="MOD ADI VEYA ID ILE ARA..." class="w-full bg-slate-950 border border-slate-700 px-4 py-2 text-xs font-mono text-slate-200 placeholder-slate-600 focus:outline-none focus:border-rust focus:ring-1 focus:ring-rust/20 rounded-[var(--radius-industrial)] transition-all pl-10" />
-                <span class="absolute left-3 top-1/2 -translate-y-1/2 text-slate-600">
+                <span class="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500">
                   <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" /></svg>
                 </span>
               </div>
@@ -272,9 +272,9 @@
         </div>
 
         <!-- KATMAN 3: DETAY PANELI (En Sag) -->
-        <aside id="ui-inspector" class="w-96 bg-slate-900 border-l border-slate-800 overflow-y-auto p-4 shrink-0 flex flex-col min-w-0">
+        <aside id="ui-inspector" class="w-96 bg-slate-900 border-l border-slate-800 overflow-hidden p-4 shrink-0 flex flex-col min-w-0">
           <div data-i18n="inspector_title" class="text-[10px] font-mono font-bold uppercase tracking-widest text-slate-400 border-b border-slate-800 pb-2 mb-3">Mod Denetimi</div>
-          <div id="ui-inspector-content" class="flex-1 flex flex-col justify-between">
+          <div id="ui-inspector-content" class="flex-1 min-h-0 min-w-0 flex flex-col">
             <div class="inspector-loading hidden" id="inspector-loading">
               <div class="app-loading-spinner small"></div>
               <span data-i18n="loading_inspector" class="text-[10px] font-mono uppercase tracking-widest text-slate-400">YÜKLENİYOR</span>

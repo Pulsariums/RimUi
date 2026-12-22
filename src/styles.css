@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "./ui/library.css";
 
 /* Yerel Inter (variable, 100-900) — latin + latin-ext
    Kaynak: Google Fonts CSS2 (family=Inter:wght@100..900), dosyalar src/assets/fonts/.
@@ -19,6 +20,21 @@
   font-display: swap;
   src: url("./assets/fonts/inter-latin.woff2") format("woff2");
   unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+/* Tailwind'in mavi slate skalası RimUI'nin nötr paletine bağlıdır; tüm slate-* sınıfları buradan renk alır. */
+@theme static {
+  --color-slate-50: #f3f4f6;
+  --color-slate-100: #e8eaed;
+  --color-slate-200: #d1d5db;
+  --color-slate-300: #bcc1c9;
+  --color-slate-400: #a0a6b0;
+  --color-slate-500: #8a8f98;
+  --color-slate-600: #4a4f59;
+  --color-slate-700: #2d3139;
+  --color-slate-800: #1c1e22;
+  --color-slate-900: #131518;
+  --color-slate-950: #0a0b0d;
 }
 
 @theme {
@@ -346,7 +362,7 @@ body {
   align-items: center;
   justify-content: center;
   /* Mikro karartma + arka plan blur — tamamen opak DEĞİL */
-  background: rgba(2, 6, 23, 0.55);
+  background: rgba(10, 11, 13, 0.55);
 }
 
 .industrial-popup {
@@ -396,7 +412,7 @@ body {
   padding: 10px 12px;
   font-size: 13px;
   font-family: var(--font-sans);
-  color: #e2e8f0;
+  color: var(--color-slate-200);
   transition: border-color 0.12s ease, box-shadow 0.12s ease;
   box-sizing: border-box;
 }
@@ -433,7 +449,7 @@ body {
 
 .industrial-popup-actions .btn-cancel:hover {
   background: #2d3139;
-  color: #e2e8f0;
+  color: var(--color-slate-200);
   border-color: rgba(120, 130, 145, 0.6);
 }
 
@@ -480,7 +496,7 @@ body {
   padding: 9px 12px;
   font-size: 12px;
   font-family: var(--font-sans);
-  color: #cbd5e1;
+  color: var(--color-slate-300);
   cursor: pointer;
   background: rgba(45, 49, 57, 0.35);
   border: 1px solid rgba(69, 73, 82, 0.4);
@@ -568,7 +584,7 @@ body {
 }
 .cmd-icon-btn:hover {
   background: #2d3139;
-  color: #e2e8f0;
+  color: var(--color-slate-200);
   border-color: rgba(120, 130, 145, 0.6);
 }
 .cmd-icon-btn:disabled {
@@ -603,14 +619,14 @@ body {
   align-items: center;
   gap: 6px;
 }
-.scmd-tab:hover { color: #cbd5e1; background: rgba(45,49,57,0.5); }
+.scmd-tab:hover { color: var(--color-slate-300); background: rgba(45,49,57,0.5); }
 .scmd-tab.active { color: #f3f4f6; background: #1f2937; border-color: rgba(120,130,145,0.4); }
 .scmd-badge {
   min-width: 16px;
   height: 16px;
   padding: 0 4px;
   border-radius: 2px;
-  background: #b45309;
+  background: var(--color-rust);
   color: #fff;
   font-size: 9px;
   display: inline-flex;
@@ -632,7 +648,7 @@ body {
   flex-direction: column;
   flex: 1;
   min-height: 0;
-  background: #0b1220;
+  background: var(--color-slate-950);
   border: 1px solid rgba(69,73,82,0.5);
   border-radius: 2px;
   overflow: hidden;
@@ -643,21 +659,9 @@ body {
   align-items: center;
   gap: 8px;
   padding: 10px;
-  border-bottom: 1px solid rgba(51,65,85,0.5);
-  background: rgba(15,23,42,0.6);
+  border-bottom: 1px solid var(--color-iron);
+  background: var(--color-slate-900);
 }
-.ws-sel {
-  background: #0f172a;
-  border: 1px solid rgba(69,73,82,0.4);
-  padding: 0 8px;
-  height: 34px;
-  font-size: 10px;
-  font-family: var(--font-mono);
-  color: #cbd5e1;
-  border-radius: 2px;
-  cursor: pointer;
-}
-.ws-sel:hover { border-color: rgba(180,83,9,0.5); }
 
 /* Sonuç kartları gridi */
 .ws-grid {
@@ -668,7 +672,7 @@ body {
   min-width: 0;
 }
 .ws-card {
-  background: #101827;
+  background: var(--color-slate-900);
   border: 1px solid rgba(69,73,82,0.4);
   border-radius: 2px;
   overflow: hidden;
@@ -678,7 +682,7 @@ body {
   flex-direction: column;
   min-width: 0;
 }
-.ws-card:hover { border-color: rgba(180,83,9,0.6); transform: translateY(-1px); }
+.ws-card:hover { border-color: rgba(179, 93, 45,0.6); transform: translateY(-1px); }
 .ws-card-img {
   height: 110px;
   background: #0b0f17;
@@ -693,8 +697,8 @@ body {
   height: 100%; color: #475569; font-size: 9px; font-family: var(--font-mono);
 }
 .ws-card-body { padding: 8px; display: flex; flex-direction: column; gap: 4px; flex: 1; min-width: 0; }
-.ws-card-title { font-size: 11px; font-weight: 600; color: #e2e8f0; line-height: 1.3; min-width: 0; overflow-wrap: anywhere; }
-.ws-card-author { font-size: 9px; color: #64748b; font-family: var(--font-mono); }
+.ws-card-title { font-size: 11px; font-weight: 600; color: var(--color-slate-200); line-height: 1.3; min-width: 0; overflow-wrap: anywhere; }
+.ws-card-author { font-size: 9px; color: var(--color-slate-500); font-family: var(--font-mono); }
 .ws-card-actions { display: flex; flex-direction: column; gap: 6px; margin-top: auto; padding-top: 6px; width: 100%; }
 .ws-card-sub {
   display: flex;
@@ -709,15 +713,15 @@ body {
   font-family: var(--font-mono);
   font-weight: 700;
   color: #f59e0b;
-  background: rgba(180, 83, 9, 0.15);
-  border: 1px solid rgba(180, 83, 9, 0.4);
+  background: rgba(179, 93, 45, 0.15);
+  border: 1px solid rgba(179, 93, 45, 0.4);
   border-radius: 2px;
   padding: 1px 5px;
   line-height: 1.4;
   white-space: nowrap;
 }
 .ws-ver-badge.na {
-  color: #64748b;
+  color: var(--color-slate-500);
   border-color: rgba(100, 116, 139, 0.4);
   background: rgba(100, 116, 139, 0.1);
 }
@@ -742,13 +746,13 @@ body {
   width: 100%;
   text-align: left;
   padding: 12px 14px;
-  background: #101827;
+  background: var(--color-slate-900);
   border: 1px solid rgba(69, 73, 82, 0.4);
   border-radius: 2px;
   cursor: pointer;
   transition: border-color 0.12s ease, transform 0.12s ease;
 }
-.method-card:hover { border-color: rgba(180, 83, 9, 0.7); transform: translateY(-1px); }
+.method-card:hover { border-color: rgba(179, 93, 45, 0.7); transform: translateY(-1px); }
 .method-card b {
   font-size: 11px;
   font-family: var(--font-mono);
@@ -756,14 +760,14 @@ body {
   letter-spacing: 0.08em;
   color: #f59e0b;
 }
-.method-card span { font-size: 10px; color: #94a3b8; line-height: 1.5; }
+.method-card span { font-size: 10px; color: var(--color-slate-400); line-height: 1.5; }
 
 /* Sağ detay paneli (karta tıklanınca açılır) */
 .ws-detail {
   width: 380px;
   flex-shrink: 0;
-  border-left: 1px solid rgba(51, 65, 85, 0.5);
-  background: rgba(15, 23, 42, 0.4);
+  border-left: 1px solid var(--color-iron);
+  background: var(--color-slate-900);
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -776,13 +780,13 @@ body {
   justify-content: space-between;
   gap: 8px;
   padding: 10px 12px;
-  border-bottom: 1px solid rgba(51, 65, 85, 0.5);
+  border-bottom: 1px solid var(--color-iron);
   flex-shrink: 0;
 }
 .ws-detail-body { flex: 1; min-height: 0; overflow-y: auto; padding: 12px; }
 .ws-detail-foot {
   padding: 10px 12px;
-  border-top: 1px solid rgba(51, 65, 85, 0.5);
+  border-top: 1px solid var(--color-iron);
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
@@ -812,9 +816,9 @@ body {
   text-transform: uppercase;
   letter-spacing: 0.05em;
   border-radius: 2px;
-  border: 1px solid rgba(71,85,105,0.5);
-  background: #1e293b;
-  color: #cbd5e1;
+  border: 1px solid var(--color-iron);
+  background: var(--color-slate-800);
+  color: var(--color-slate-300);
   cursor: pointer;
   transition: all 0.12s ease;
   white-space: nowrap;
@@ -822,7 +826,7 @@ body {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.ws-btn:hover { background: #334155; color: #fff; }
+.ws-btn:hover { background: var(--color-slate-700); color: #fff; }
 .ws-btn-detail { flex: 0 0 auto; }
 .ws-btn-add { background: #1a2e22; border-color: rgba(22,101,52,0.5); color: #86efac; flex: 1; }
 .ws-btn-add:hover { background: #14532d; }
@@ -839,22 +843,19 @@ body {
   border: 1px solid rgba(69,73,82,0.4); cursor: pointer; flex-shrink: 0;
   transition: border-color 0.12s ease;
 }
-.ws-gallery img.active { border-color: #b45309; box-shadow: 0 0 0 1px #b45309; }
+.ws-gallery img.active { border-color: var(--color-rust); box-shadow: 0 0 0 1px var(--color-rust); }
 .ws-stat {
-  background: rgba(15,23,42,0.7);
+  background: var(--color-slate-900);
   border: 1px solid rgba(69,73,82,0.3);
   border-radius: 2px;
   padding: 8px 4px;
 }
-.ws-stat b { display: block; font-size: 14px; color: #f1f5f9; font-family: var(--font-mono); }
-.ws-stat span { font-size: 8px; color: #64748b; text-transform: uppercase; letter-spacing: 0.08em; }
+.ws-stat b { display: block; font-size: 14px; color: var(--color-slate-100); font-family: var(--font-mono); }
+.ws-stat span { font-size: 8px; color: var(--color-slate-500); text-transform: uppercase; letter-spacing: 0.08em; }
 .ws-desc {
   font-size: 11px;
-  color: #94a3b8;
+  color: var(--color-slate-400);
   line-height: 1.55;
-  max-height: 300px;
-  overflow-y: auto;
-  word-break: break-word;
 }
 .ws-desc img { max-width: 100%; border-radius: 2px; margin: 4px 0; }
 .ws-desc a { color: #93c5fd; }
@@ -865,16 +866,16 @@ body {
   align-items: center;
   gap: 10px;
   padding: 8px 10px;
-  background: #101827;
+  background: var(--color-slate-900);
   border: 1px solid rgba(69,73,82,0.35);
   border-radius: 2px;
 }
 .ws-queue-row > img { width: 42px; height: 42px; object-fit: cover; border-radius: 2px; }
-.ws-queue-idx { font-size: 12px; color: #64748b; font-family: var(--font-mono); min-width: 16px; }
+.ws-queue-idx { font-size: 12px; color: var(--color-slate-500); font-family: var(--font-mono); min-width: 16px; }
 .scmd-empty {
   padding: 30px 10px;
   text-align: center;
-  color: #64748b;
+  color: var(--color-slate-500);
   font-size: 11px;
   font-family: var(--font-mono);
   grid-column: 1 / -1;
@@ -883,14 +884,14 @@ body {
 /* Detay modalı */
 .scmd-modal { position: fixed; top: 32px; right: 0; bottom: 0; left: 0; z-index: var(--z-modal); display: flex; align-items: center; justify-content: center; padding: 20px; }
 .scmd-modal.hidden { display: none; }
-.scmd-modal-backdrop { position: absolute; inset: 0; background: rgba(2,6,23,0.85); backdrop-filter: blur(3px); cursor: pointer; }
+.scmd-modal-backdrop { position: absolute; inset: 0; background: rgba(10, 11, 13, 0.85); cursor: pointer; }
 .scmd-modal-card {
   position: relative;
   width: min(900px, 100%);
   max-height: 92vh;
   display: flex;
   flex-direction: column;
-  background: #0b1220;
+  background: var(--color-slate-950);
   border: 1px solid rgba(69,73,82,0.5);
   border-radius: 2px;
   overflow: hidden;
@@ -902,7 +903,7 @@ body {
   justify-content: space-between;
   gap: 10px;
   padding: 12px 16px;
-  border-bottom: 1px solid rgba(51,65,85,0.5);
+  border-bottom: 1px solid var(--color-iron);
   flex-shrink: 0;
 }
 .scmd-modal-body { overflow-y: auto; padding: 14px; }
@@ -925,7 +926,7 @@ body {
   white-space: nowrap;
 }
 .scmd-status.ok { color: #34d399; }
-.scmd-status.st-queued { color: #94a3b8; background: #1e293b; }
+.scmd-status.st-queued { color: var(--color-slate-400); background: var(--color-slate-800); }
 .scmd-status.st-connecting { color: #fbbf24; background: #451a03; }
 .scmd-status.st-downloading { color: #93c5fd; background: #172554; }
 .scmd-status.st-done { color: #fff; background: var(--color-success); }
@@ -1014,7 +1015,7 @@ body {
   gap: 14px;
   height: 100%;
   min-height: 180px;
-  color: #64748b;
+  color: var(--color-slate-500);
 }
 .shelf-skeleton-text {
   font-family: var(--font-mono);
@@ -1029,7 +1030,7 @@ body {
   font-size: 9px;
   font-weight: 600;
   letter-spacing: 0.18em;
-  color: #94a3b8;
+  color: var(--color-slate-400);
   text-transform: uppercase;
 }
 .shelf-skeleton-steps {
@@ -1041,7 +1042,7 @@ body {
   width: 22px;
   height: 3px;
   border-radius: 2px;
-  background: #334155;
+  background: var(--color-slate-700);
   transition: background 0.25s ease, box-shadow 0.25s ease;
 }
 .skeleton-step-dot.done {
@@ -1059,7 +1060,7 @@ body {
   height: 18px;
   padding: 2px;
   border-radius: 2px;
-  color: #64748b;
+  color: var(--color-slate-500);
   transition: color 0.15s ease, background 0.15s ease;
 }
 .shelf-refresh-btn svg {
@@ -1107,7 +1108,7 @@ body {
 .shelf-loading-count {
   font-family: var(--font-mono);
   font-size: 9px;
-  color: #94a3b8;
+  color: var(--color-slate-400);
   white-space: nowrap;
 }
 
@@ -1342,7 +1343,7 @@ body {
   height: 200px;
   border-radius: 2px;
   overflow: hidden;
-  background: rgba(15, 17, 20, 0.8);
+  background: var(--color-void);
   margin-bottom: 0;
   flex-shrink: 0;
 }
@@ -1354,13 +1355,13 @@ body {
 .mod-preview-image {
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  object-fit: contain;
 }
 
 /* DLC badge (detay panelinde) — mevcut slate-500 adımı */
 .dlc-badge {
   display: inline-block;
-  background: #64748b;
+  background: var(--color-slate-500);
   color: white;
   font-size: 11px;
   font-weight: 600;
@@ -1374,7 +1375,7 @@ body {
 
 /* DLC modları için nötr sol şerit (mod listesinde) */
 .mod-card.mod-is-dlc {
-  border-left: 3px solid #64748b;
+  border-left: 3px solid var(--color-slate-500);
 }
 
 /* ========================================
@@ -1444,10 +1445,10 @@ body {
   padding: 4px 8px;
   font-size: 10px;
   font-family: var(--font-mono);
-  background: rgba(30, 32, 40, 0.8);
-  border: 1px solid rgba(71, 85, 105, 0.4);
+  background: var(--color-steel);
+  border: 1px solid var(--color-iron);
   border-radius: 2px;
-  color: #cbd5e1;
+  color: var(--color-slate-300);
   transition: border-color 0.15s ease;
   box-sizing: border-box;
 }
@@ -1480,24 +1481,6 @@ body {
   min-width: 0;
 }
 
-.shelf-filter-select {
-  flex: 1 1 0;
-  min-width: 0;
-  height: 24px;
-  padding: 0 4px;
-  background: rgba(30, 32, 40, 0.8);
-  border: 1px solid rgba(71, 85, 105, 0.4);
-  border-radius: 2px;
-  color: #cbd5e1;
-  font-family: var(--font-mono);
-  font-size: 9px;
-}
-
-.shelf-filter-select:focus {
-  border-color: rgba(179, 93, 45, 0.6);
-  outline: none;
-}
-
 .shelf-view-badge {
   font-size: 8px;
   font-family: var(--font-mono);
@@ -1525,7 +1508,7 @@ body {
   justify-content: center;
   gap: 12px;
   padding: 8px 4px 0;
-  border-top: 1px solid rgba(15, 23, 42, 0.9);
+  border-top: 1px solid var(--color-slate-900);
   flex-shrink: 0;
 }
 .scmd-pagination .ws-btn {
@@ -1544,7 +1527,7 @@ body {
   width: 100%;
   padding: 10px 12px;
   background: #1c1917;
-  border: 1px solid rgba(180, 83, 9, 0.45);
+  border: 1px solid rgba(179, 93, 45, 0.45);
   color: #fdba74;
   font-family: var(--font-mono);
   font-size: 11px;
@@ -1555,8 +1538,8 @@ body {
   text-transform: uppercase;
 }
 .preset-import-btn:hover {
-  background: rgba(180, 83, 9, 0.15);
-  border-color: rgba(180, 83, 9, 0.7);
+  background: rgba(179, 93, 45, 0.15);
+  border-color: rgba(179, 93, 45, 0.7);
 }
 .preset-import-info {
   font-size: 11px;
@@ -1639,7 +1622,7 @@ input::selection {
   bottom: 0;
   left: 0;
   z-index: var(--z-modal);
-  background: rgba(2, 6, 23, 0.92);
+  background: rgba(10, 11, 13, 0.92);
   display: flex;
   align-items: center;
   justify-content: center;

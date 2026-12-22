@@ -434,6 +434,12 @@ export class ModList {
     [this.activeShelf, this.inactiveShelf].forEach(shelf => {
       if (!shelf) return;
       shelf.addEventListener('pointerdown', (e) => this.handlePointerDown(e as PointerEvent), { signal });
+      shelf.addEventListener('dblclick', (e) => {
+        const target = e.target as HTMLElement;
+        if (target.closest('button')) return;
+        const packageId = target.closest<HTMLElement>('[data-package-id]')?.dataset.packageId;
+        if (packageId) modStore.toggleMod(packageId);
+      }, { signal });
     });
 
     // Ctrl+A — yalnız GÖRÜNÜR modları seç (input odaktayken devre dışı)
@@ -1060,7 +1066,7 @@ export class ModList {
 
       // Sayıları güncelle — "görünür / toplam"
       const selCount = this.selectedMods.size;
-      const selSuffix = selCount > 0 ? ` · ${selCount} SEÇİLİ` : '';
+      const selSuffix = selCount > 0 ? ` · ${i18n.t("shelf_selected_suffix").replace("{n}", String(selCount))}` : '';
       const activeIdSet = new Set(activeIds.map(id => normalizeModId(id)));
       const libraryTotal = allMods.filter(m => !activeIdSet.has(normalizeModId(m.package_id))).length;
       const libEl = document.getElementById('library-count');
@@ -1446,7 +1452,7 @@ export class ModList {
   private renderEmptyState(container: HTMLElement, targetActive: boolean, query: string): void {
     const trimmedQuery = query.trim();
     const message = trimmedQuery
-      ? `Sonuç yok: ${trimmedQuery}`
+      ? i18n.t("shelf_no_search_results").replace("{q}", trimmedQuery)
       : this.hasShelfFilter(targetActive)
         ? i18n.t('shelf_filter_no_results')
         : targetActive
@@ -1570,7 +1576,7 @@ export class ModList {
     label.textContent = i18n.t('other_mods');
 
     const countSpan = document.createElement('span');
-    countSpan.className = 'text-[9px] font-mono text-slate-600';
+    countSpan.className = 'text-[9px] font-mono text-slate-500';
     countSpan.textContent = `(${count})`;
 
     otherHeader.appendChild(label);

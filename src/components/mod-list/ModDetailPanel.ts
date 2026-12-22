@@ -1,3 +1,5 @@
+import { openUrl } from "@tauri-apps/plugin-opener";
+import { Toast } from "../shared/Toast";
 import { ModMetadata } from "../../types";
 import { modStore } from "../../store";
 import { i18n } from "../../services/i18nService";
@@ -84,7 +86,7 @@ export class ModDetailPanel {
     headerLeft.className = "flex items-start gap-2 min-w-0 flex-1";
 
     const title = document.createElement("h2");
-    title.className = "text-base font-semibold text-slate-100 break-words hyphens-auto leading-tight";
+    title.className = "text-base font-semibold text-slate-100 min-w-0 leading-tight";
     title.textContent = mod.name;
     headerLeft.appendChild(title);
 
@@ -104,18 +106,17 @@ export class ModDetailPanel {
     statusBadge.textContent = isActive ? i18n.t("badge_active") : i18n.t("badge_inactive");
     headerLeft.appendChild(statusBadge);
 
-    const versionText = mod.version && mod.version.trim() ? mod.version : "\u2014";
     const versionBadge = document.createElement("span");
-    versionBadge.className = "shrink-0 text-xs px-2 py-1 bg-slate-900 text-rust-light rounded-md border border-slate-700 font-mono";
-    versionBadge.textContent = versionText;
+    versionBadge.className = "max-w-[45%] text-xs px-2 py-1 bg-slate-900 text-rust-light rounded-md border border-slate-700 font-mono";
+    versionBadge.textContent = mod.version?.trim() ?? "";
 
     header.appendChild(headerLeft);
-    header.appendChild(versionBadge);
+    if (versionBadge.textContent) header.appendChild(versionBadge);
     this.container.appendChild(header);
 
     // Gövde
     const body = document.createElement("div");
-    body.className = "p-3 space-y-3 overflow-y-auto flex-1 min-h-0";
+    body.className = "detail-body p-3 space-y-3 flex-1 min-h-0";
 
     // Yazar
     const authorSection = this.createSection("detail_author");
@@ -125,7 +126,7 @@ export class ModDetailPanel {
 
     // Açıklama
     const descriptionSection = this.createSection("detail_description");
-    descriptionSection.value.className = "mod-desc text-slate-300 text-xs leading-relaxed whitespace-pre-wrap max-h-32 overflow-y-auto";
+    descriptionSection.value.className = "mod-desc text-slate-300 text-xs leading-relaxed";
     descriptionSection.value.textContent = "";
     if (mod.description && mod.description.trim()) {
       descriptionSection.value.appendChild(renderModDescription(mod.description));
@@ -176,7 +177,7 @@ export class ModDetailPanel {
           dependenciesSection.value.appendChild(link);
         } else {
           const missing = document.createElement("span");
-          missing.className = "text-slate-600 block truncate";
+          missing.className = "text-slate-500 block truncate";
           missing.textContent = `${depId} (${i18n.t("detail_missing")})`;
           dependenciesSection.value.appendChild(missing);
         }
@@ -226,7 +227,10 @@ export class ModDetailPanel {
       urlButton.innerHTML = ICON_LINK;
       urlButton.appendChild(document.createTextNode(i18n.t("detail_web")));
       urlButton.addEventListener("click", () => {
-        if (mod.url) window.open(mod.url, "_blank");
+        const url = mod.url!.trim();
+        openUrl(/^https?:\/\//i.test(url) ? url : `https://${url}`).catch((err) => {
+          Toast.show(`${i18n.t("detail_web_failed")}: ${err}`, "error");
+        });
       });
       footer.appendChild(urlButton);
     }
@@ -316,7 +320,7 @@ export class ModDetailPanel {
     this.container.replaceChildren();
 
     const wrap = document.createElement("div");
-    wrap.className = "flex flex-col items-center justify-center h-full text-center p-6 text-slate-600";
+    wrap.className = "flex flex-col items-center justify-center h-full text-center p-6 text-slate-500";
 
     const title = document.createElement("p");
     title.className = "text-sm text-red-400";
@@ -341,7 +345,7 @@ export class ModDetailPanel {
     this.container.replaceChildren();
 
     const wrap = document.createElement("div");
-    wrap.className = "flex flex-col items-center justify-center h-full text-center p-6 text-slate-600";
+    wrap.className = "flex flex-col items-center justify-center h-full text-center p-6 text-slate-500";
 
     const icon = document.createElement("span");
     icon.className = "inline-flex";

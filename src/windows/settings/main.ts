@@ -2,6 +2,7 @@ import "../../styles.css";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
+import { enhanceSelects } from "../../ui/select";
 import { emit, listen } from "@tauri-apps/api/event";
 import { invoke } from "@tauri-apps/api/core";
 import { ModService } from "../../services/modService";
@@ -290,7 +291,7 @@ class SettingsApp {
                 <option value="es">Español</option>
                 <option value="ru">Русский</option>
               </select>
-              <p class="text-[10px] text-slate-600 mt-2">${i18n.t("settings_language_hint")}</p>
+              <p class="text-[10px] text-slate-500 mt-2">${i18n.t("settings_language_hint")}</p>
             </div>
             <div>
               <label class="block text-xs font-mono text-slate-500 mb-2">${i18n.t("settings_font_label")}</label>
@@ -299,7 +300,7 @@ class SettingsApp {
                 <option value="system">${i18n.t("settings_font_system")}</option>
                 <option value="mono">${i18n.t("settings_font_mono")}</option>
               </select>
-              <p class="text-[10px] text-slate-600 mt-2">${i18n.t("settings_font_hint")}</p>
+              <p class="text-[10px] text-slate-500 mt-2">${i18n.t("settings_font_hint")}</p>
             </div>
           </div>
         `;
@@ -401,7 +402,7 @@ class SettingsApp {
                 <option value="steamcmd">${i18n.t("settings_method_steamcmd")}</option>
                 <option value="steam">${i18n.t("settings_method_steam")}</option>
               </select>
-              <p class="text-[10px] text-slate-600 mt-2 leading-relaxed">${i18n.t("settings_method_hint")}</p>
+              <p class="text-[10px] text-slate-500 mt-2 leading-relaxed">${i18n.t("settings_method_hint")}</p>
             </div>
             <div class="mt-5">
               <label class="block text-xs font-mono text-slate-500 mb-2">${i18n.t("settings_concurrent_label")}</label>
@@ -446,12 +447,12 @@ class SettingsApp {
           <div class="space-y-5">
             <div>
               <label class="block text-xs font-mono text-slate-500 mb-2">${i18n.t("settings_clear_cache_label")}</label>
-              <p class="text-[10px] text-slate-600 mb-3">${i18n.t("settings_clear_cache_hint")}</p>
+              <p class="text-[10px] text-slate-500 mb-3">${i18n.t("settings_clear_cache_hint")}</p>
               <button id="btn-clear-cache" class="px-4 py-2 bg-slate-800 border border-slate-700/50 text-[10px] font-mono hover:bg-slate-700 rounded transition-colors text-slate-400 hover:text-slate-100">${i18n.t("settings_clear_cache_btn")}</button>
             </div>
             <div>
               <label class="block text-xs font-mono text-slate-500 mb-2">${i18n.t("settings_history_limit_label")}</label>
-              <p class="text-[10px] text-slate-600 mb-3">${i18n.t("settings_history_limit_hint")}</p>
+              <p class="text-[10px] text-slate-500 mb-3">${i18n.t("settings_history_limit_hint")}</p>
               <select id="select-history-limit" class="w-full max-w-xs bg-slate-900 border border-slate-700/40 px-3 py-2 text-xs font-mono text-slate-300 rounded focus:outline-none focus:border-rust">
                 <option value="10">${i18n.t("settings_history_step_option").replace("{n}", "10")}</option>
                 <option value="20">${i18n.t("settings_history_step_option").replace("{n}", "20")}</option>
@@ -461,7 +462,7 @@ class SettingsApp {
             </div>
             <div>
               <label class="block text-xs font-mono text-slate-500 mb-2">${i18n.t("settings_clear_history_label")}</label>
-              <p id="history-info" class="text-[10px] text-slate-600 mb-3"></p>
+              <p id="history-info" class="text-[10px] text-slate-500 mb-3"></p>
               <button id="btn-clear-history" class="px-4 py-2 bg-red-900/30 border border-red-800/50 text-[10px] font-mono hover:bg-red-900/60 rounded transition-colors text-red-400 hover:text-red-300">${i18n.t("settings_clear_history_btn")}</button>
             </div>
           </div>
@@ -485,7 +486,7 @@ class SettingsApp {
       case "about":
         content.innerHTML = `
           <h2 class="text-sm font-mono font-bold uppercase tracking-widest text-slate-400 border-b border-slate-800 pb-3 mb-6">${i18n.t("settings_about_title")}</h2>
-          <p class="text-[10px] text-slate-600 mb-4 leading-relaxed">${i18n.t("settings_about_desc")}</p>
+          <p class="text-[10px] text-slate-500 mb-4 leading-relaxed">${i18n.t("settings_about_desc")}</p>
           <div class="space-y-3 text-xs font-mono text-slate-500">
             <p><span class="text-slate-400">${i18n.t("settings_about_app")}:</span> RimUI</p>
             <p><span class="text-slate-400">${i18n.t("settings_about_version")}:</span> <span id="app-version"></span></p>
@@ -505,6 +506,7 @@ class SettingsApp {
         this.bindUpdater();
         break;
     }
+    enhanceSelects(content);
   }
 
   // ============================================================
