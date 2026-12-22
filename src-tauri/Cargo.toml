@@ -1,6 +1,6 @@
 [package]
 name = "tauri-app"
-version = "1.0.10"
+version = "1.0.11"
 description = "RimWorld mod manager"
 authors = ["Pulsarium"]
 edition = "2021"
@@ -29,7 +29,7 @@ petgraph = "0.6"
 rusqlite = { version = "0.31", features = ["bundled"] }
 tokio = { version = "1", features = ["full"] }
 notify = "7"
-reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "blocking", "gzip"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "rustls-tls-native-roots", "json", "blocking", "gzip"] }
 scraper = "0.20"
 regex = "1"
 zip = { version = "2", default-features = false, features = ["deflate"] }
