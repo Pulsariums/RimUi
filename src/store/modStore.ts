@@ -27,7 +27,7 @@ function placeInList(list: string[], ids: string[], place?: DropPlace): string[]
 /** Raf kaynak filtresi — "all" dışındaki değerler modSource() ile eşleşir. */
 export type ShelfSource = "all" | "workshop" | "local" | "external" | "dlc" | "dead";
 /** Raf görünüm sıralaması — "load" kanonik yükleme sırasıdır. */
-export type ShelfSort = "load" | "name" | "author" | "updated" | "deps";
+export type ShelfSort = "load" | "game" | "name" | "author" | "updated" | "deps";
 
 const SHELF_COLLATOR = new Intl.Collator("tr", { sensitivity: "base" });
 
@@ -145,6 +145,7 @@ class ModStore {
   private activeVersion = "all";
   private libraryVersion = "all";
   private activeSort: ShelfSort = "load";
+  private gameRank = new Map<string, number>();
   private librarySort: ShelfSort = "load";
 
   private listeners: Listener<ModMetadata[]>[] = [];
@@ -522,6 +523,13 @@ class ModStore {
   }
 
   /** Raf görünüm sıralamasını ayarla; "load" kanonik sırayı korur. */
+  /** Preset'in oyuna yazılacak sırası; aktif rafın "game" görünümü kullanır. */
+  public setGameOrder(order: string[]): void {
+    if (order.length === this.gameRank.size && order.every((id, i) => this.gameRank.get(id) === i)) return;
+    this.gameRank = new Map(order.map((id, i) => [id, i]));
+    if (this.activeSort === "game") this.notifyMods();
+  }
+
   public setShelfSort(active: boolean, sort: ShelfSort): void {
     if (active) this.activeSort = sort;
     else this.librarySort = sort;
@@ -605,6 +613,10 @@ class ModStore {
   /** Görünüm sıralaması karşılaştırıcısı ("load" için çağrılmaz). */
   private compareShelfMods(sort: ShelfSort, a: ModMetadata, b: ModMetadata): number {
     switch (sort) {
+      case "game": {
+        const rank = (m: ModMetadata) => this.gameRank.get(normalizeModId(m.package_id)) ?? Infinity;
+        return rank(a) - rank(b) || 0;
+      }
       case "name":
         return SHELF_COLLATOR.compare(a.name, b.name);
       case "author": {

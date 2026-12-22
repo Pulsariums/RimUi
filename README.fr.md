@@ -30,7 +30,7 @@ RimUI recherche les nouvelles versions au démarrage et dans Paramètres → À 
 - **Recherche et filtres** — recherche plein texte, filtre de source (Tout / Workshop / Local / Externe / DLC / Mort), filtre de version RimWorld et tri par ordre de chargement, nom, auteur, dernière modification ou nombre de dépendances.
 - **Profils (presets)** — créer, enregistrer, appliquer, dupliquer, renommer, supprimer ; copie de travail séparée de Default ; import/export RimSort `.rmod`, RimPy `.json`, `ModsConfig.xml` ou `.txt`.
 - **Tri par règles** — règles des mods (`About.xml`), règles communautaires de RimSort et dépendances dans un seul graphe ; une liste correcte reste inchangée.
-- **Enregistrer et Lancer** — Default est la liste du jeu et ne change qu'à l'enregistrement ; les presets s'enregistrent seuls. Lancer trie, enregistre et ouvre le jeu.
+- **Enregistrer et Lancer** — Default est la liste du jeu et ne change qu'à l'enregistrement ; les presets s'enregistrent seuls. Un preset se dispose librement ; l'ordre de chargement du jeu est calculé à part. Lancer enregistre et ouvre le jeu.
 - **Rapports d'erreurs** — lit les journaux de RimWorld, nomme les mods responsables et explique le problème.
 - **Cinq thèmes** — bleu, graphite, forêt, papier et glace.
 - **Valider le tri** — toast de succès ; fenêtre des dépendances manquantes qui active les mods présents et télécharge les autres depuis le Workshop (badge DLC inclus) ; erreurs de cycle ; violations d'ordre avec suggestion SORT.

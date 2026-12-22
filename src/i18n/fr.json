@@ -132,7 +132,7 @@
   "consistency_mods": "mods",
   "btn_undo": "Annuler (Ctrl+Z)",
   "btn_redo": "Rétablir (Ctrl+Y)",
-  "btn_sort": "Trier par dépendances",
+  "btn_sort": "Trier selon les règles",
   "selected_count": "{n} sélectionnés",
   "batch_add_group": "AJOUTER AU GROUPE",
   "batch_update": "MISE À JOUR",
@@ -485,7 +485,7 @@
   "update_restarting": "Installé, redémarrage…",
   "save_preset_title": "Écrire ce preset dans le jeu (le preset est déjà enregistré)",
   "save_clean_title": "Le jeu utilise déjà cette liste",
-  "launch_title": "Trier, enregistrer et lancer le jeu",
+  "launch_title": "Enregistrer et lancer le jeu",
   "launch_anyway": "LANCER QUAND MÊME",
   "preset_not_in_game": "PAS ENCORE EN JEU",
   "toast_config_changed_draft": "La liste du jeu a changé. Vos modifications non enregistrées restent à l'écran.",
@@ -549,5 +549,10 @@
   "issue_save_help": "Cette sauvegarde utilisait un mod retiré. Remettez-le, sinon ses objets seront perdus.",
   "issue_texture": "Image manquante",
   "issue_texture_help": "Une image manque et s'affiche en carré rose. Le jeu fonctionne quand même.",
-  "source_core": "Le jeu de base"
+  "source_core": "Le jeu de base",
+  "active_header_preset": "DISPOSITION DU PRESET",
+  "shelf_sort_layout": "Ma disposition",
+  "shelf_sort_game": "Ordre en jeu",
+  "btn_sort_preset": "Dans un preset l'ordre est visuel ; le programme fixe celui du jeu",
+  "toast_order_issues": "Votre ordre enfreint {n} règles ; TRIER les corrige."
 }

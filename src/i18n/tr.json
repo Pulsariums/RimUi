@@ -132,7 +132,7 @@
   "consistency_mods": "mod",
   "btn_undo": "Geri Al (Ctrl+Z)",
   "btn_redo": "İleri Al (Ctrl+Y)",
-  "btn_sort": "Bağımlılığa göre sırala",
+  "btn_sort": "Kurallara göre sırala",
   "selected_count": "{n} seçili",
   "batch_add_group": "GRUBA EKLE",
   "batch_update": "GÜNCELLE",
@@ -485,7 +485,7 @@
   "update_restarting": "Kuruldu, yeniden başlatılıyor…",
   "save_preset_title": "Bu preseti oyuna yaz (preset zaten kayıtlı)",
   "save_clean_title": "Oyundaki liste zaten bu",
-  "launch_title": "Sırala, kaydet ve oyunu başlat",
+  "launch_title": "Kaydet ve oyunu başlat",
   "launch_anyway": "YİNE DE BAŞLAT",
   "preset_not_in_game": "OYUNA YAZILMADI",
   "toast_config_changed_draft": "Oyundaki liste değişti. Kaydetmediğin değişiklikler ekranda duruyor.",
@@ -549,5 +549,10 @@
   "issue_save_help": "Bu kayıt, sonradan kaldırılan bir modla oynanmış. O modu geri ekle; eklemezsen eşyaları kaybolur.",
   "issue_texture": "Görsel eksik",
   "issue_texture_help": "Bir görsel bulunamadı; oyunda pembe kare görünür. Oyunu bozmaz.",
-  "source_core": "Oyunun kendisi"
+  "source_core": "Oyunun kendisi",
+  "active_header_preset": "PRESET DÜZENİ",
+  "shelf_sort_layout": "Kendi düzenim",
+  "shelf_sort_game": "Oyundaki sıra",
+  "btn_sort_preset": "Preset'te sıra yalnız görünümdür; oyunun sırasını program kurar",
+  "toast_order_issues": "Sıranda {n} kural ihlali var; SIRALA düğmesi düzeltir."
 }

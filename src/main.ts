@@ -137,6 +137,7 @@ class App {
             this.ensureActiveGhosts();
             this.persistActiveRefs();
 
+            this.gameOrder = null;
             // Gerçek yükleme bitti — per-panel göstergeleri kapat
             this.updateLoadingProgress(mods.length, mods.length);
             this.hideShelfLoading();
@@ -196,7 +197,11 @@ class App {
 
     // Topluluk kuralları: sıralama ve uyumsuzluk uyarıları kullanır; inmezse son kopyayla sürer.
     void ModService.loadCommunityRules()
-      .then(list => modStore.setCommunityConflicts(list))
+      .then(list => {
+        modStore.setCommunityConflicts(list);
+        this.gameOrder = null;
+        return this.refreshGameOrder();
+      })
       .catch(err => console.warn("Topluluk kurallari yuklenemedi:", err));
 
     // SteamCMD penceresi indirme bitince yayın yapar → kütüphaneyi arka planda tazele
@@ -240,6 +245,7 @@ class App {
       this.renderPresets(profileStore.getProfileNames());
       this.updateUndoRedoButtons();
       this.updateApplyButtonState();
+      void this.refreshGameOrder();
     });
     this.updateApplyButtonState();
 
@@ -505,6 +511,8 @@ class App {
     try {
       const mods = await ModService.scanMods(s.rimworld_mods_path, s.db_path);
       const res = modStore.syncMods(mods);
+      this.gameOrder = null;
+      void this.refreshGameOrder();
       this.ensureActiveGhosts();
       this.persistActiveRefs();
       if (res.added > 0 || res.removed > 0) {
@@ -649,7 +657,13 @@ class App {
 
     this.applying = true;
     try {
-      const written = [...modStore.getActiveProfileMods()];
+      let written: string[];
+      try {
+        written = await this.resolveGameList();
+      } catch (err) {
+        Toast.show(i18n.t("toast_sorted_fail"), "error");
+        return false;
+      }
       if (!(await this.saveWorkspaceToModsConfig(written))) return false;
       const active = profileStore.getActiveProfile();
       if (active?.isDefault && sameList(active.active_mods || [], written)) profileStore.saveDefault();
@@ -663,10 +677,11 @@ class App {
     }
   }
 
-  /** BAŞLAT: bağımlılıkları tamamlar, sıralar, gerekiyorsa oyuna yazar ve oyunu açar. */
+  /** BAŞLAT: bağımlılıkları tamamlar, gerekiyorsa oyuna yazar ve oyunu açar. */
   private async handleLaunch(): Promise<void> {
     if (this.launching) return;
     this.launching = true;
+    let started = false;
     try {
       const exe = settingsStore.getSettings().rimworld_exe_path;
       if (!exe) {
@@ -679,22 +694,106 @@ class App {
       }
       const missing = this.collectMissingDependencies();
       if (missing.length > 0 && !(await this.showMissingDepsDialog(missing, true))) return;
-      const moved = await this.sortActiveMods();
-      if (moved) Toast.show(i18n.t("toast_sorted").replace("{n}", String(moved)), "info");
+      // Default'ta sıra kullanıcınındır; yalnız bağımlılık eklendiyse yerine konur, ihlal bildirilir.
+      if (!this.isPresetSelected()) {
+        if (activated.length > 0) await this.sortActiveMods();
+        const issues = await this.findOrderIssues();
+        if (issues.length > 0) Toast.show(i18n.t("toast_order_issues").replace("{n}", String(issues.length)), "warning");
+      }
       if (this.isGamePending() && !(await this.handleApplyToGame())) return;
       try {
         await ModService.launchGame(exe);
+        started = true;
       } catch (err) {
         Toast.show(i18n.t("toast_launch_failed") + " " + err, "error");
       }
     } finally {
-      this.launching = false;
+      // Oyun penceresi gelene kadar ikinci tık yeni bir oyun açmasın.
+      window.setTimeout(() => { this.launching = false; }, started ? 3000 : 0);
     }
   }
 
-  /** Ekrandaki liste oyundakinden farklı mı? KAYDET, BAŞLAT ve preset ışıkları buna bakar. */
+  /**
+   * Preset'te görünen sıra yalnız düzendir; oyunun sırası buradan gelir. Girdi alfabetiktir:
+   * aynı modlar, ekranda nasıl dizilirse dizilsin, her zaman aynı sırayı verir.
+   */
+  private gameOrder: { key: string; order: string[] } | null = null;
+
+  private isPresetSelected(): boolean {
+    const active = profileStore.getActiveProfile();
+    return !!active && !active.isDefault;
+  }
+
+  private gameOrderKey(): string {
+    return [...modStore.getActiveProfileMods()].sort().join("|");
+  }
+
+  /** Oyuna yazılacak liste: Default'ta ekrandaki sıra, preset'te hesaplanan sıra. */
+  private async resolveGameList(): Promise<string[]> {
+    if (!this.isPresetSelected()) return [...modStore.getActiveProfileMods()];
+    const key = this.gameOrderKey();
+    if (this.gameOrder?.key === key) return this.gameOrder.order;
+    const ids = [...modStore.getActiveProfileMods()].sort();
+    const { order } = await ModService.sortModsRimworld(ids, id => modStore.findMod(id));
+    if (!sameList([...order].sort(), ids)) throw new Error("sort mismatch");
+    this.gameOrder = { key, order };
+    return order;
+  }
+
+  /** Preset değişince oyun sırasını arkada hazırlar, düğme ve ışıkları tazeler. */
+  private async refreshGameOrder(): Promise<void> {
+    const preset = this.isPresetSelected();
+    this.updateOrderMode(preset);
+    if (preset && this.gameOrder?.key !== this.gameOrderKey()) {
+      try {
+        await this.resolveGameList();
+      } catch (err) {
+        console.warn("Oyun sirasi hesaplanamadi:", err);
+      }
+      this.updateApplyButtonState();
+      this.renderPresets(profileStore.getProfileNames());
+    }
+    modStore.setGameOrder(this.isPresetSelected() ? this.gameOrder?.order ?? [] : []);
+  }
+
+  /** Raf başlığı ve sıra seçeneği hangi sıranın görüldüğünü söyler. */
+  private updateOrderMode(preset: boolean): void {
+    const text = (el: Element | null, key: string) => {
+      if (!el || el.getAttribute("data-i18n") === key) return;
+      el.setAttribute("data-i18n", key);
+      el.textContent = i18n.t(key);
+    };
+    const select = document.getElementById("active-sort") as HTMLSelectElement | null;
+    text(document.getElementById("active-shelf-title"), preset ? "active_header_preset" : "active_header");
+    text(select?.querySelector('option[value="load"]') ?? null, preset ? "shelf_sort_layout" : "shelf_sort_load");
+    const option = select?.querySelector('option[value="game"]');
+    if (preset && select && !option) {
+      const added = new Option(i18n.t("shelf_sort_game"), "game");
+      added.setAttribute("data-i18n", "shelf_sort_game");
+      select.options[0].after(added);
+    } else if (!preset && select && option) {
+      if (select.value === "game") {
+        select.value = "load";
+        modStore.setShelfSort(true, "load");
+      }
+      option.remove();
+    }
+    const sort = document.getElementById("btn-sort") as HTMLButtonElement | null;
+    if (sort) {
+      sort.disabled = preset;
+      sort.title = i18n.t(preset ? "btn_sort_preset" : "btn_sort");
+      sort.setAttribute("data-i18n-title", preset ? "btn_sort_preset" : "btn_sort");
+    }
+  }
+
+  /** Oyuna yazılacak liste oyundakinden farklı mı? KAYDET, BAŞLAT ve preset ışıkları buna bakar. */
   private isGamePending(): boolean {
-    return !sameList(modStore.getActiveProfileMods(), profileStore.getSavedDefaultMods());
+    const saved = profileStore.getSavedDefaultMods();
+    if (!this.isPresetSelected()) return !sameList(modStore.getActiveProfileMods(), saved);
+    const key = this.gameOrderKey();
+    if (this.gameOrder?.key === key) return !sameList(this.gameOrder.order, saved);
+    // Sıra henüz hesaplanıyor: şimdilik yalnız mod kümesine bakılır.
+    return key !== [...saved].sort().join("|");
   }
 
   /** KAYDET yalnız oyuna yazılacak fark varken açıktır; ipucu nedenini söyler. */
@@ -1103,7 +1202,12 @@ class App {
       const previousLabel = confirmBtn.textContent;
       confirmBtn.textContent = i18n.t("btn_writing");
       try {
-        const content = buildExportContent(profile, fmt, this.exportConfig || undefined);
+        // Dosyayı okuyan program sıraya uyar: preset'in düzeni değil, oyun sırası yazılır.
+        const ids = [...(profile.active_mods || [])];
+        const order = profile.isDefault
+          ? ids
+          : (await ModService.sortModsRimworld(ids.sort(), id => modStore.findMod(id))).order;
+        const content = buildExportContent({ ...profile, active_mods: order }, fmt, this.exportConfig || undefined);
         const path = await save({
           defaultPath: suggestedFileName(profile.name, fmt),
           filters: [{ name: fmt.toUpperCase(), extensions: [formatExtension(fmt)] }]
@@ -1581,6 +1685,7 @@ class App {
 
   /** SIRALA düğmesi: kurulu bağımlılıkları ekler, sıralar ve sonucu bildirir. */
   private async handleSortMods(): Promise<void> {
+    if (this.isPresetSelected()) return;
     const activated = this.autoActivateInstalledDependencies();
     if (activated.length > 0) {
       Toast.show(i18n.t("deps_auto_activated").replace("{n}", String(activated.length)), "info");
@@ -1669,30 +1774,15 @@ class App {
     }
   }
 
-  /** Aktif mod sıralamasının bağımlılık geçerliliğini kontrol eder */
-  private async handleValidateSorting(): Promise<void> {
-    const activated = this.autoActivateInstalledDependencies();
-    if (activated.length > 0) {
-      Toast.show(i18n.t("deps_auto_activated").replace("{n}", String(activated.length)), "info");
-      // Yeni eklenenler listenin sonuna geldiği için sıra ihlali çıkmasın: otomatik sırala
-      await this.handleSortMods();
-    }
-
+  /** Ekrandaki sıranın bozduğu kurallar; birbiriyle çelişen kurallar sayılmaz. */
+  private async findOrderIssues(): Promise<OrderIssue[]> {
     const activeIds = modStore.getActiveProfileMods();
-    if (activeIds.length === 0) {
-      Toast.show(i18n.t('toast_no_active_mods'), "info");
-      return;
-    }
-
     const metas = activeIds
       .map(id => modStore.findMod(id))
       .filter((m): m is ModMetadata => !!m);
     const activeSet = new Set(activeIds.map(normalizeModId));
     const index = new Map<string, number>();
     activeIds.forEach((id, i) => index.set(normalizeModId(id), i));
-
-    // Eksik bağımlılıklar — yalnız aktif modların bildirdiği, kütüphanede canlı olmayanlar
-    const missing = this.collectMissingDependencies();
 
     // Sıra ihlalleri — yalnız aktif modlar arasında
     const orderIssues: OrderIssue[] = [];
@@ -1737,7 +1827,27 @@ class App {
     // Birbiriyle çelişen kurallar sıralamayla giderilemez; ihlal sayılmaz.
     const { ignored } = await ModService.sortModsRimworld(activeIds, id => modStore.findMod(id)).catch(() => ({ ignored: [] }));
     const unsolvable = new Set(ignored.map(([before, after]) => `${before}|${after}`));
-    const fixable = orderIssues.filter(o => !unsolvable.has(o.pair));
+    return orderIssues.filter(o => !unsolvable.has(o.pair));
+  }
+
+  /** Aktif mod sıralamasının bağımlılık geçerliliğini kontrol eder */
+  private async handleValidateSorting(): Promise<void> {
+    const activated = this.autoActivateInstalledDependencies();
+    if (activated.length > 0) {
+      Toast.show(i18n.t("deps_auto_activated").replace("{n}", String(activated.length)), "info");
+      // Yeni eklenenler listenin sonuna geldiği için sıra ihlali çıkmasın.
+      if (!this.isPresetSelected()) await this.sortActiveMods();
+    }
+
+    const activeIds = modStore.getActiveProfileMods();
+    if (activeIds.length === 0) {
+      Toast.show(i18n.t('toast_no_active_mods'), "info");
+      return;
+    }
+
+    const missing = this.collectMissingDependencies();
+    // Preset'te oyun sırasını program kurar; elle düzeltilecek ihlal yoktur.
+    const fixable = this.isPresetSelected() ? [] : await this.findOrderIssues();
 
     if (missing.length > 0) {
       await this.showMissingDepsDialog(missing);

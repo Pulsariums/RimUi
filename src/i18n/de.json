@@ -132,7 +132,7 @@
   "consistency_mods": "Mods",
   "btn_undo": "Rückgängig (Strg+Z)",
   "btn_redo": "Wiederholen (Strg+Y)",
-  "btn_sort": "Nach Abhängigkeiten sortieren",
+  "btn_sort": "Nach Regeln sortieren",
   "selected_count": "{n} ausgewählt",
   "batch_add_group": "ZUR GRUPPE",
   "batch_update": "AKTUALISIEREN",
@@ -485,7 +485,7 @@
   "update_restarting": "Installiert, Neustart…",
   "save_preset_title": "Dieses Preset ins Spiel schreiben (das Preset selbst ist schon gespeichert)",
   "save_clean_title": "Das Spiel nutzt diese Liste bereits",
-  "launch_title": "Sortieren, speichern und Spiel starten",
+  "launch_title": "Speichern und Spiel starten",
   "launch_anyway": "TROTZDEM STARTEN",
   "preset_not_in_game": "NOCH NICHT IM SPIEL",
   "toast_config_changed_draft": "Die Liste im Spiel wurde geändert. Ihre ungespeicherten Änderungen bleiben sichtbar.",
@@ -549,5 +549,10 @@
   "issue_save_help": "Dieser Spielstand nutzte einen entfernten Mod. Fügen Sie ihn wieder hinzu, sonst gehen Gegenstände verloren.",
   "issue_texture": "Fehlendes Bild",
   "issue_texture_help": "Ein Bild fehlt und erscheint als rosa Quadrat. Das Spiel funktioniert trotzdem.",
-  "source_core": "Das Grundspiel"
+  "source_core": "Das Grundspiel",
+  "active_header_preset": "PRESET-ANORDNUNG",
+  "shelf_sort_layout": "Meine Anordnung",
+  "shelf_sort_game": "Reihenfolge im Spiel",
+  "btn_sort_preset": "In Presets ist die Reihenfolge nur optisch; das Programm legt die Spielreihenfolge fest",
+  "toast_order_issues": "Ihre Reihenfolge verletzt {n} Regeln; SORTIEREN behebt das."
 }

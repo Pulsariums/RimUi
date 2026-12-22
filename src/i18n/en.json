@@ -132,7 +132,7 @@
   "consistency_mods": "mods",
   "btn_undo": "Undo (Ctrl+Z)",
   "btn_redo": "Redo (Ctrl+Y)",
-  "btn_sort": "Sort by dependencies",
+  "btn_sort": "Sort by rules",
   "selected_count": "{n} selected",
   "batch_add_group": "ADD TO GROUP",
   "batch_update": "UPDATE",
@@ -485,7 +485,7 @@
   "update_restarting": "Installed, restarting…",
   "save_preset_title": "Write this preset to the game (the preset itself is already saved)",
   "save_clean_title": "The game already uses this list",
-  "launch_title": "Sort, save and launch the game",
+  "launch_title": "Save and launch the game",
   "launch_anyway": "LAUNCH ANYWAY",
   "preset_not_in_game": "NOT IN GAME YET",
   "toast_config_changed_draft": "The game's list changed. Your unsaved changes are still on screen.",
@@ -549,5 +549,10 @@
   "issue_save_help": "This save was played with a mod you removed. Add it back, or its items will be lost.",
   "issue_texture": "Missing image",
   "issue_texture_help": "An image was not found and shows as a pink square. It does not break the game.",
-  "source_core": "The base game"
+  "source_core": "The base game",
+  "active_header_preset": "PRESET LAYOUT",
+  "shelf_sort_layout": "My layout",
+  "shelf_sort_game": "Order in game",
+  "btn_sort_preset": "In presets the order is only visual; the program sets the game's order",
+  "toast_order_issues": "Your order breaks {n} rules; the SORT button fixes it."
 }

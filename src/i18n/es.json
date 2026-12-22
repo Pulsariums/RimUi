@@ -132,7 +132,7 @@
   "consistency_mods": "mods",
   "btn_undo": "Deshacer (Ctrl+Z)",
   "btn_redo": "Rehacer (Ctrl+Y)",
-  "btn_sort": "Ordenar por dependencias",
+  "btn_sort": "Ordenar según las reglas",
   "selected_count": "{n} seleccionados",
   "batch_add_group": "AÑADIR AL GRUPO",
   "batch_update": "ACTUALIZAR",
@@ -485,7 +485,7 @@
   "update_restarting": "Instalado, reiniciando…",
   "save_preset_title": "Escribir este preset en el juego (el preset ya está guardado)",
   "save_clean_title": "El juego ya usa esta lista",
-  "launch_title": "Ordenar, guardar e iniciar el juego",
+  "launch_title": "Guardar e iniciar el juego",
   "launch_anyway": "INICIAR IGUALMENTE",
   "preset_not_in_game": "AÚN NO EN EL JUEGO",
   "toast_config_changed_draft": "La lista del juego cambió. Tus cambios sin guardar siguen en pantalla.",
@@ -549,5 +549,10 @@
   "issue_save_help": "Esta partida usaba un mod que quitaste. Vuelve a añadirlo o se perderán sus objetos.",
   "issue_texture": "Falta una imagen",
   "issue_texture_help": "Falta una imagen y se ve un cuadro rosa. No rompe el juego.",
-  "source_core": "El juego base"
+  "source_core": "El juego base",
+  "active_header_preset": "DISPOSICIÓN DEL PRESET",
+  "shelf_sort_layout": "Mi disposición",
+  "shelf_sort_game": "Orden en el juego",
+  "btn_sort_preset": "En los presets el orden es solo visual; el programa fija el del juego",
+  "toast_order_issues": "Tu orden incumple {n} reglas; ORDENAR lo corrige."
 }
