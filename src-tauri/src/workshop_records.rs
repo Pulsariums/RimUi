@@ -109,6 +109,11 @@ pub async fn get(ids: Vec<String>, max_age: u64) -> Result<Records, String> {
     }
 }
 
+/// Kayıtlı dosya boyutu; bilinmiyorsa 0.
+pub fn known_size(id: &str) -> u64 {
+    path().and_then(|p| load(&p).get(id).map(|r| r.file_size)).unwrap_or(0)
+}
+
 /// İndirme bitince: içeriğin hangi Steam sürümü olduğu yazılır. Bilgi alınamazsa indirme yine geçerlidir.
 pub async fn note_installed(id: &str) {
     let result = async {

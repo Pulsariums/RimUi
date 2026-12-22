@@ -123,12 +123,6 @@ export class LibraryView {
       .sort((a, b) => b.record.time_updated - a.record.time_updated);
   }
 
-  public setFilter(filter: string): void {
-    const select = byId<HTMLSelectElement>("lib-filter");
-    select.value = filter;
-    select.dispatchEvent(new Event("change", { bubbles: true }));
-  }
-
   /** Güncelleme sekmesinin durum satırı için. */
   public status(): { tracked: number; checked: boolean; error: string } {
     return {

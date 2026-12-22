@@ -344,7 +344,6 @@ select[data-ui-select] { display: none; }
 .lib-act.is-primary:hover:not(:disabled) { background: var(--color-rust-light); }
 .scmd-badge[hidden] { display: none; }
 .lib-badge.is-info { border-color: var(--color-rust-light); color: var(--color-rust-light); }
-.report-go { display: block; margin-top: 8px; }
 
 /* Tarihçe listesi */
 .history-menu {
@@ -418,3 +417,11 @@ select[data-ui-select] { display: none; }
 .report-copy-info { flex: 1 1 260px; min-width: 0; font-size: 12px; color: var(--color-slate-100); overflow-wrap: anywhere; }
 .report-copy-info small { display: block; margin-top: 2px; font-family: var(--font-mono); font-size: 10px; color: var(--color-slate-500); }
 .report-copy.is-gone { opacity: 0.55; }
+.report-copy-note { margin: 4px 0 0; font-size: 11px; line-height: 1.5; color: var(--color-rust-light); }
+.report-copy-actions, .detail-replace { display: flex; flex-wrap: wrap; gap: 6px; }
+.detail-replace { margin-top: 6px; }
+
+/* Bozuk modu bulma */
+.bisect-answers { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.bisect-answers:empty { display: none; }
+.bisect-answers .lib-act { flex: 1 1 180px; height: auto; min-height: 36px; justify-content: center; }

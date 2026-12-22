@@ -1,3 +1,4 @@
+import { invoke } from "@tauri-apps/api/core";
 import { openModPage, type LibraryItem } from "../../services/libraryService";
 import { formatDate, installedTime } from "../../services/workshopRecords";
 import { LINK_ICON } from "../../ui/sourceIcons";
@@ -63,9 +64,8 @@ function readConcurrencySetting(): number {
  * Tek indirme yöneticisi (IS-49).
  *
  * Toplu indirme, tek güncelleme ve "hemen kur" aynı kuyruktan geçer.
- * - İptal: satır `cancelled` terminaline geçer, backend sonucu yok sayılır.
- * - `AbortController` yalnız UI kilidini bırakmak içindir; backend iptal
- *   yeteneği yoksa sonuç geldiğinde "İptal istendi" satırında kalır.
+ * - İptal: satır `cancelled` olur ve SteamCMD durdurulur. Steam istemcisinin
+ *   indirmesi durdurulamaz; onun sonucu yok sayılır.
  * - Eşzamanlılık: yalnız SteamCMD yolunda N satır paralel işlenir; Steam
  *   istemcisi/native yolda tek uçuş korunur.
  */
@@ -223,7 +223,7 @@ class DownloadManager {
             aborted = true;
           } else if (item.cancelRequested) {
             item.status = "cancelled";
-            item.error = i18n.t("scmd_cancelled_ignored");
+            item.error = i18n.t("scmd_cancelled");
             summary.cancelled++;
             summary.failed.push(item);
           } else {
@@ -247,7 +247,7 @@ class DownloadManager {
     if (!methodAborted) this.hooks.onFinished(summary);
   }
 
-  /** Tek satırı iptal eder; çalışan işin backend sonucu yok sayılır. */
+  /** Tek satırı iptal eder. */
   public cancel(id: string): boolean {
     const item = this.queue.get(id);
     if (!item) return false;
@@ -401,10 +401,7 @@ class SteamCmdApp {
     });
   }
 
-  /** `installed:duplicate` gibi bir hedef, kütüphaneyi o süzgeçle açar. */
-  private switchTab(target: string) {
-    const [tab, filter] = target.split(":");
-    if (filter) this.library.setFilter(filter);
+  private switchTab(tab: string) {
     document.querySelectorAll(".scmd-tab").forEach((b) => b.classList.toggle("active", (b as HTMLElement).dataset.tab === tab));
     document.querySelectorAll<HTMLElement>(".scmd-panel").forEach((p) => {
       p.classList.toggle("hidden", p.id !== `tab-${tab}`);
@@ -597,7 +594,17 @@ class SteamCmdApp {
       // İndirme öncesi: bozuk/eksik yolu çöz ve ayarlara işle (backend ensure akışını besler)
       await this.syncSteamcmdPath();
       if (signal.aborted) throw new Error(i18n.t("scmd_cancelled"));
-      await ModService.downloadMod(modId);
+      // İptal, SteamCMD henüz başlamadıysa (sırada bekliyorsa) başlayana kadar yinelenir.
+      let running = true;
+      const stop = async () => {
+        while (running && !(await invoke<boolean>("cancel_download", { modId }))) await new Promise(r => setTimeout(r, 500));
+      };
+      signal.addEventListener("abort", () => void stop(), { once: true });
+      try {
+        await ModService.downloadMod(modId);
+      } finally {
+        running = false;
+      }
       // Otomatik kurulduysa yeni yolu kalıcı yap
       void this.syncSteamcmdPath();
     }

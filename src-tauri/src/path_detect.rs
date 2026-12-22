@@ -140,7 +140,7 @@ fn parse_reg_output(text: &str) -> Vec<RegEntry> {
 /// `reg query <key> /s` çalıştırır; hata/anahtar yoksa boş liste.
 #[cfg(target_os = "windows")]
 fn reg_query_recursive(key: &str) -> Vec<RegEntry> {
-    let out = match std::process::Command::new("reg")
+    let out = match crate::child_env::hidden("reg")
         .args(["query", key, "/s"])
         .output()
     {
@@ -153,7 +153,7 @@ fn reg_query_recursive(key: &str) -> Vec<RegEntry> {
 /// Windows kayıt defterinden tek bir string değer okur (`reg query /v`).
 #[cfg(target_os = "windows")]
 fn registry_string_value(key: &str, value_name: &str) -> Option<String> {
-    let out = std::process::Command::new("reg")
+    let out = crate::child_env::hidden("reg")
         .args(["query", key, "/v", value_name])
         .output()
         .ok()?;

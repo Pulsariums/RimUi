@@ -11,6 +11,8 @@ export async function safeInvoke<T>(command: string, args?: any): Promise<T> {
     const result = await invoke<T>(command, args);
     return result;
   } catch (error: any) {
+    // Kullanıcı kendi durdurdu; hata değildir.
+    if (error === "cancelled") throw new Error(error);
     console.error(`[TauriBridge] Error in ${command}:`, error);
 
     let errorMessage = "Bilinmeyen bir hata oluştu.";

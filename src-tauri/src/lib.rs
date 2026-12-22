@@ -69,6 +69,12 @@ async fn analyze_game_log(id: String, mods: Vec<log_doctor::ModRef>) -> Result<l
     tokio::task::spawn_blocking(move || log_doctor::analyze_report(&id, &mods)).await.map_err(|e| e.to_string())?
 }
 
+/// SteamCMD indirmesini gerçekten durdurur; başlamamış indirmede `false`.
+#[tauri::command]
+async fn cancel_download(mod_id: String) -> bool {
+    tokio::task::spawn_blocking(move || steamcmd::cancel(&mod_id)).await.unwrap_or(false)
+}
+
 /// Kurulu oyunun sürümü ("1.6"); dosya okunamazsa boş.
 #[tauri::command]
 fn game_version(mods_dir: String) -> Option<String> {
@@ -315,6 +321,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             self_update::cleanup();
+            std::thread::spawn(steamcmd::clean_leftovers);
             std::thread::spawn(log_doctor::reports::archive);
             // RimSort Watchdog: ModsConfig.xml değişikliklerini izle
             // Config yolunu detect_rimworld_paths mantığıyla bul
@@ -335,6 +342,8 @@ pub fn run() {
             install_update,
             restart_app,
             game_version,
+            cancel_download,
+            mod_engine::replacements::mod_replacements,
             list_game_logs,
             analyze_game_log,
             scan_mods,
@@ -369,7 +378,14 @@ pub fn run() {
             move_mod_to_rimworld,
             clear_mods_cache
         ])
-        .run(tauri::generate_context!())
+        .build(tauri::generate_context!())
+        .map(|app| {
+            app.run(|_, event| {
+                if let tauri::RunEvent::Exit = event {
+                    steamcmd::stop_all();
+                }
+            });
+        })
         .unwrap_or_else(|e| eprintln!("Uygulama başlatılamadı: {e}"));
 }
 

@@ -161,7 +161,7 @@ pub fn list(mods_dir: &Path) -> Result<Vec<LibraryItem>, String> {
     Ok(items)
 }
 
-fn folder_size(dir: &Path) -> u64 {
+pub(crate) fn folder_size(dir: &Path) -> u64 {
     std::fs::read_dir(dir)
         .into_iter()
         .flatten()

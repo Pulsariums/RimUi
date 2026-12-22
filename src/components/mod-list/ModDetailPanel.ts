@@ -1,4 +1,6 @@
 import { formatDate, workshopUrl } from "../../services/workshopRecords";
+import { openModPage } from "../../services/libraryService";
+import type { Replacement } from "../../ui/replaceMod";
 import { UPDATE_ICON } from "../../ui/sourceIcons";
 import { workshopStatus } from "./workshopStatus";
 import { convertFileSrc } from "@tauri-apps/api/core";
@@ -145,6 +147,8 @@ export class ModDetailPanel {
     body.appendChild(packageSection.section);
 
     if (mod.workshop_id) body.appendChild(this.createWorkshopSection(mod, mod.workshop_id));
+    const replacement = workshopStatus.replacement(mod);
+    if (replacement) body.appendChild(this.createReplacementSection(mod, replacement));
 
     // Desteklenen sürümler
     const supportedSection = this.createSection("detail_supported");
@@ -281,6 +285,29 @@ export class ModDetailPanel {
     line(`${i18n.t("workshop_updated_at")}: ${formatDate(record.time_updated, lang)}`);
     line(`${i18n.t("workshop_installed_at")}: ${formatDate(workshopStatus.installedAt(mod), lang)}`);
     if (workshopStatus.isOutdated(mod)) line(i18n.t("workshop_outdated"), "text-rust-light font-semibold");
+    return section;
+  }
+
+  private createReplacementSection(mod: ModMetadata, next: Replacement): HTMLElement {
+    const { section, value } = this.createSection("detail_replacement");
+    value.className = "text-slate-300 text-xs leading-relaxed";
+    const text = document.createElement("div");
+    text.textContent = i18n.t("replace_by").replace("{name}", next.name).replace("{author}", next.author);
+    const actions = document.createElement("div");
+    actions.className = "detail-replace";
+    const button = (label: string, run: () => void) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "lib-act";
+      b.textContent = i18n.t(label);
+      b.addEventListener("click", run);
+      actions.append(b);
+      return b;
+    };
+    const working = workshopStatus.isWorking(mod);
+    button(working ? "validate_downloading" : "replace_action", () => void workshopStatus.replace(mod)).disabled = working;
+    button("detail_workshop_open", () => void openModPage("", next.id));
+    value.append(text, actions);
     return section;
   }
 

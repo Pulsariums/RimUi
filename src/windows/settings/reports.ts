@@ -5,9 +5,11 @@ import { i18n } from "../../services/i18nService";
 import { ModService } from "../../services/modService";
 import { emit } from "@tauri-apps/api/event";
 import { confirmDelete } from "../../components/shared/ConfirmModal";
-import { LibraryService, type LibraryItem } from "../../services/libraryService";
-import { fetchWorkshopRecords, formatDate as formatDay, type WorkshopRecord } from "../../services/workshopRecords";
-import { windowManager } from "../../services/windowManager";
+import { newestVersion } from "../../services/gameVersion";
+import { LibraryService, openModPage, type LibraryItem } from "../../services/libraryService";
+import { fetchWorkshopRecords, formatDate as formatDay, installedTime, isOutdated, isScenario, type WorkshopRecord } from "../../services/workshopRecords";
+import { downloadMod } from "../../ui/downloadMod";
+import { findReplacements, replaceMod, type Replacement } from "../../ui/replaceMod";
 import { settingsStore } from "../../store/settingsStore";
 import { normalizeModId } from "../../utils/modId";
 
@@ -124,9 +126,11 @@ async function showAnalysis(page: HTMLElement, report: Report): Promise<void> {
 
   let result: Analysis;
   let names = new Map<string, string>();
+  let activeIds = new Set<string>();
   try {
     const mods = await findMods();
     names = mods.names;
+    activeIds = new Set(mods.active.map(m => normalizeModId(m.package_id)));
     result = await invoke<Analysis>("analyze_game_log", { id: report.id, mods: mods.active });
   } catch (err) {
     body.replaceChildren(el("p", "report-empty", String(err)));
@@ -153,12 +157,29 @@ async function showAnalysis(page: HTMLElement, report: Report): Promise<void> {
   }
 
   if (result.suspects.length > 0) body.append(el("h3", "report-section", i18n.t("reports_suspects")));
+  const waiting: ((disk: Disk) => void)[] = [];
   for (const s of result.suspects) {
     const known = names.get(normalizeModId(s.id));
+    const issues = result.issues.filter(i => i.mods.includes(s.id));
+    const folders = [...new Set(issues
+      .filter(i => i.kind === "duplicate")
+      .flatMap(i => i.detail.split("\n").map(l => l.trim()).filter(l => /^([A-Za-z]:[\\/]|\/)/.test(l))))];
     // Kopya ve bozuk modlar diskte vardır; "listende yok" notu yalnız gerçekten olmayan modlar içindir.
     const onDisk = s.installed || !!known || s.kinds.some(k => k === "duplicate" || k === "bad_about");
-    body.append(card(known ?? s.name, onDisk ? "" : i18n.t("reports_not_installed"), s.kinds, result.issues.filter(i => i.mods.includes(s.id))));
+    const box = card(known ?? s.name, onDisk ? "" : i18n.t("reports_not_installed"), s.kinds, issues);
+    const actions = el("div", "");
+    box.querySelector(".report-raw")?.before(actions);
+    body.append(box);
+    waiting.push(disk => {
+      renderActions(actions, s, folders, disk, activeIds.has(normalizeModId(s.id)));
+      // Senaryonun tanıtım dosyasında mod kimliği hiç olmaz; bozuk değildir.
+      if (s.kinds.length === 1 && s.kinds[0] === "bad_about" && itemsOf(disk, s, folders).some(i => isScenario(disk.records[i.workshop_id]))) {
+        box.querySelector(".report-card-text")?.replaceChildren(i18n.t("issue_scenario_help"));
+      }
+    });
   }
+  // Steam yanıtı beklenirken hata açıklamaları okunabilsin.
+  if (waiting.length > 0) void readDisk().then(disk => waiting.forEach(fill => fill(disk)));
 
   const minor = general.filter(i => i.kind === "about_note");
   const rest = general.filter(i => !blocking.includes(i.kind) && i.kind !== "about_note");
@@ -172,63 +193,112 @@ async function showAnalysis(page: HTMLElement, report: Report): Promise<void> {
   }
 }
 
-/** Modun kopyaları: hangisinin kalacağına karar vermek için sürüm, tarih ve Atölye başlığı; yanında silme. */
-async function showCopies(host: HTMLElement, folders: string[]): Promise<void> {
-  const same = (a: string, b: string) => a.replace(/\\/g, "/").toLowerCase() === b.replace(/\\/g, "/").toLowerCase();
-  let items: LibraryItem[] = [];
-  let records: Record<string, WorkshopRecord> = {};
-  try {
-    items = (await LibraryService.list()).filter(i => folders.some(f => same(f, i.path)));
-    records = await fetchWorkshopRecords(items.map(i => i.workshop_id));
-  } catch (err) {
-    console.warn("Kopya bilgisi eksik:", err);
-  }
-  const lang = i18n.getCurrentLang();
-  for (const folder of folders) {
-    const item = items.find(i => same(folder, i.path));
-    const row = el("div", "report-copy");
-    const info = el("div", "report-copy-info");
-    const record = item && records[item.workshop_id];
-    const newest = item && [...item.supported_versions].pop();
-    info.append(
-      item
-        ? [
-            record?.title || item.name,
-            item.version ? `v${item.version}` : i18n.t("reports_no_version"),
-            newest ? `RimWorld ${newest}` : "",
-            `${i18n.t("reports_copy_date")} ${formatDay(record?.installed_version || item.modified_ms / 1000, lang)}`
-          ].filter(Boolean).join(" · ")
-        : i18n.t("reports_copy_gone"),
-      el("small", "", folder)
-    );
-    row.append(info);
-    row.classList.toggle("is-gone", !item);
-    if (item) {
-      const show = el("button", "lib-act", i18n.t("reports_open_folder"));
-      show.type = "button";
-      show.addEventListener("click", () => void revealItemInDir(item.path).catch(err => Toast.show(String(err), "error")));
-      const remove = el("button", "lib-act is-danger", i18n.t("lib_delete"));
-      remove.type = "button";
-      remove.addEventListener("click", async () => {
-        if (!(await confirmDelete(i18n.t("lib_delete_confirm").replace("{n}", "1")))) return;
-        try {
-          const [failed] = await LibraryService.remove([item.path]);
-          if (failed) throw new Error(failed[1]);
-          await emit("mods-library-changed", {});
-          host.replaceChildren();
-          await showCopies(host, folders);
-        } catch (err) {
-          Toast.show(err instanceof Error ? err.message : String(err), "error");
-        }
-      });
-      row.append(show, remove);
-    }
-    host.append(row);
-  }
+/** Diskteki modlar ve Steam'in onlar için söyledikleri; kartlardaki düğmeler bundan çıkar. */
+interface Disk {
+  items: LibraryItem[];
+  records: Record<string, WorkshopRecord>;
+  replacements: Record<string, Replacement>;
 }
 
-/** Kütüphanede çözülebilen türler ve orada açılacak süzgeç. */
-const LIBRARY_FILTER: Record<string, string> = { duplicate: "duplicate", bad_about: "broken", newer_game: "newer" };
+async function readDisk(): Promise<Disk> {
+  const items = await LibraryService.list().catch(() => [] as LibraryItem[]);
+  const ids = items.map(i => i.workshop_id);
+  const [records, replacements] = await Promise.all([fetchWorkshopRecords(ids).catch(() => ({})), findReplacements(ids)]);
+  return { items, records, replacements };
+}
+
+const samePath = (a: string, b: string) => a.replace(/\\/g, "/").toLowerCase() === b.replace(/\\/g, "/").toLowerCase();
+
+/** Kartın modu: paket kimliğinden, kimliği yoksa kayıtta yazan addan ya da klasörden bulunur. */
+const itemsOf = (disk: Disk, suspect: Suspect, folders: string[]): LibraryItem[] =>
+  disk.items.filter(i =>
+    folders.length > 0
+      ? folders.some(f => samePath(f, i.path))
+      : (!!i.package_id && normalizeModId(i.package_id) === normalizeModId(suspect.id)) || [i.name, i.folder].includes(suspect.name)
+  );
+
+/** Her kopya için bir satır: ne olduğu ve onunla yapılabilecekler. Kayıttaki klasör silinmişse söylenir. */
+function renderActions(host: HTMLElement, suspect: Suspect, folders: string[], disk: Disk, active: boolean): void {
+  const refresh = async () => {
+    await emit("mods-library-changed", {});
+    renderActions(host, suspect, folders, await readDisk(), active);
+  };
+  const items = itemsOf(disk, suspect, folders);
+  const lang = i18n.getCurrentLang();
+  const rows = items.map(item => {
+    const row = el("div", "report-copy");
+    const info = el("div", "report-copy-info");
+    const record = disk.records[item.workshop_id] as WorkshopRecord | undefined;
+    const scenario = isScenario(record);
+    const outdated = isOutdated(record, item.modified_ms);
+    const newest = newestVersion(item.supported_versions);
+    info.append(
+      [
+        record?.title || item.name,
+        item.version ? `v${item.version}` : items.length > 1 ? i18n.t("reports_no_version") : "",
+        newest ? `RimWorld ${newest}` : "",
+        `${i18n.t("reports_copy_date")} ${formatDay(record ? installedTime(record, item.modified_ms) : item.modified_ms / 1000, lang)}`
+      ].filter(Boolean).join(" · "),
+      el("small", "", item.path)
+    );
+    const notes = [
+      outdated && !scenario ? i18n.t("workshop_outdated") : "",
+      record?.available === false ? i18n.t("workshop_removed") : ""
+    ].filter(Boolean);
+    if (notes.length > 0) info.append(el("p", "report-copy-note", notes.join(" ")));
+
+    const actions = el("div", "report-copy-actions");
+    const act = (label: string, className: string, run: () => Promise<unknown>) => {
+      const b = el("button", `lib-act ${className}`, i18n.t(label));
+      b.type = "button";
+      b.addEventListener("click", async () => {
+        b.disabled = true;
+        try {
+          await run();
+        } catch (err) {
+          Toast.show(err instanceof Error ? err.message : String(err), "error");
+        } finally {
+          b.disabled = false;
+        }
+      });
+      actions.append(b);
+      return b;
+    };
+    const next = disk.replacements[item.workshop_id] as Replacement | undefined;
+    if (next) {
+      info.append(el("p", "report-copy-note", i18n.t("replace_by").replace("{name}", next.name).replace("{author}", next.author)));
+      act("replace_action", "is-primary", async () => {
+        if (await replaceMod({ name: item.name, package_id: item.package_id, path: item.path }, next)) await refresh();
+      });
+    }
+    if (item.workshop_id && !scenario && record?.available !== false) {
+      act(outdated ? "menu_update_mod" : "menu_redownload", outdated && !next ? "is-primary" : "", async () => {
+        if (await downloadMod(item.workshop_id, item.name)) await refresh();
+      });
+    }
+    if (active && item.package_id) act("mod_deactivate", "", () => emit("library-deactivate", { ids: [item.package_id] }));
+    if (item.workshop_id) act("detail_workshop_open", "", () => openModPage("", item.workshop_id));
+    act("reports_open_folder", "", () => revealItemInDir(item.path));
+    act("lib_delete", "is-danger", async () => {
+      if (!(await confirmDelete(i18n.t("lib_delete_confirm").replace("{n}", "1")))) return;
+      const [failed] = await LibraryService.remove([item.path]);
+      if (failed) throw new Error(failed[1]);
+      await refresh();
+    });
+    row.append(info, actions);
+    return row;
+  });
+  for (const folder of folders.filter(f => !items.some(i => samePath(f, i.path)))) {
+    const row = el("div", "report-copy is-gone");
+    const info = el("div", "report-copy-info", i18n.t("reports_copy_gone"));
+    info.append(el("small", "", folder));
+    row.append(info);
+    rows.push(row);
+  }
+  // Az önce silinen mod: kayıtta adı durur, klasörü yoktur.
+  if (rows.length === 0 && host.childElementCount > 0) rows.push(el("div", "report-copy is-gone", i18n.t("reports_copy_gone")));
+  host.replaceChildren(...rows);
+}
 
 /** Başlık, her hata türünün açıklaması ve istenirse açılan ham kayıt. */
 function card(title: string, note: string, kinds: string[], issues: Issue[]): HTMLElement {
@@ -242,27 +312,11 @@ function card(title: string, note: string, kinds: string[], issues: Issue[]): HT
 
   for (const kind of kinds) {
     const line = el("p", "report-card-text");
+    line.dataset.kind = kind;
     const name = i18n.t(`issue_${kind}`);
     if (name !== title) line.append(el("b", "", `${name}. `));
     line.append(i18n.t(`issue_${kind}_help`));
     box.append(line);
-  }
-
-  const folders = issues
-    .filter(i => i.kind === "duplicate")
-    .flatMap(i => i.detail.split("\n").map(l => l.trim()).filter(l => /^([A-Za-z]:[\\/]|\/)/.test(l)));
-  if (folders.length > 0) {
-    const copies = el("div", "");
-    box.append(copies);
-    void showCopies(copies, [...new Set(folders)]);
-  }
-
-  const filter = Object.entries(LIBRARY_FILTER).find(([kind]) => kinds.includes(kind))?.[1];
-  if (filter) {
-    const go = el("button", "lib-act report-go", i18n.t("reports_open_library"));
-    go.type = "button";
-    go.addEventListener("click", () => void windowManager.open("steamcmd", `installed:${filter}`));
-    box.append(go);
   }
 
   const raw = el("details", "report-raw");

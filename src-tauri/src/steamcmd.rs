@@ -12,9 +12,10 @@
 
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Condvar, Mutex, MutexGuard};
+use std::collections::HashMap;
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 use tauri::Emitter;
@@ -74,6 +75,44 @@ fn acquire_steamcmd_slot() -> SteamcmdSlot {
     }
     *active += 1;
     SteamcmdSlot
+}
+
+/// Çalışan SteamCMD süreçleri. Penceresiz oldukları için iptal ve kapanış onları buradan durdurur.
+static RUNNING: Mutex<Option<HashMap<String, Arc<Mutex<Child>>>>> = Mutex::new(None);
+/// Arayüz bu yanıtı hata olarak göstermez.
+const CANCELLED: &str = "cancelled";
+
+fn running<T>(f: impl FnOnce(&mut HashMap<String, Arc<Mutex<Child>>>) -> T) -> T {
+    f(RUNNING.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(HashMap::new))
+}
+
+fn kill(child: &Mutex<Child>) {
+    crate::child_env::kill_tree(&mut child.lock().unwrap_or_else(|e| e.into_inner()));
+}
+
+/// Modun indirmesini durdurur; süren indirme yoksa `false`.
+pub fn cancel(mod_id: &str) -> bool {
+    let child = running(|r| r.remove(mod_id));
+    if let Some(child) = &child {
+        kill(child);
+    }
+    child.is_some()
+}
+
+/// Uygulama kapanırken arkada görünmez süreç kalmasın.
+pub fn stop_all() {
+    for child in running(std::mem::take).into_values() {
+        kill(&child);
+    }
+}
+
+/// Yarıda kalan indirmelerin geçici klasörleri; açılışta silinir.
+pub fn clean_leftovers() {
+    let _ = std::fs::remove_dir_all(work_root());
+}
+
+fn work_root() -> PathBuf {
+    std::env::temp_dir().join("RimWorldForge").join("steamcmd")
 }
 
 /// Mod kimliğini yalnız ASCII rakamlardan oluşacak şekilde doğrular.
@@ -149,9 +188,7 @@ impl SteamCmdManager {
 
 /// Her indirme işi için benzersiz çalışma dizini üretir.
 fn create_work_dir(mod_id: &str) -> Result<PathBuf, String> {
-    let base = std::env::temp_dir()
-        .join("RimWorldForge")
-        .join("steamcmd");
+    let base = work_root();
     std::fs::create_dir_all(&base).map_err(|e| format!("Geçici klasör oluşturulamadı: {e}"))?;
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -211,7 +248,7 @@ fn run_steamcmd_download(
 ) -> Result<String, String> {
     let _ = emit_progress(window, mod_id, 0.0, "", "SteamCMD başlatılıyor...");
 
-    let mut cmd = crate::child_env::command(exe);
+    let mut cmd = crate::child_env::hidden(exe);
     // Sıra önemli: force_install_dir login'den ÖNCE gelmeli.
     cmd.arg("+force_install_dir").arg(work_dir);
     cmd.arg("+login").arg("anonymous");
@@ -229,6 +266,8 @@ fn run_steamcmd_download(
 
     let stdout = child.stdout.take().ok_or("Stdout capture failed")?;
     let stderr = child.stderr.take();
+    let child = Arc::new(Mutex::new(child));
+    running(|r| r.insert(mod_id.to_string(), child.clone()));
 
     // stdout ayrı iş parçacığında okunur; ana iş parçacığı süreci zaman aşımıyla izler.
     let stdout_window = window.clone();
@@ -253,14 +292,18 @@ fn run_steamcmd_download(
         s
     });
 
-    let deadline = Instant::now() + DOWNLOAD_TIMEOUT;
+    // SteamCMD Atölye indirmesinde yüzde yazmaz; ilerleme inen dosyaların boyutundan hesaplanır.
+    let expected = crate::workshop_records::known_size(mod_id);
+    let started = Instant::now();
+    let mut last_size = 0;
+    let mut measured = Instant::now();
     let status = loop {
-        match child.try_wait() {
+        let state = child.lock().unwrap_or_else(|e| e.into_inner()).try_wait();
+        match state {
             Ok(Some(status)) => break status,
             Ok(None) => {
-                if Instant::now() >= deadline {
-                    let _ = child.kill();
-                    let _ = child.wait();
+                if started.elapsed() >= DOWNLOAD_TIMEOUT {
+                    cancel(mod_id);
                     let _ = stdout_thread.join();
                     let _ = stderr_thread.join();
                     let _ = emit_progress(window, mod_id, 0.0, "", "İndirme zaman aşımı");
@@ -269,15 +312,28 @@ fn run_steamcmd_download(
                         DOWNLOAD_TIMEOUT.as_secs() / 60
                     ));
                 }
+                if measured.elapsed() >= Duration::from_secs(1) {
+                    let size = crate::library::folder_size(&work_dir.join("steamapps").join("workshop"));
+                    if size > last_size {
+                        let speed = (size - last_size) as f64 / measured.elapsed().as_secs_f64() / 1_048_576.0;
+                        let percent = if expected > 0 { (size as f64 * 95.0 / expected as f64).min(95.0) } else { 0.0 };
+                        let _ = emit_progress(window, mod_id, percent as f32, &format!("{speed:.1} MB/s"), "İndiriliyor");
+                    }
+                    last_size = size;
+                    measured = Instant::now();
+                }
                 std::thread::sleep(Duration::from_millis(200));
             }
             Err(e) => {
-                let _ = child.kill();
-                let _ = child.wait();
+                cancel(mod_id);
                 return Err(format!("SteamCMD süreci izlenemedi: {e}"));
             }
         }
     };
+    // Listeden başkası çıkardıysa süreç kendi bitmedi, durduruldu.
+    if running(|r| r.remove(mod_id)).is_none() {
+        return Err(CANCELLED.to_string());
+    }
 
     let mut full_output = stdout_thread.join().unwrap_or_default();
     let stderr_out = stderr_thread.join().unwrap_or_default();
@@ -470,7 +526,7 @@ pub fn find_existing_steamcmd() -> Option<PathBuf> {
     }
     candidates.push(PathBuf::from("C:\\Program Files (x86)\\Steam\\steamcmd.exe"));
     // Registry: HKCU\Software\Valve\Steam\SteamPath (nadiren <steam>\steamcmd.exe kurulur)
-    if let Ok(out) = Command::new("reg")
+    if let Ok(out) = crate::child_env::hidden("reg")
         .args(["query", r"HKCU\Software\Valve\Steam", "/v", "SteamPath"])
         .output()
     {
@@ -568,7 +624,7 @@ pub fn setup_steamcmd(window: &tauri::Window) -> Result<PathBuf, String> {
     // İlk çalıştırma: SteamCMD kendini kurar/günceller (~150 MB, yalnızca bir kez).
     // Çıktı yutulur; ilerleme süreye göre 30 → 90 arasında bildirilir.
     let _ = emit(30.0, "SteamCMD ilk kurulumu yapılıyor...");
-    let mut child = crate::child_env::command(&exe)
+    let mut child = crate::child_env::hidden(&exe)
         .arg("+quit")
         .current_dir(&dir)
         .stdout(Stdio::null())
@@ -585,8 +641,7 @@ pub fn setup_steamcmd(window: &tauri::Window) -> Result<PathBuf, String> {
             Ok(None) => {
                 let elapsed = started.elapsed();
                 if elapsed >= bootstrap_timeout {
-                    let _ = child.kill();
-                    let _ = child.wait();
+                    crate::child_env::kill_tree(&mut child);
                     let _ = emit(0.0, "SteamCMD ilk kurulumu zaman aşımı");
                     let tail = tail_lines(&dir.join("logs").join("bootstrap_log.txt"), 3);
                     let detail = if tail.is_empty() {
@@ -604,8 +659,7 @@ pub fn setup_steamcmd(window: &tauri::Window) -> Result<PathBuf, String> {
                 std::thread::sleep(Duration::from_millis(500));
             }
             Err(e) => {
-                let _ = child.kill();
-                let _ = child.wait();
+                crate::child_env::kill_tree(&mut child);
                 return Err(format!("SteamCMD ilk kurulumu izlenemedi: {e}"));
             }
         }

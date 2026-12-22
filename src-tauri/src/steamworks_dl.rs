@@ -32,7 +32,7 @@ pub fn steam_running() -> bool {
             .output()
             .is_ok_and(|o| o.status.success());
     }
-    let out = std::process::Command::new("tasklist")
+    let out = crate::child_env::hidden("tasklist")
         .args(["/FI", "IMAGENAME eq steam.exe", "/NH"])
         .output();
     match out {
@@ -47,7 +47,7 @@ pub fn steam_running() -> bool {
 /// Kayıt defterinden tek bir string değer okur (`reg query /v`).
 #[cfg(target_os = "windows")]
 fn registry_string_value(key: &str, value_name: &str) -> Option<String> {
-    let out = std::process::Command::new("reg")
+    let out = crate::child_env::hidden("reg")
         .args(["query", key, "/v", value_name])
         .output()
         .ok()?;
