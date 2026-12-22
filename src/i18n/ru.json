@@ -38,7 +38,7 @@
   "empty_library": "Моды не найдены",
   "mod_activate": "Активировать",
   "mod_deactivate": "Деактивировать",
-  "mod_download": "Скачать (SteamCMD)",
+  "mod_download": "Скачать",
   "mod_add_group": "Добавить в группу",
   "mod_new_group": "Создать группу",
   "mod_delete": "Удалить",
@@ -398,8 +398,6 @@
   "error_expand": "Показать больше",
   "error_collapse": "Показать меньше",
   "menu_import_into": "Импортировать (в этот пресет)",
-  "error_title": "Ошибка",
-  "error_download_failed": "Ошибка загрузки:",
   "error_mod_delete_failed": "Не удалось удалить мод:",
   "toast_mod_downloading": "\"{name}\" загружается...",
   "toast_mods_path_missing": "Путь RimWorld Mods не задан.",
@@ -426,7 +424,6 @@
   "error_report_btn": "Сообщить на GitHub",
   "shelf_selected_suffix": "ВЫБРАНО: {n}",
   "shelf_no_search_results": "Ничего не найдено: {q}",
-  "error_no_workshop_id": "ID Мастерской не найден",
   "method_title": "ВЫБЕРИТЕ СПОСОБ ЗАГРУЗКИ",
   "method_intro": "Станет способом по умолчанию; изменить можно в Настройках → ЗАГРУЗКА.",
   "method_steamcmd_title": "STEAMCMD (АВТОМАТИЧЕСКИ)",
@@ -645,5 +642,9 @@
   "issue_newer_game": "Сделан для более новой RimWorld",
   "issue_newer_game_help": "Мод собран на технологии более поздней версии игры и у вас не загрузится. Отключите его или обновите игру.",
   "issue_dlc_place": "DLC лежат в папке Mods",
-  "issue_dlc_place_help": "Официальные DLC должны быть в папке Data игры. Здесь они считаются обычными модами и не обновляются вместе с игрой."
+  "issue_dlc_place_help": "Официальные DLC должны быть в папке Data игры. Здесь они считаются обычными модами и не обновляются вместе с игрой.",
+  "menu_update_mod": "Обновить",
+  "menu_redownload": "Скачать заново",
+  "badge_update_title": "Есть новая версия; нажмите, чтобы обновить",
+  "toast_mod_updated": "«{name}» скачан."
 }

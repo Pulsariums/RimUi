@@ -291,6 +291,9 @@ class ModStore {
         mod.name !== freshMod.name ||
         mod.version !== freshMod.version ||
         mod.dir_path !== freshMod.dir_path ||
+        // Güncellenen modun adı ve sürümü çoğu zaman aynı kalır; klasörün zamanı değişir.
+        mod.mtime !== freshMod.mtime ||
+        mod.workshop_id !== freshMod.workshop_id ||
         JSON.stringify(mod.supported_versions) !== JSON.stringify(freshMod.supported_versions);
       if (changed) {
         updated++;
@@ -573,6 +576,11 @@ class ModStore {
   public setGameVersion(version: string): void {
     if (version === this.gameVersion) return;
     this.gameVersion = version;
+    this.notifyMods();
+  }
+
+  /** Kartların dış bilgisi (Atölye durumu) değişti. */
+  public refreshView(): void {
     this.notifyMods();
   }
 

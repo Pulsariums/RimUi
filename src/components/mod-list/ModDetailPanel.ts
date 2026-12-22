@@ -1,4 +1,6 @@
-import { fetchWorkshopRecords, formatDate, installedTime, isOutdated, workshopUrl } from "../../services/workshopRecords";
+import { formatDate, workshopUrl } from "../../services/workshopRecords";
+import { UPDATE_ICON } from "../../ui/sourceIcons";
+import { workshopStatus } from "./workshopStatus";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { Toast } from "../shared/Toast";
@@ -19,6 +21,11 @@ export class ModDetailPanel {
   constructor(containerId: string) {
     this.container = document.getElementById(containerId) as HTMLElement;
     if (!this.container) throw new Error(`Container ${containerId} not found`);
+
+    // Tazeleme yeni kayıt üretir; panel aynı modun güncel kaydını gösterir.
+    workshopStatus.subscribe(() => {
+      if (this.currentMod) this.showMod(modStore.findMod(this.currentMod.package_id) ?? this.currentMod);
+    });
 
     // Store değişikliklerini dinle -> eğer bir mod seçiliyse paneli güncelle
     modStore.subscribeActiveMods(() => {
@@ -212,13 +219,23 @@ export class ModDetailPanel {
     footer.className = "p-3 border-t border-slate-700 flex flex-wrap gap-2 flex-shrink-0";
 
     const toggleButton = document.createElement("button");
-    toggleButton.className = "flex-1 px-3 py-2 text-xs text-white rounded-md font-semibold transition-colors duration-200 bg-rust hover:bg-rust-light detail-btn-toggle-status";
+    toggleButton.className = "flex-[1_1_130px] whitespace-nowrap px-3 py-2 text-xs text-white rounded-md font-semibold transition-colors duration-200 bg-rust hover:bg-rust-light detail-btn-toggle-status";
     toggleButton.textContent = isActive ? i18n.t("mod_deactivate") : i18n.t("mod_activate");
     toggleButton.addEventListener("click", () => {
       modStore.toggleMod(mod.package_id);
     });
     footer.appendChild(toggleButton);
 
+    if (workshopStatus.isOutdated(mod)) {
+      const working = workshopStatus.isWorking(mod);
+      const update = document.createElement("button");
+      update.className = "detail-btn-update px-3 py-2 text-xs rounded-md border font-semibold inline-flex items-center gap-1.5";
+      update.innerHTML = UPDATE_ICON;
+      update.append(i18n.t(working ? "validate_downloading" : "menu_update_mod"));
+      update.disabled = working;
+      update.addEventListener("click", () => void workshopStatus.download(mod));
+      footer.appendChild(update);
+    }
     const workshopId = mod.workshop_id;
     if (workshopId) {
       footer.appendChild(this.linkButton("detail_workshop_open", workshopUrl(workshopId)));
@@ -244,7 +261,6 @@ export class ModDetailPanel {
     return button;
   }
 
-  /** Kimlik hemen, Steam'deki tarihler gelince yazılır. */
   private createWorkshopSection(mod: ModMetadata, id: string): HTMLElement {
     const { section, value } = this.createSection("detail_workshop");
     value.className = "text-slate-300 text-xs leading-relaxed";
@@ -255,19 +271,16 @@ export class ModDetailPanel {
       value.appendChild(row);
     };
     line(id, "font-mono text-[11px] text-slate-400 select-all");
-    fetchWorkshopRecords([id]).then((records) => {
-      const record = records[id];
-      if (!record) return;
-      if (!record.available) {
-        line(i18n.t("workshop_removed"), "text-red-400");
-        return;
-      }
-      const lang = i18n.getCurrentLang();
-      const folder = mod.mtime ?? 0;
-      line(`${i18n.t("workshop_updated_at")}: ${formatDate(record.time_updated, lang)}`);
-      line(`${i18n.t("workshop_installed_at")}: ${formatDate(installedTime(record, folder), lang)}`);
-      if (isOutdated(record, folder)) line(i18n.t("workshop_outdated"), "text-rust-light font-semibold");
-    }).catch((err) => console.warn("Atölye bilgisi alınamadı:", err));
+    const record = workshopStatus.record(mod);
+    if (!record) return section;
+    if (!record.available) {
+      line(i18n.t("workshop_removed"), "text-red-400");
+      return section;
+    }
+    const lang = i18n.getCurrentLang();
+    line(`${i18n.t("workshop_updated_at")}: ${formatDate(record.time_updated, lang)}`);
+    line(`${i18n.t("workshop_installed_at")}: ${formatDate(workshopStatus.installedAt(mod), lang)}`);
+    if (workshopStatus.isOutdated(mod)) line(i18n.t("workshop_outdated"), "text-rust-light font-semibold");
     return section;
   }
 

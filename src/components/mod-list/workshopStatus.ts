@@ -1,0 +1,78 @@
+import { i18n } from "../../services/i18nService";
+import { ModService } from "../../services/modService";
+import { fetchWorkshopRecords, installedTime, isOutdated, type WorkshopRecord } from "../../services/workshopRecords";
+import { modStore } from "../../store";
+import type { ModMetadata } from "../../types";
+import { approveDownloads } from "../../ui/downloadGuard";
+import { Toast } from "../shared/Toast";
+
+/** Ana pencerenin Atölye bilgisi: hangi modun yenisi var, hangisi şu an iniyor. */
+class WorkshopStatus {
+  private records: Record<string, WorkshopRecord> = {};
+  private readonly working = new Set<string>();
+  private readonly listeners = new Set<() => void>();
+
+  public subscribe(listener: () => void): void {
+    this.listeners.add(listener);
+  }
+
+  /** Bağlantı yoksa eldeki bilgi kalır; güncelleme düğmesi yalnız bilinen modlarda görünür. */
+  public async load(): Promise<void> {
+    const ids = modStore.getMods().map(m => m.workshop_id ?? "").filter(Boolean);
+    if (ids.length === 0) return;
+    try {
+      const records = await fetchWorkshopRecords(ids);
+      // Pencere her odaklandığında sorulur; değişmeyen bilgi ekranı yeniden çizdirmez.
+      if (JSON.stringify(records) === JSON.stringify(this.records)) return;
+      this.records = records;
+      this.notify();
+    } catch (err) {
+      console.warn("Atölye bilgisi alınamadı:", err);
+    }
+  }
+
+  public record(mod: ModMetadata): WorkshopRecord | undefined {
+    return mod.workshop_id ? this.records[mod.workshop_id] : undefined;
+  }
+
+  public installedAt(mod: ModMetadata): number {
+    const record = this.record(mod);
+    return record ? installedTime(record, mod.mtime ?? 0) : 0;
+  }
+
+  public isOutdated(mod: ModMetadata): boolean {
+    return mod.isDead !== true && isOutdated(this.record(mod), mod.mtime ?? 0);
+  }
+
+  public isWorking(mod: ModMetadata): boolean {
+    return this.working.has(mod.package_id);
+  }
+
+  /** Modu Atölyeden (yeniden) indirir; kimliği bilinmeyen silinmiş mod önce adıyla aranır. */
+  public async download(mod: ModMetadata): Promise<void> {
+    if (this.working.has(mod.package_id)) return;
+    this.working.add(mod.package_id);
+    this.notify();
+    try {
+      const id = mod.workshop_id || await ModService.workshopResolve(mod.package_id, mod.name);
+      if ((await approveDownloads([id])).length === 0) return;
+      Toast.show(i18n.t("toast_mod_downloading").replace("{name}", mod.name), "info");
+      if (localStorage.getItem("scmd_download_method") === "steam") await ModService.steamDownloadMod(id);
+      else await ModService.downloadMod(id);
+      Toast.show(i18n.t("toast_mod_updated").replace("{name}", mod.name), "success");
+      window.dispatchEvent(new CustomEvent("rimui:refresh-library"));
+    } catch (err) {
+      // İndirme komutları hatayı kendileri bildirir.
+      console.error("İndirme başarısız:", mod.package_id, err);
+    } finally {
+      this.working.delete(mod.package_id);
+      this.notify();
+    }
+  }
+
+  private notify(): void {
+    this.listeners.forEach(l => l());
+  }
+}
+
+export const workshopStatus = new WorkshopStatus();

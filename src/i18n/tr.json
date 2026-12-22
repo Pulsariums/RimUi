@@ -38,7 +38,7 @@
   "empty_library": "Hiçbir mod bulunamadı",
   "mod_activate": "Aktifleştir",
   "mod_deactivate": "Pasifleştir",
-  "mod_download": "İndir (SteamCMD)",
+  "mod_download": "İndir",
   "mod_add_group": "Gruba Ekle",
   "mod_new_group": "Yeni Grup Oluştur",
   "mod_delete": "Sil",
@@ -398,8 +398,6 @@
   "error_expand": "Daha Fazla Göster",
   "error_collapse": "Daha Az Göster",
   "menu_import_into": "İçe aktar (bu pakete)",
-  "error_title": "Hata",
-  "error_download_failed": "İndirme başarısız:",
   "error_mod_delete_failed": "Mod silinemedi:",
   "toast_mod_downloading": "\"{name}\" indiriliyor...",
   "toast_mods_path_missing": "RimWorld Mods yolu ayarlı değil.",
@@ -426,7 +424,6 @@
   "error_report_btn": "GitHub’da bildir",
   "shelf_selected_suffix": "{n} SEÇİLİ",
   "shelf_no_search_results": "Sonuç yok: {q}",
-  "error_no_workshop_id": "Workshop ID bulunamadı",
   "method_title": "İNDİRME YÖNTEMİ SEÇ",
   "method_intro": "Bu varsayılan indirme yöntemidir; sonradan Ayarlar → İNDİRME sekmesinden değiştirebilirsin.",
   "method_steamcmd_title": "STEAMCMD (OTOMATİK)",
@@ -645,5 +642,9 @@
   "issue_newer_game": "Daha yeni bir RimWorld için yapılmış",
   "issue_newer_game_help": "Mod, oyunun sonraki sürümünün altyapısıyla derlenmiş; senin sürümünde hiç açılmaz. Modu kapat veya oyunu güncelle.",
   "issue_dlc_place": "DLC'ler Mods klasöründe",
-  "issue_dlc_place_help": "Resmî DLC'lerin yeri oyunun Data klasörüdür. Oyun onları sıradan mod sayıyor; oyun güncellenince bu kopyalar eski kalır."
+  "issue_dlc_place_help": "Resmî DLC'lerin yeri oyunun Data klasörüdür. Oyun onları sıradan mod sayıyor; oyun güncellenince bu kopyalar eski kalır.",
+  "menu_update_mod": "Güncelle",
+  "menu_redownload": "Yeniden indir",
+  "badge_update_title": "Yeni sürümü var; güncellemek için tıkla",
+  "toast_mod_updated": "\"{name}\" indirildi."
 }

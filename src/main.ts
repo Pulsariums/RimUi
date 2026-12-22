@@ -15,6 +15,7 @@ import { LINK_ICON } from "./ui/sourceIcons";
 import { gameVersion, needsNewerGame, newestVersion } from "./services/gameVersion";
 import { approveDownloads } from "./ui/downloadGuard";
 import { toggleHistoryMenu } from "./ui/historyMenu";
+import { workshopStatus } from "./components/mod-list/workshopStatus";
 import { setupModDrop } from "./ui/importMods";
 import { LibraryService, openModPage, type PackPreset } from "./services/libraryService";
 import { confirmAction } from "./components/shared/ConfirmModal";
@@ -127,6 +128,7 @@ class App {
           this.updateLoadingProgress(0, mods.length);
 
           const finishLoading = () => {
+            void workshopStatus.load();
             console.log(`[DEBUG main.ts] Tum modlar yuklendi (${mods.length})`);
 
             // dead_mods kontrolü
@@ -217,6 +219,7 @@ class App {
     listen("mods-library-changed", () => { void this.refreshLibraryQuiet(); }).catch(() => {});
 
     void gameVersion().then(v => modStore.setGameVersion(v));
+    workshopStatus.subscribe(() => modStore.refreshView());
     // Kütüphane penceresinin listeyle ilgili istekleri: listeyi yalnız bu pencere değiştirir.
     void listen<{ ids: string[] }>("library-activate", async (e) => {
       await this.refreshLibraryQuiet();
@@ -549,6 +552,7 @@ class App {
       const mods = await ModService.scanMods(s.rimworld_mods_path, s.db_path);
       const res = modStore.syncMods(mods);
       modStore.setGameVersion(await gameVersion());
+      void workshopStatus.load();
       this.gameOrder = null;
       void this.refreshGameOrder();
       this.ensureActiveGhosts();

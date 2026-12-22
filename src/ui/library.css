@@ -398,3 +398,15 @@ select[data-ui-select] { display: none; }
 .fetch-error { display: flex; flex-direction: column; gap: 10px; align-items: center; }
 .fetch-error p { margin: 0; color: var(--color-red-400); }
 .fetch-error .fetch-error-reason { max-width: 560px; font-size: 10px; color: var(--color-slate-500); overflow-wrap: anywhere; user-select: text; }
+
+/* Güncellemesi olan mod */
+.mod-update-badge { flex: none; width: 18px; height: 18px; padding: 3px; border: 1px solid var(--color-rust-light); border-radius: 5px; background: none; color: var(--color-rust-light); cursor: pointer; }
+.mod-update-badge[hidden] { display: none; }
+.mod-update-badge:hover:not(:disabled) { background: var(--color-rust); color: #fff; }
+.mod-update-badge:disabled { opacity: 0.6; cursor: default; }
+.mod-update-badge svg { display: block; width: 100%; height: 100%; }
+.action-item-download.is-update { color: var(--color-rust-light); font-weight: 600; }
+.detail-btn-update { border-color: var(--color-rust-light); background: none; color: var(--color-rust-light); cursor: pointer; }
+.detail-btn-update:hover:not(:disabled) { background: var(--color-rust); color: #fff; }
+.detail-btn-update:disabled { opacity: 0.6; cursor: default; }
+.detail-btn-update svg { width: 14px; height: 14px; }

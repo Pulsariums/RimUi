@@ -1,12 +1,12 @@
 import { favorites } from "../../services/favoritesStore";
 import { openModPage } from "../../services/libraryService";
 import { needsNewerGame, newestVersion } from "../../services/gameVersion";
-import { approveDownloads } from "../../ui/downloadGuard";
+import { workshopStatus } from "./workshopStatus";
 import { deleteMods } from "./deleteMods";
 import { confirmDelete } from "../shared/ConfirmModal";
 import { ModMetadata } from "../../types";
 import { modStore } from "../../store";
-import { favoriteStar, LINK_ICON, STAR_SVG, setSourceIcon } from "../../ui/sourceIcons";
+import { favoriteStar, UPDATE_ICON, LINK_ICON, STAR_SVG, setSourceIcon } from "../../ui/sourceIcons";
 import { i18n } from "../../services/i18nService";
 import { normalizeModId } from "../../utils/modId";
 import { promptGroupName } from "../shared/GroupNameModal";
@@ -34,24 +34,6 @@ function createDivider(): HTMLDivElement {
   return div;
 }
 
-/** Silinmiş modu workshop ID'siyle (yoksa paket kimliğiyle çözerek) yeniden indirir. */
-async function downloadModByReference(mod: ModMetadata): Promise<void> {
-  const { ModService } = await import("../../services/modService");
-  const { Toast } = await import("../shared/Toast");
-  const { ErrorModal } = await import("../shared/ErrorModal");
-  try {
-    Toast.show(i18n.t("toast_mod_downloading").replace("{name}", mod.name), "info");
-    const workshopId = mod.workshop_id ||
-      await ModService.workshopResolve(mod.package_id, mod.name);
-    if (!workshopId) throw new Error(i18n.t("error_no_workshop_id"));
-    if ((await approveDownloads([workshopId])).length === 0) return;
-    await ModService.downloadMod(workshopId);
-    window.dispatchEvent(new CustomEvent("rimui:refresh-library"));
-  } catch (err) {
-    new ErrorModal(i18n.t("error_title"), i18n.t("error_download_failed") + " " + err).open();
-  }
-}
-
 interface CardMenuContext {
   mod: ModMetadata;
   onToggle: (id: string) => void;
@@ -67,6 +49,8 @@ class ModCardMenu {
   private toggleDot: HTMLSpanElement | null = null;
   private favoriteLabel: HTMLSpanElement | null = null;
   private pageItem: HTMLElement | null = null;
+  private downloadItem: HTMLElement | null = null;
+  private downloadLabel: HTMLSpanElement | null = null;
   private toggleLabel: HTMLSpanElement | null = null;
   private groupList: HTMLElement | null = null;
   private removeGroupItem: HTMLElement | null = null;
@@ -105,6 +89,15 @@ class ModCardMenu {
       this.toggleDot.classList.toggle("bg-emerald-400", !isActive);
     }
 
+    if (this.downloadItem && this.downloadLabel) {
+      const { mod } = ctx;
+      const outdated = workshopStatus.isOutdated(mod);
+      this.downloadItem.style.display = mod.workshop_id || mod.isDead ? "" : "none";
+      this.downloadItem.classList.toggle("is-update", outdated);
+      this.downloadLabel.textContent = i18n.t(
+        workshopStatus.isWorking(mod) ? "validate_downloading" : outdated ? "menu_update_mod" : mod.isDead ? "mod_download" : "menu_redownload"
+      );
+    }
     if (this.pageItem) this.pageItem.style.display = ctx.mod.workshop_id ? "" : "none";
     if (this.favoriteLabel) {
       this.favoriteLabel.textContent = i18n.t(favorites.has(ctx.mod.package_id) ? "favorite_remove" : "favorite_add");
@@ -192,15 +185,15 @@ class ModCardMenu {
     downloadItem.className = "action-item-download px-3 py-2 text-[10px] font-mono text-slate-300 hover:bg-rust hover:text-slate-50 cursor-pointer transition-colors flex items-center gap-2";
     downloadItem.appendChild(createMenuIcon(ICON_DOWNLOAD));
     const downloadLabel = document.createElement("span");
-    downloadLabel.setAttribute("data-i18n", "mod_download");
-    downloadLabel.textContent = i18n.t("mod_download");
+    this.downloadItem = downloadItem;
+    this.downloadLabel = downloadLabel;
     downloadItem.appendChild(downloadLabel);
     downloadItem.addEventListener("click", (e) => {
       e.stopPropagation();
       const ctx = this.context;
       this.close();
       if (!ctx) return;
-      void downloadModByReference(ctx.mod);
+      void workshopStatus.download(ctx.mod);
     });
     menu.appendChild(downloadItem);
     menu.appendChild(createDivider());
@@ -416,6 +409,7 @@ export class ModItem {
   private readonly star = favoriteStar();
   private conflictBadge: HTMLSpanElement;
   private readonly versionBadge = document.createElement("span");
+  private readonly updateBadge = document.createElement("button");
   private depsBadge: HTMLButtonElement;
   private nameEl: HTMLSpanElement;
   private deadBadge: HTMLSpanElement;
@@ -456,6 +450,13 @@ export class ModItem {
     });
 
     this.versionBadge.className = "lib-badge";
+    this.updateBadge.type = "button";
+    this.updateBadge.className = "mod-update-badge";
+    this.updateBadge.innerHTML = UPDATE_ICON;
+    this.updateBadge.addEventListener("click", (e) => {
+      e.stopPropagation();
+      void workshopStatus.download(this.mod);
+    });
     this.conflictBadge = document.createElement("span");
     this.conflictBadge.className = "mod-conflict-badge";
     this.conflictBadge.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4 2.5 20h19zM12 10v4M12 17v.01"/></svg>';
@@ -498,6 +499,7 @@ export class ModItem {
     nameRow.appendChild(this.deadBadge);
     nameRow.appendChild(this.star);
     nameRow.appendChild(name);
+    nameRow.appendChild(this.updateBadge);
     nameRow.appendChild(this.versionBadge);
     nameRow.appendChild(this.depsBadge);
     nameRow.appendChild(this.conflictBadge);
@@ -535,7 +537,7 @@ export class ModItem {
     this.downloadBtn.style.display = "none";
     this.downloadBtn.addEventListener("click", (e) => {
       e.stopPropagation();
-      void downloadModByReference(this.mod);
+      void workshopStatus.download(this.mod);
     });
 
     // Actions trigger (⋮) — menünün kendisi kartta taşınmaz
@@ -631,6 +633,10 @@ export class ModItem {
     this.depsBadge.title = missing
       .map(d => `${d.name}: ${i18n.t(d.installed ? "deps_in_library" : "deps_not_installed")}`)
       .join("\n");
+
+    this.updateBadge.hidden = !workshopStatus.isOutdated(mod);
+    this.updateBadge.disabled = workshopStatus.isWorking(mod);
+    this.updateBadge.title = i18n.t(workshopStatus.isWorking(mod) ? "validate_downloading" : "badge_update_title");
 
     const game = modStore.getGameVersion();
     const tooNew = !mod.isDlc && mod.isDead !== true && needsNewerGame(mod.supported_versions || [], game);

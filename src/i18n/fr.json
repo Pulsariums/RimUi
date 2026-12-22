@@ -38,7 +38,7 @@
   "empty_library": "Aucun mod trouvé",
   "mod_activate": "Activer",
   "mod_deactivate": "Désactiver",
-  "mod_download": "Télécharger (SteamCMD)",
+  "mod_download": "Télécharger",
   "mod_add_group": "Ajouter au groupe",
   "mod_new_group": "Créer un groupe",
   "mod_delete": "Supprimer",
@@ -398,8 +398,6 @@
   "error_expand": "Afficher plus",
   "error_collapse": "Afficher moins",
   "menu_import_into": "Importer (dans ce preset)",
-  "error_title": "Erreur",
-  "error_download_failed": "Échec du téléchargement :",
   "error_mod_delete_failed": "Impossible de supprimer le mod :",
   "toast_mod_downloading": "Téléchargement de \"{name}\"...",
   "toast_mods_path_missing": "Le chemin RimWorld Mods n'est pas défini.",
@@ -426,7 +424,6 @@
   "error_report_btn": "Signaler sur GitHub",
   "shelf_selected_suffix": "{n} SÉLECTIONNÉS",
   "shelf_no_search_results": "Aucun résultat : {q}",
-  "error_no_workshop_id": "ID Workshop introuvable",
   "method_title": "CHOISIR LA MÉTHODE DE TÉLÉCHARGEMENT",
   "method_intro": "Ce choix devient la méthode par défaut ; modifiable dans Paramètres → TÉLÉCHARGEMENT.",
   "method_steamcmd_title": "STEAMCMD (AUTOMATIQUE)",
@@ -645,5 +642,9 @@
   "issue_newer_game": "Fait pour un RimWorld plus récent",
   "issue_newer_game_help": "Le mod utilise la technologie d'une version ultérieure du jeu et ne peut pas se charger. Désactivez-le ou mettez le jeu à jour.",
   "issue_dlc_place": "Les DLC sont dans le dossier Mods",
-  "issue_dlc_place_help": "Les DLC officiels vont dans le dossier Data du jeu. Ici, ils sont traités comme de simples mods et restent anciens après une mise à jour."
+  "issue_dlc_place_help": "Les DLC officiels vont dans le dossier Data du jeu. Ici, ils sont traités comme de simples mods et restent anciens après une mise à jour.",
+  "menu_update_mod": "Mettre à jour",
+  "menu_redownload": "Télécharger à nouveau",
+  "badge_update_title": "Nouvelle version disponible ; cliquez pour mettre à jour",
+  "toast_mod_updated": "« {name} » téléchargé."
 }

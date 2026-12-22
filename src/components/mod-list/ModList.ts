@@ -653,7 +653,7 @@ export class ModList {
     this.dragSuppressed = false;
 
     // ⋮ menü gibi elementlerde sürükleme başlatma
-    if ((e.target as HTMLElement).closest('.mod-actions-dropdown, .mod-actions-trigger, .group-context-menu, .mod-deps-badge, .mod-group-badge')) return;
+    if ((e.target as HTMLElement).closest('.mod-actions-dropdown, .mod-actions-trigger, .group-context-menu, .mod-deps-badge, .mod-group-badge, .mod-update-badge')) return;
 
     const target = (e.target as HTMLElement).closest('.mod-card, .group-header') as HTMLElement;
     if (!target) {
