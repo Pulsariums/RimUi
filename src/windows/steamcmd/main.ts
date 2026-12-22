@@ -1533,10 +1533,7 @@ class SteamCmdApp {
       </div>`;
     el.querySelector("#queue-summary-close")?.addEventListener("click", () => this.dismissSummary(true));
 
-    this.showProgressBar(true, label, summary.error > 0 ? "error" : "done");
-    // Biten işin çubuğu dolu görünür (otomatik gizlenmez).
-    const fill = document.querySelector<HTMLElement>("#steamcmd-progress-bar");
-    if (fill) fill.style.width = "100%";
+    this.showProgressBar(false, "");
     this.toast(label, summary.error > 0 ? "error" : summary.cancelled > 0 ? "warning" : "success");
   }
 
