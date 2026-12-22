@@ -44,8 +44,8 @@
   "apply": "ANWENDEN",
   "save_preset": "PRESET SPEICHERN",
   "save_apply_preset": "SPEICHERN & ANWENDEN",
-  "steamcmd_btn": "[STEAMCMD]",
-  "settings_btn": "[EINSTELLUNGEN]",
+  "steamcmd_btn": "WORKSHOP",
+  "settings_btn": "EINSTELLUNGEN",
   "launch": "STARTEN",
   "preset_add_title": "Neues Preset hinzufügen",
   "other_mods": "Andere Mods",
@@ -421,7 +421,6 @@
   "toast_config_path_missing": "Der Pfad zu ModsConfig.xml ist nicht festgelegt. Bitte zuerst die Einstellungen konfigurieren.",
   "toast_active_empty_apply": "Aktive Liste ist leer — keine Mods zum Schreiben in die Spieldatei.",
   "toast_active_empty_launch": "Aktive Liste ist leer — wähle zuerst Mods zum Schreiben ins Spiel.",
-  "toast_order_saved": "Mod-Reihenfolge in ModsConfig.xml gespeichert.",
   "toast_save_failed": "Speichern fehlgeschlagen:",
   "toast_undo_restored": "Vorherige Arbeit wiederhergestellt.",
   "toast_copy_failed": "Kopie konnte nicht erstellt werden: Ein Preset mit demselben Namen existiert bereits.",
@@ -558,5 +557,6 @@
   "scmd_summary": "{ok} fertig · {err} Fehler · {cancel} abgebrochen",
   "scmd_failed_list": "Nicht abgeschlossen",
   "scmd_search_term": "Suchbegriff eingeben.",
-  "error_mods_path_missing": "Der RimWorld-Mods-Ordner ist nicht festgelegt (Einstellungen → PFADE)."
+  "error_mods_path_missing": "Der RimWorld-Mods-Ordner ist nicht festgelegt (Einstellungen → PFADE).",
+  "update_restarting": "Installiert, Neustart…"
 }

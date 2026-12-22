@@ -44,8 +44,8 @@
   "apply": "APPLIQUER",
   "save_preset": "ENREGISTRER LE PRÉSET",
   "save_apply_preset": "ENREGISTRER & APPLIQUER",
-  "steamcmd_btn": "[STEAMCMD]",
-  "settings_btn": "[PARAMÈTRES]",
+  "steamcmd_btn": "WORKSHOP",
+  "settings_btn": "PARAMÈTRES",
   "launch": "LANCER",
   "preset_add_title": "Ajouter un préréglage",
   "other_mods": "Autres mods",
@@ -421,7 +421,6 @@
   "toast_config_path_missing": "Le chemin de ModsConfig.xml n'est pas défini. Configurez d'abord les paramètres.",
   "toast_active_empty_apply": "La liste active est vide — aucun mod à écrire dans le fichier du jeu.",
   "toast_active_empty_launch": "La liste active est vide — sélectionnez d'abord les mods à écrire dans le jeu.",
-  "toast_order_saved": "Ordre des mods enregistré dans ModsConfig.xml.",
   "toast_save_failed": "Échec de l'enregistrement :",
   "toast_undo_restored": "Travail précédent restauré.",
   "toast_copy_failed": "Impossible de créer la copie : un preset portant le même nom existe déjà.",
@@ -558,5 +557,6 @@
   "scmd_summary": "{ok} réussis · {err} erreurs · {cancel} annulés",
   "scmd_failed_list": "Non terminés",
   "scmd_search_term": "Saisissez un terme.",
-  "error_mods_path_missing": "Le dossier Mods de RimWorld n’est pas défini (Paramètres → CHEMINS)."
+  "error_mods_path_missing": "Le dossier Mods de RimWorld n’est pas défini (Paramètres → CHEMINS).",
+  "update_restarting": "Installé, redémarrage…"
 }

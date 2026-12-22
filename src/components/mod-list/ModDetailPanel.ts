@@ -1,3 +1,4 @@
+import { convertFileSrc } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { Toast } from "../shared/Toast";
 import { ModMetadata } from "../../types";
@@ -27,12 +28,6 @@ export class ModDetailPanel {
   }
 
   /** Asset URL'ye dönüştür: Windows yolunu Tauri asset protokolüne çevir (v2 formatı) */
-  private toAssetUrl(filePath: string): string {
-    // Tauri v2 asset protokolü: http://asset.localhost/<mutlak-yol> (ters slash'lar normal slash yapılır)
-    const normalized = filePath.replace(/\\/g, "/");
-    return `http://asset.localhost/${encodeURI(normalized)}`;
-  }
-
   public showMod(mod: ModMetadata): void {
     try {
       this.renderMod(mod);
@@ -67,7 +62,7 @@ export class ModDetailPanel {
 
       const previewImg = document.createElement("img");
       previewImg.className = "mod-preview-image";
-      previewImg.src = this.toAssetUrl(mod.preview_path);
+      previewImg.src = convertFileSrc(mod.preview_path);
       previewImg.setAttribute("alt", `${mod.name} preview`);
       previewImg.addEventListener("error", () => {
         previewImg.style.display = "none";

@@ -51,17 +51,17 @@ jobs:
           New-Item -ItemType Directory -Force -Path $out | Out-Null
           # rust-toolchain.toml hedef üçlü içerdiğinde çıktı target/<üçlü>/release altına iner;
           # bu yüzden exe'yi recursive arıyoruz.
-          $exe = Get-ChildItem "src-tauri/target" -Recurse -Filter "tauri-app.exe" -ErrorAction SilentlyContinue |
+          $exe = Get-ChildItem "src-tauri/target" -Recurse -Filter "RimUI.exe" -ErrorAction SilentlyContinue |
                  Sort-Object LastWriteTime -Descending | Select-Object -First 1
-          if (-not $exe) { throw "tauri-app.exe bulunamadı!" }
+          if (-not $exe) { throw "RimUI.exe bulunamadı!" }
           Write-Output "Bulunan exe: $($exe.FullName) ($([math]::Round($exe.Length/1MB,1)) MB)"
-          Copy-Item $exe.FullName "$out/RimWorldForge-test.exe"
+          Copy-Item $exe.FullName "$out/RimUI-test.exe"
           Copy-Item "src-tauri/binaries/steam_api64.dll" $out/
           Get-ChildItem $out | Format-Table Name, Length
 
       - name: Artifact olarak yükle (Actions sayfasından indirilebilir)
         uses: actions/upload-artifact@v4
         with:
-          name: RimWorldForge-test
+          name: RimUI-test
           path: test-output/
           retention-days: 14

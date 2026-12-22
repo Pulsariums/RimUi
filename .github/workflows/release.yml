@@ -4,10 +4,10 @@ on:
 permissions:
   contents: write
 jobs:
-  release:
+  windows:
     runs-on: windows-latest
-    env:
-      HAS_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
+    outputs:
+      version: ${{ steps.tauri.outputs.appVersion }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -15,6 +15,8 @@ jobs:
           node-version: 20
           cache: npm
       - uses: actions-rust-lang/setup-rust-toolchain@v1
+        with:
+          cache: false
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
@@ -23,29 +25,55 @@ jobs:
         id: tauri
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           tagName: v__VERSION__
           releaseName: RimUI v__VERSION__
           releaseBody: |
-            **English:** Download the portable ZIP, extract it and run `RimUI.exe`.
-            **Türkçe:** Portable ZIP'i indir, aç ve `RimUI.exe` dosyasını çalıştır.
-            **Русский:** Скачайте портативный ZIP, распакуйте и запустите `RimUI.exe`.
-            **Deutsch:** Lade das portable ZIP, entpacke es und starte `RimUI.exe`.
-            **Français:** Téléchargez le ZIP portable, extrayez-le et lancez `RimUI.exe`.
-            **Español:** Descarga el ZIP portátil, extráelo y ejecuta `RimUI.exe`.
-          includeUpdaterJson: true
-          args: ${{ env.HAS_KEY == 'true' && '--config ''{"bundle":{"createUpdaterArtifacts":true}}''' || '' }}
+            **English:** Windows: download the portable ZIP, extract it and run `RimUI.exe`. Linux: `.AppImage` or `.deb`.
+            **Türkçe:** Windows: portable ZIP'i indir, aç ve `RimUI.exe` dosyasını çalıştır. Linux: `.AppImage` veya `.deb`.
+            **Русский:** Windows: скачайте портативный ZIP, распакуйте и запустите `RimUI.exe`. Linux: `.AppImage` или `.deb`.
+            **Deutsch:** Windows: portables ZIP laden, entpacken und `RimUI.exe` starten. Linux: `.AppImage` oder `.deb`.
+            **Français:** Windows : téléchargez le ZIP portable, extrayez-le et lancez `RimUI.exe`. Linux : `.AppImage` ou `.deb`.
+            **Español:** Windows: descarga el ZIP portátil, extráelo y ejecuta `RimUI.exe`. Linux: `.AppImage` o `.deb`.
+          includeUpdaterJson: false
       - name: Portable ZIP
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION: ${{ steps.tauri.outputs.appVersion }}
         run: |
-          $exe = Get-ChildItem src-tauri/target -Recurse -Filter tauri-app.exe | Sort-Object LastWriteTime -Descending | Select-Object -First 1
-          if (-not $exe) { throw "tauri-app.exe not found" }
-          Copy-Item $exe.FullName RimUI.exe
+          Copy-Item src-tauri/target/release/RimUI.exe .
           Copy-Item src-tauri/binaries/steam_api64.dll .
           Compress-Archive RimUI.exe,steam_api64.dll "RimUI-$env:VERSION-windows-x64-portable.zip"
           gh release upload "v$env:VERSION" "RimUI-$env:VERSION-windows-x64-portable.zip" --clobber
+  linux:
+    needs: windows
+    # Eski glibc: AppImage daha çok dağıtımda çalışsın.
+    runs-on: ubuntu-22.04
+    steps:
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev librsvg2-dev patchelf xdg-utils
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 20
+          cache: npm
+      - uses: actions-rust-lang/setup-rust-toolchain@v1
+        with:
+          cache: false
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - run: npm ci
+      - name: AppImage ve deb
+        env:
+          LD_LIBRARY_PATH: ${{ github.workspace }}/src-tauri/binaries
+        run: npm run tauri build
+      - env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ needs.windows.outputs.version }}
+        run: |
+          cp src-tauri/target/release/bundle/appimage/*.AppImage "RimUI-$VERSION-linux-x64.AppImage"
+          cp src-tauri/target/release/bundle/deb/*.deb "RimUI-$VERSION-linux-x64.deb"
+          gh release upload "v$VERSION" "RimUI-$VERSION-linux-x64.AppImage" "RimUI-$VERSION-linux-x64.deb" --clobber

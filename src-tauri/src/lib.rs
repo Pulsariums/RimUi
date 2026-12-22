@@ -1,6 +1,8 @@
+mod child_env;
 pub mod data_store;
 pub mod mod_engine;
 mod path_detect;
+mod self_update;
 pub mod steamcmd;
 pub mod steamworks_dl;
 pub mod workshop;
@@ -56,10 +58,15 @@ pub struct ImportExportData {
     pub profiles: Vec<ModProfile>,
 }
 
+/// Yeni sürümü indirip yerine koyar; yeniden başlatmayı arayüz `restart_app` ile yapar.
 #[tauri::command]
-fn system_check() -> String {
-    println!("System check requested");
-    "ready".to_string()
+async fn install_update(window: tauri::Window, version: String) -> Result<(), String> {
+    self_update::install(window, version).await
+}
+
+#[tauri::command]
+fn restart_app(app: tauri::AppHandle) {
+    app.restart();
 }
 
 #[tauri::command]
@@ -159,6 +166,9 @@ async fn scan_mods(window: tauri::Window, mods_dir: String, db_path: String) -> 
             }
         }
     }
+
+    // Önizleme görselleri: ev dizini dışındaki (ör. D:\SteamLibrary) kütüphaneler de okunabilsin.
+    let _ = tauri::Manager::asset_protocol_scope(&window).allow_directory(&mods_dir, true);
 
     let mods_dir_for_scan = mods_dir.clone();
     let db_path_for_scan = db_path.clone();
@@ -289,8 +299,20 @@ async fn launch_game(path: String) -> Result<(), String> {
     tokio::task::spawn_blocking(move || {
         // IS-02: yalnız doğrulanmış RimWorld kurulum dizinindeki exe çalıştırılır.
         let exe = safe_path::launch_guard(&path)?;
-        std::process::Command::new(exe)
-            .spawn()
+        // Linux'ta Windows sürümü (Proton) doğrudan çalışmaz; Steam üzerinden başlatılır.
+        let proton = cfg!(target_os = "linux") && exe.extension().is_some_and(|e| e.eq_ignore_ascii_case("exe"));
+        let mut cmd = if proton {
+            let mut cmd = child_env::command("xdg-open");
+            cmd.arg("steam://rungameid/294100");
+            cmd
+        } else {
+            let mut cmd = child_env::command(&exe);
+            if let Some(dir) = exe.parent() {
+                cmd.current_dir(dir);
+            }
+            cmd
+        };
+        cmd.spawn()
             .map_err(|e| format!("Oyun başlatılamadı: {}", e))?;
         Ok(())
     })
@@ -325,33 +347,16 @@ async fn translate_text(text: String, target: String) -> Result<String, String> 
     workshop::translate_text(&text, &target).await
 }
 
-/// Tarama sonrası frontend'in verdiği klasörü asset protokolü kapsamına ekler
-/// (mod Preview görselleri bu dizinlerden yüklenir).
-#[tauri::command]
-fn allow_asset_directory(app: tauri::AppHandle, path: String) -> Result<(), String> {
-    let p = std::path::Path::new(&path);
-    if !p.is_dir() {
-        return Err(format!("Klasör bulunamadı: {}", path));
-    }
-    // `asset_protocol_scope` tauri::Manager trait'inden gelir; UFCS ile çağrılır.
-    tauri::Manager::asset_protocol_scope(&app)
-        .allow_directory(p, true)
-        .map_err(|e| format!("Asset kapsamı eklenemedi: {}", e))
-}
-
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|_app, _args, _cwd| {}))
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_updater::Builder::new().build())
-        .plugin(tauri_plugin_process::init())
         .setup(|app| {
+            self_update::cleanup();
             // RimSort Watchdog: ModsConfig.xml değişikliklerini izle
             // Config yolunu detect_rimworld_paths mantığıyla bul
-            if let Some(user_profile) = std::env::var_os("USERPROFILE") {
-                let config_path = std::path::Path::new(&user_profile)
-                    .join("AppData\\LocalLow\\Ludeon Studios\\RimWorld by Ludeon Studios\\Config\\ModsConfig.xml");
+            if let Some(config_path) = safe_path::mods_config_path() {
                 if config_path.exists() {
                     let path_str = config_path.to_string_lossy().to_string();
                     let app_handle = app.handle().clone();
@@ -365,7 +370,8 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            system_check,
+            install_update,
+            restart_app,
             scan_mods,
             scan_mods_from_path,
             sort_mods,
@@ -379,7 +385,6 @@ pub fn run() {
             import_app_data,
             read_text_file,
             write_text_file,
-            check_steamcmd_installed,
             steamcmd_resolve,
             steamcmd_setup,
             set_download_concurrency,
@@ -393,7 +398,6 @@ pub fn run() {
             workshop_versions,
             workshop_resolve,
             translate_text,
-            allow_asset_directory,
             validate_sorting,
             launch_game,
             delete_mod,
@@ -433,12 +437,6 @@ async fn clear_mods_cache(db_path: String) -> Result<(), String> {
     })
     .await
     .map_err(|e| format!("Task join error: {}", e))?
-}
-
-#[tauri::command]
-fn check_steamcmd_installed(path: String) -> bool {
-   let manager = SteamCmdManager::new(path);
-   manager.is_installed()
 }
 
 /// SteamCMD eşzamanlı indirme sayısını ayarlar (1-100; varsayılan 3).

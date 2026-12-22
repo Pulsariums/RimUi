@@ -21,7 +21,12 @@ use tauri::Emitter;
 
 /// Programın içine gömülü SteamCMD bootstrap arşivi (757 KB).
 /// İlk çalıştırmada SteamCMD kendini günceller; bu yalnız başlangıç dosyalarını sağlar.
+#[cfg(windows)]
 const STEAMCMD_ZIP_EMBEDDED: &[u8] = include_bytes!("../resources/steamcmd.zip");
+/// Linux bootstrap'ı gömülü değildir; Valve'ın resmî adresinden iner (~2,4 MB).
+#[cfg(not(windows))]
+const STEAMCMD_LINUX_URL: &str = "https://steamcdn-a.akamaihd.net/client/installer/steamcmd_linux.tar.gz";
+const STEAMCMD_EXE: &str = if cfg!(windows) { "steamcmd.exe" } else { "steamcmd.sh" };
 const APP_ID: &str = "294100";
 /// Yanıt vermeyen SteamCMD süreci bu süre sonunda öldürülür.
 const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(60 * 30);
@@ -119,10 +124,6 @@ impl SteamCmdManager {
         Self { executable_path: path }
     }
 
-    pub fn is_installed(&self) -> bool {
-        Path::new(&self.executable_path).exists()
-    }
-
     pub fn download_mod(&self, window: tauri::Window, mod_id: String, install_dir: String) -> Result<String, String> {
         if install_dir.trim().is_empty() {
             return Err("RimWorld Mods klasörü ayarlı değil (Ayarlar → Yol).".into());
@@ -131,7 +132,7 @@ impl SteamCmdManager {
         let mod_id = normalize_mod_id(&mod_id)?;
         let exe = PathBuf::from(&self.executable_path);
         if !exe.exists() {
-            return Err(format!("steamcmd.exe bulunamadı: {}", self.executable_path));
+            return Err(format!("SteamCMD bulunamadı: {}", self.executable_path));
         }
 
         // IS-03 / eşzamanlılık: SteamCMD yolu sayaca göre N eşzamanlı çalışır;
@@ -224,7 +225,7 @@ fn run_steamcmd_download(
 ) -> Result<String, String> {
     let _ = emit_progress(window, mod_id, 0.0, "", "SteamCMD başlatılıyor...");
 
-    let mut cmd = Command::new(exe);
+    let mut cmd = crate::child_env::command(exe);
     // Sıra önemli: force_install_dir login'den ÖNCE gelmeli.
     cmd.arg("+force_install_dir").arg(work_dir);
     cmd.arg("+login").arg("anonymous");
@@ -435,13 +436,13 @@ fn copy_dir_all(src: &Path, dst: &Path) -> std::io::Result<()> {
 
 /// Uygulamanın yönettiği SteamCMD klasörü: %LOCALAPPDATA%/RimWorldForge/steamcmd
 pub fn managed_steamcmd_dir() -> Option<PathBuf> {
-    std::env::var("LOCALAPPDATA")
-        .ok()
-        .map(|root| Path::new(&root).join("RimWorldForge").join("steamcmd"))
+    crate::mod_engine::safe_path::linux_data_dir()
+        .or_else(|| std::env::var_os("LOCALAPPDATA").map(PathBuf::from))
+        .map(|root| root.join("RimWorldForge").join("steamcmd"))
 }
 
 pub fn managed_steamcmd_exe() -> Option<PathBuf> {
-    managed_steamcmd_dir().map(|d| d.join("steamcmd.exe"))
+    managed_steamcmd_dir().map(|d| d.join(STEAMCMD_EXE))
 }
 
 /// Cihazda kurulu steamcmd.exe'yi yaygın konumlarda arar (path ayarı bozuk olsa bile).
@@ -449,6 +450,14 @@ pub fn find_existing_steamcmd() -> Option<PathBuf> {
     let mut candidates: Vec<PathBuf> = Vec::new();
     if let Some(m) = managed_steamcmd_exe() {
         candidates.push(m);
+    }
+    if cfg!(target_os = "linux") {
+        candidates.push(PathBuf::from("/usr/games/steamcmd"));
+        candidates.push(PathBuf::from("/usr/bin/steamcmd"));
+        if let Some(home) = std::env::var_os("HOME") {
+            candidates.push(Path::new(&home).join(".steam/steamcmd/steamcmd.sh"));
+        }
+        return candidates.into_iter().find(|p| p.exists());
     }
     for drive in ["C", "D", "E", "F", "G", "H"] {
         candidates.push(PathBuf::from(format!("{drive}:\\steamcmd\\steamcmd.exe")));
@@ -501,12 +510,30 @@ pub fn resolve_steamcmd(configured_path: &str) -> ResolveResult {
 /// Eşzamanlı ilk indirmelerin kurulum yarışını serileştiren kilit.
 static SETUP_GUARD: Mutex<()> = Mutex::new(());
 
+#[cfg(windows)]
+fn extract_bootstrap(dir: &Path) -> Result<(), String> {
+    zip::ZipArchive::new(std::io::Cursor::new(STEAMCMD_ZIP_EMBEDDED))
+        .and_then(|mut archive| archive.extract(dir))
+        .map_err(|e| format!("SteamCMD arşivi açılamadı: {e}"))
+}
+
+#[cfg(not(windows))]
+fn extract_bootstrap(dir: &Path) -> Result<(), String> {
+    let bytes = reqwest::blocking::get(STEAMCMD_LINUX_URL)
+        .and_then(|r| r.error_for_status())
+        .and_then(|r| r.bytes())
+        .map_err(|e| format!("SteamCMD indirilemedi: {e}"))?;
+    tar::Archive::new(flate2::read::GzDecoder::new(&bytes[..]))
+        .unpack(dir)
+        .map_err(|e| format!("SteamCMD arşivi açılamadı: {e}"))
+}
+
 /// SteamCMD'yi yönetilen klasöre indirip kurar (tek tık akışı).
 /// İlerlemeyi "steamcmd-progress" olayıyla iletir.
 pub fn setup_steamcmd(window: &tauri::Window) -> Result<PathBuf, String> {
     let dir = managed_steamcmd_dir()
         .ok_or_else(|| "LOCALAPPDATA bulunamadı; SteamCMD yolunu Ayarlar'dan elle seçin.".to_string())?;
-    let exe = dir.join("steamcmd.exe");
+    let exe = dir.join(STEAMCMD_EXE);
 
     // Kilit beklerken başka bir indirme kurulumu bitirdiyse yeniden kurma.
     let existed_before = exe.exists();
@@ -516,11 +543,6 @@ pub fn setup_steamcmd(window: &tauri::Window) -> Result<PathBuf, String> {
     }
 
     std::fs::create_dir_all(&dir).map_err(|e| format!("Klasör oluşturulamadı: {e}"))?;
-    let zip_path = dir.join("steamcmd.zip");
-
-    // Önceki denemeden kalan zip kalıntısını temizle; silinemezse indirme üzerine yazar.
-    let _ = std::fs::remove_file(&zip_path);
-
     let emit = |progress: f32, message: &str| -> Result<(), String> {
         window
             .emit("steamcmd-progress", ProgressPayload {
@@ -532,33 +554,8 @@ pub fn setup_steamcmd(window: &tauri::Window) -> Result<PathBuf, String> {
             .map_err(|e| format!("Event emit failed: {e}"))
     };
 
-    // Gömülü zip yazma + açma tek closure'da; zip başarı ve hata yollarında silinir.
-    let extract_result = (|| -> Result<(), String> {
-        let _ = emit(5.0, "SteamCMD gömülü paketten çıkarılıyor...");
-        std::fs::write(&zip_path, STEAMCMD_ZIP_EMBEDDED)
-            .map_err(|e| format!("Zip yazılamadı: {e}"))?;
-
-        let _ = emit(20.0, "SteamCMD açılıyor...");
-        let file = std::fs::File::open(&zip_path).map_err(|e| format!("Zip açılamadı: {e}"))?;
-        let mut archive = zip::ZipArchive::new(file).map_err(|e| format!("Zip okunamadı: {e}"))?;
-        for i in 0..archive.len() {
-            let mut entry = archive.by_index(i).map_err(|e| format!("Zip girdisi okunamadı: {e}"))?;
-            let Some(name) = entry.enclosed_name() else { continue };
-            let out_path = dir.join(name);
-            if entry.is_dir() {
-                std::fs::create_dir_all(&out_path).map_err(|e| format!("Klasör oluşturulamadı: {e}"))?;
-            } else {
-                if let Some(parent) = out_path.parent() {
-                    std::fs::create_dir_all(parent).map_err(|e| format!("Klasör oluşturulamadı: {e}"))?;
-                }
-                let mut out = std::fs::File::create(&out_path).map_err(|e| format!("Dosya yazılamadı: {e}"))?;
-                std::io::copy(&mut entry, &mut out).map_err(|e| format!("Dosya kopyalanamadı: {e}"))?;
-            }
-        }
-        Ok(())
-    })();
-    let _ = std::fs::remove_file(&zip_path);
-    extract_result?;
+    let _ = emit(10.0, "SteamCMD açılıyor...");
+    extract_bootstrap(&dir)?;
 
     if !exe.exists() {
         return Err("SteamCMD arşivi açıldı ancak steamcmd.exe bulunamadı.".into());
@@ -567,7 +564,7 @@ pub fn setup_steamcmd(window: &tauri::Window) -> Result<PathBuf, String> {
     // İlk çalıştırma: SteamCMD kendini kurar/günceller (~150 MB, yalnızca bir kez).
     // Çıktı yutulur; ilerleme süreye göre 30 → 90 arasında bildirilir.
     let _ = emit(30.0, "SteamCMD ilk kurulumu yapılıyor...");
-    let mut child = Command::new(&exe)
+    let mut child = crate::child_env::command(&exe)
         .arg("+quit")
         .current_dir(&dir)
         .stdout(Stdio::null())

@@ -10,9 +10,11 @@ RimUI 1300'den fazla modu iki rafta yönetir, yükleme sırasını bağımlılı
 
 [Son sürümden](https://github.com/Pulsariums/RimUi/releases/latest) Windows x64 portable ZIP'i indir, aç ve `RimUI.exe` dosyasını çalıştır. Kurulum yok. Microsoft Edge WebView2 Runtime gerekir (Windows 10/11'de genellikle kurulu gelir).
 
+Linux x64: `.AppImage` dosyasını indir, çalıştırma izni ver (`chmod +x`) ve aç; ya da `.deb` paketini kur. SteamCMD 32-bit kütüphane ister (Debian/Ubuntu: `lib32gcc-s1`).
+
 ## Güncellemeler
 
-1.0.6'dan sonraki sürümler açılışta ve Ayarlar → Hakkında bölümünde yeni sürümü denetler. Tek tıkla kurulum henüz etkin değil; o zamana kadar yeni ZIP'i sürümler sayfasından indir.
+RimUI yeni sürümü açılışta ve Ayarlar → Hakkında bölümünde denetler. **Kur ve yeniden başlat** yeni sürümü indirir, SHA-256 ile doğrular ve uygulamayı yeniden açar (Windows ve AppImage; `.deb` indirme sayfasını açar). 1.0.9 ve öncesi bir kez elle değiştirilmelidir.
 
 ## Ekran Görüntüleri
 

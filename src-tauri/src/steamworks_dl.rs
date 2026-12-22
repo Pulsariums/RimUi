@@ -7,7 +7,9 @@
 //! Steam kütüphanesindeki klasörden Mods köküne KOPYALAMA
 //! (taşımıyoruz; Steam'in kendi kaydı bozulmasın).
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
+#[cfg(not(target_os = "linux"))]
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 use tauri::Emitter;
 use steamworks::{Client, PublishedFileId};
@@ -24,6 +26,12 @@ pub struct NativeSteamStatus {
 
 /// steam.exe çalışıyor mu? (hızlı ön kontrol)
 pub fn steam_running() -> bool {
+    if cfg!(target_os = "linux") {
+        return crate::child_env::command("pgrep")
+            .args(["-x", "steam"])
+            .output()
+            .is_ok_and(|o| o.status.success());
+    }
     let out = std::process::Command::new("tasklist")
         .args(["/FI", "IMAGENAME eq steam.exe", "/NH"])
         .output();
@@ -71,6 +79,7 @@ fn registry_string_value(key: &str, value_name: &str) -> Option<String> {
 }
 
 /// Steam kök klasörleri: registry `SteamPath` + standart kurulum dizinleri.
+#[cfg(not(target_os = "linux"))]
 fn steam_root_candidates() -> Vec<PathBuf> {
     #[allow(unused_mut)]
     let mut roots: Vec<PathBuf> = Vec::new();
@@ -92,6 +101,7 @@ fn steam_root_candidates() -> Vec<PathBuf> {
 }
 
 /// `libraryfolders.vdf` içindeki `"path"` satırlarının değerlerini çıkarır.
+#[cfg(not(target_os = "linux"))]
 fn parse_library_paths(text: &str) -> Vec<PathBuf> {
     let mut paths = Vec::new();
     for line in text.lines() {
@@ -119,6 +129,7 @@ fn parse_library_paths(text: &str) -> Vec<PathBuf> {
 
 /// Kütüphane adayları: kökte `steamapps\libraryfolders.vdf` varsa onun
 /// `"path"` satırlarındaki dizinler, yoksa kökün kendisi.
+#[cfg(not(target_os = "linux"))]
 fn steam_library_candidates() -> Vec<PathBuf> {
     let mut candidates: Vec<PathBuf> = Vec::new();
     for root in steam_root_candidates() {
@@ -142,7 +153,11 @@ fn steam_library_candidates() -> Vec<PathBuf> {
 /// durumunda `false` döner (istemci indirme yolu kullanılamaz sayılır).
 pub fn rimworld_in_steam_library() -> bool {
     let manifest = format!("appmanifest_{APP_ID}.acf");
-    steam_library_candidates()
+    #[cfg(target_os = "linux")]
+    let libraries = crate::path_detect::steam_library_roots();
+    #[cfg(not(target_os = "linux"))]
+    let libraries = steam_library_candidates();
+    libraries
         .iter()
         .any(|candidate| candidate.join("steamapps").join(&manifest).is_file())
 }
@@ -159,7 +174,11 @@ pub fn native_steam_status() -> NativeSteamStatus {
 }
 
 /// SteamAPI, app id'yi exe yanındaki steam_appid.txt'ten okur.
+/// Linux'ta gerekmez: `init_app` kimliği ortam değişkeniyle verir ve AppImage salt okunurdur.
 fn ensure_appid_file() -> Result<(), String> {
+    if cfg!(target_os = "linux") {
+        return Ok(());
+    }
     let exe = std::env::current_exe().map_err(|e| format!("Exe yolu okunamadı: {e}"))?;
     let dir = exe.parent().ok_or_else(|| "Exe klasörü bulunamadı".to_string())?;
     let f = dir.join("steam_appid.txt");

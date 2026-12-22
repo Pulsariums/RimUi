@@ -1,0 +1,22 @@
+{
+  "bundle": {
+    "targets": [
+      "appimage",
+      "deb"
+    ],
+    "category": "Utility",
+    "shortDescription": "RimWorld mod manager",
+    "linux": {
+      "deb": {
+        "files": {
+          "/usr/lib/rimui/libsteam_api.so": "binaries/libsteam_api.so"
+        }
+      },
+      "appimage": {
+        "files": {
+          "/usr/lib/rimui/libsteam_api.so": "binaries/libsteam_api.so"
+        }
+      }
+    }
+  }
+}

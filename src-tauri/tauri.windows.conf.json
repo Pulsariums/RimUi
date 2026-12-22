@@ -1,0 +1,10 @@
+{
+  "bundle": {
+    "targets": [
+      "nsis"
+    ],
+    "resources": {
+      "binaries/steam_api64.dll": "steam_api64.dll"
+    }
+  }
+}

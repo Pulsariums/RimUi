@@ -44,8 +44,8 @@
   "apply": "APPLY",
   "save_preset": "SAVE PRESET",
   "save_apply_preset": "SAVE & APPLY",
-  "steamcmd_btn": "[STEAMCMD]",
-  "settings_btn": "[SETTINGS]",
+  "steamcmd_btn": "WORKSHOP",
+  "settings_btn": "SETTINGS",
   "launch": "LAUNCH",
   "preset_add_title": "Add New Preset",
   "other_mods": "Other Mods",
@@ -421,7 +421,6 @@
   "toast_config_path_missing": "ModsConfig.xml path is not set. Please configure the settings first.",
   "toast_active_empty_apply": "Active list is empty — no mods to write to the game file.",
   "toast_active_empty_launch": "Active list is empty — select mods to write to the game first.",
-  "toast_order_saved": "Mod order saved to ModsConfig.xml.",
   "toast_save_failed": "Save failed:",
   "toast_undo_restored": "Previous work restored.",
   "toast_copy_failed": "Could not create a copy: a preset with the same name already exists.",
@@ -558,5 +557,6 @@
   "scmd_summary": "{ok} done · {err} failed · {cancel} cancelled",
   "scmd_failed_list": "Not completed",
   "scmd_search_term": "Enter a search term.",
-  "error_mods_path_missing": "The RimWorld Mods folder is not set (Settings → PATHS)."
+  "error_mods_path_missing": "The RimWorld Mods folder is not set (Settings → PATHS).",
+  "update_restarting": "Installed, restarting…"
 }

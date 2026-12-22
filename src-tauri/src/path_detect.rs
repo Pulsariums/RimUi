@@ -271,7 +271,7 @@ fn library_folders_from_root(root: &Path) -> Vec<PathBuf> {
 }
 
 /// Steam kök klasörlerini (kütüphane kökleri) toplar.
-fn steam_library_roots() -> Vec<PathBuf> {
+pub(crate) fn steam_library_roots() -> Vec<PathBuf> {
     let mut roots: Vec<PathBuf> = Vec::new();
 
     #[cfg(target_os = "windows")]
@@ -650,6 +650,13 @@ fn scan_game_candidates() -> Vec<PathBuf> {
 // Aday doğrulama ve birleştirme
 // ---------------------------------------------------------------------------
 
+/// Oyun dosyaları, bu sistemde öncelikli olan başta.
+const GAME_EXES: [&str; 3] = if cfg!(target_os = "linux") {
+    ["RimWorldLinux", "RimWorldWin64.exe", "RimWorldWin.exe"]
+} else {
+    ["RimWorldWin64.exe", "RimWorldWin.exe", "RimWorldLinux"]
+};
+
 /// Klasör geçerli bir RimWorld kurulumu mu? (`Mods` alt klasörü veya oyun çalıştırılabilir dosyası)
 fn is_game_dir(dir: &Path) -> bool {
     if !dir.is_dir() {
@@ -658,14 +665,14 @@ fn is_game_dir(dir: &Path) -> bool {
     if dir.join("Mods").is_dir() {
         return true;
     }
-    ["RimWorldWin64.exe", "RimWorldWin.exe", "RimWorldLinux"]
+    GAME_EXES
         .iter()
         .any(|name| dir.join(name).is_file())
 }
 
 /// Kurulum klasöründeki çalıştırılabilir dosya.
 fn find_game_exe(game_dir: &Path) -> Option<PathBuf> {
-    ["RimWorldWin64.exe", "RimWorldWin.exe", "RimWorldLinux"]
+    GAME_EXES
         .iter()
         .map(|name| game_dir.join(name))
         .find(|path| path.is_file())
@@ -694,6 +701,7 @@ fn rimworld_game_candidates(steam_roots: &[PathBuf]) -> Vec<PathBuf> {
     #[cfg(target_os = "linux")]
     {
         if let Some(home) = std::env::var_os("HOME") {
+            candidates.push(Path::new(&home).join("GOG Games").join("RimWorld").join("game"));
             candidates.push(Path::new(&home).join("GOG Games").join("RimWorld"));
         }
     }
@@ -771,6 +779,7 @@ fn mods_config_candidates(steam_roots: &[PathBuf]) -> Vec<PathBuf> {
 
 /// Eski kodda korunan sabit Mods yedekleri (game_path tespiti başarısızsa).
 fn legacy_mods_candidates() -> Vec<PathBuf> {
+    #[allow(unused_mut)]
     let mut candidates = Vec::new();
     #[cfg(target_os = "windows")]
     {

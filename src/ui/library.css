@@ -104,3 +104,13 @@ select[data-ui-select] { display: none; }
 .mod-desc table,
 .ws-desc table { width: 100%; table-layout: fixed; }
 .ws-gallery { flex-wrap: wrap; }
+.ws-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(80px, 1fr)); gap: 8px; text-align: center; }
+.ws-stats .ws-stat b { font-size: 12px; white-space: nowrap; }
+
+/* Kart satırları içerik yüksekliğini korur; çok sonuçta ezilmez, ızgara kayar. */
+.ws-grid { grid-auto-rows: max-content; }
+
+/* Üst arama kutusu sığmıyorsa gizlenir (iki rafın kendi araması var); hiçbir düğmenin altına giremez. */
+#ui-command-center { container-type: inline-size; }
+#mod-search { min-width: 0; }
+@container (max-width: 150px) { #ui-command-center > div { display: none; } }

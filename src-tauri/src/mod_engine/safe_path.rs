@@ -23,6 +23,12 @@ const USER_EXPORT_EXTENSIONS: [&str; 5] = ["json", "rmod", "txt", "xml", "md"];
 
 /// RimWorld ModsConfig.xml'in bilinen yolu.
 pub fn mods_config_path() -> Option<PathBuf> {
+    if cfg!(target_os = "linux") {
+        return Some(
+            Path::new(&std::env::var_os("HOME")?)
+                .join(".config/unity3d/Ludeon Studios/RimWorld by Ludeon Studios/Config/ModsConfig.xml"),
+        );
+    }
     let user_profile = std::env::var_os("USERPROFILE")?;
     Some(
         Path::new(&user_profile)
@@ -35,9 +41,45 @@ pub fn mods_config_path() -> Option<PathBuf> {
     )
 }
 
+/// Linux veri dizini: `$XDG_DATA_HOME` veya `~/.local/share` (diğer sistemlerde yok).
+pub fn linux_data_dir() -> Option<PathBuf> {
+    if !cfg!(target_os = "linux") {
+        return None;
+    }
+    std::env::var_os("XDG_DATA_HOME")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .or_else(|| Some(Path::new(&std::env::var_os("HOME")?).join(".local/share")))
+}
+
+/// Linux'ta yerelleştirilmiş Belgeler/Masaüstü/İndirilenler dizinleri (`user-dirs.dirs`).
+fn linux_export_roots() -> Vec<PathBuf> {
+    let Some(home) = std::env::var_os("HOME").filter(|_| cfg!(target_os = "linux")).map(PathBuf::from) else {
+        return Vec::new();
+    };
+    let mut roots: Vec<PathBuf> = USER_EXPORT_DIR_NAMES.iter().map(|name| home.join(name)).collect();
+    let text = std::fs::read_to_string(home.join(".config/user-dirs.dirs")).unwrap_or_default();
+    for line in text.lines() {
+        let Some((key, value)) = line.split_once('=') else { continue };
+        if !["XDG_DOCUMENTS_DIR", "XDG_DESKTOP_DIR", "XDG_DOWNLOAD_DIR"].contains(&key.trim()) {
+            continue;
+        }
+        if let Some(rel) = value.trim().trim_matches('"').strip_prefix("$HOME/") {
+            if !rel.trim_matches('/').is_empty() {
+                roots.push(home.join(rel));
+            }
+        }
+    }
+    roots.retain(|p| p.is_dir());
+    roots
+}
+
 /// Uygulama veri dizinleri (var olmayanlar atlanır).
 pub fn app_data_roots() -> Vec<PathBuf> {
     let mut roots = Vec::new();
+    if let Some(data) = linux_data_dir() {
+        roots.extend(APP_DATA_DIR_NAMES.iter().map(|name| data.join(name)).filter(|p| p.is_dir()));
+    }
     if let Some(local_app_data) = std::env::var_os("LOCALAPPDATA") {
         for name in APP_DATA_DIR_NAMES {
             let candidate = Path::new(&local_app_data).join(name);
@@ -83,6 +125,9 @@ pub fn child_of(root: &Path, rel: &str) -> Result<PathBuf, String> {
         return Err("Geçersiz ad: boş yol bileşeni".to_string());
     }
     let rel_path = Path::new(rel);
+    if rel.contains('\\') {
+        return Err(format!("Ters bölü içeren ad reddedildi: {rel}"));
+    }
     if rel_path.is_absolute() {
         return Err(format!("Mutlak yol reddedildi: {rel}"));
     }
@@ -112,7 +157,7 @@ pub fn child_of(root: &Path, rel: &str) -> Result<PathBuf, String> {
 
 /// Kullanıcının dışa aktarma yapabileceği kök dizinler (var olmayanlar atlanır).
 fn user_export_roots() -> Vec<PathBuf> {
-    let mut roots = Vec::new();
+    let mut roots = linux_export_roots();
     let Some(profile) = std::env::var_os("USERPROFILE") else {
         return roots;
     };
@@ -285,7 +330,7 @@ pub fn launch_guard(path: &str) -> Result<PathBuf, String> {
         .file_name()
         .map(|n| n.to_string_lossy().to_ascii_lowercase())
         .ok_or_else(|| INVALID.to_string())?;
-    if file_name != "rimworldwin64.exe" && file_name != "rimworldwin.exe" {
+    if !["rimworldwin64.exe", "rimworldwin.exe", "rimworldlinux"].contains(&file_name.as_str()) {
         return Err(format!("{INVALID}: RimWorld çalıştırılabilir dosyası değil"));
     }
 
@@ -296,10 +341,10 @@ pub fn launch_guard(path: &str) -> Result<PathBuf, String> {
         .file_name()
         .map(|n| n.to_string_lossy().eq_ignore_ascii_case("RimWorld"))
         .unwrap_or(false);
-    let has_game_data = parent.join("RimWorldWin64_Data").is_dir()
-        || parent.join("RimWorldWin_Data").is_dir()
-        || parent.join("Mods").is_dir();
-    if !parent_is_install_dir || !has_game_data {
+    let has_game_data = ["RimWorldWin64_Data", "RimWorldWin_Data", "RimWorldLinux_Data"]
+        .iter()
+        .any(|name| parent.join(name).is_dir());
+    if !has_game_data && !(parent_is_install_dir && parent.join("Mods").is_dir()) {
         return Err(format!("{INVALID}: RimWorld kurulum dizini değil"));
     }
 

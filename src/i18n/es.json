@@ -44,8 +44,8 @@
   "apply": "APLICAR",
   "save_preset": "GUARDAR PRESET",
   "save_apply_preset": "GUARDAR Y APLICAR",
-  "steamcmd_btn": "[STEAMCMD]",
-  "settings_btn": "[AJUSTES]",
+  "steamcmd_btn": "WORKSHOP",
+  "settings_btn": "AJUSTES",
   "launch": "INICIAR",
   "preset_add_title": "Agregar nuevo preset",
   "other_mods": "Otros mods",
@@ -421,7 +421,6 @@
   "toast_config_path_missing": "La ruta de ModsConfig.xml no está configurada. Configura los ajustes primero.",
   "toast_active_empty_apply": "La lista activa está vacía: no hay mods para escribir en el archivo del juego.",
   "toast_active_empty_launch": "La lista activa está vacía: selecciona primero los mods para escribir en el juego.",
-  "toast_order_saved": "Orden de mods guardado en ModsConfig.xml.",
   "toast_save_failed": "Error al guardar:",
   "toast_undo_restored": "Se restauró el trabajo anterior.",
   "toast_copy_failed": "No se pudo crear la copia: ya existe un paquete con el mismo nombre.",
@@ -558,5 +557,6 @@
   "scmd_summary": "{ok} listos · {err} errores · {cancel} cancelados",
   "scmd_failed_list": "Sin completar",
   "scmd_search_term": "Escribe un término.",
-  "error_mods_path_missing": "La carpeta Mods de RimWorld no está configurada (Ajustes → RUTAS)."
+  "error_mods_path_missing": "La carpeta Mods de RimWorld no está configurada (Ajustes → RUTAS).",
+  "update_restarting": "Instalado, reiniciando…"
 }

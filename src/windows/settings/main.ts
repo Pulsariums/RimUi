@@ -13,6 +13,8 @@ import { findUpdate, installUpdate } from "../../services/updater";
 import { Toast } from "../../components/shared/Toast";
 import { i18n } from "../../services/i18nService";
 
+const IS_WINDOWS = navigator.userAgent.includes("Windows");
+
 /** Atölye penceresiyle paylaşılan yöntem anahtarı (aynı origin, aynı localStorage). */
 const DOWNLOAD_METHOD_KEY = "scmd_download_method";
 
@@ -546,7 +548,17 @@ class SettingsApp {
       try {
         if (pending) {
           status.textContent = i18n.t("update_installing");
-          if ((await installUpdate()) === "page") status.textContent = i18n.t("update_page_opened");
+          const unlisten = await listen<number>("self-update-progress", (e) => {
+            status.textContent = `${i18n.t("update_installing")} %${e.payload}`;
+          });
+          const result = await installUpdate(pending.version).finally(unlisten);
+          if (result === "page") {
+            status.textContent = i18n.t("update_page_opened");
+            return;
+          }
+          status.textContent = i18n.t("update_restarting");
+          // Kaydedilmemiş mod listesi ana penceredir; yeniden başlatmaya o karar verir.
+          await emit("restart-request");
           return;
         }
         status.textContent = i18n.t("update_checking");
@@ -628,7 +640,7 @@ class SettingsApp {
         directory: false,
         multiple: false,
         title: i18n.t("settings_browse_exe_title"),
-        filters: [{ name: "EXE", extensions: ["exe"] }],
+        filters: IS_WINDOWS ? [{ name: "EXE", extensions: ["exe"] }] : undefined,
         ...(defaultPath ? { defaultPath } : {})
       });
       if (selected && typeof selected === "string" && exeInput) {
@@ -657,7 +669,7 @@ class SettingsApp {
         directory: false,
         multiple: false,
         title: i18n.t("settings_browse_steamcmd_title"),
-        filters: [{ name: "EXE", extensions: ["exe"] }],
+        filters: IS_WINDOWS ? [{ name: "EXE", extensions: ["exe"] }] : undefined,
         ...(defaultPath ? { defaultPath } : {})
       });
       if (selected && typeof selected === "string" && steamcmdInput) {
@@ -739,8 +751,9 @@ class SettingsApp {
   }
 
   private validateExePath(path: string): string {
-    const parts = path.replace(/\//g, "\\").split("\\").filter(Boolean);
+    const parts = path.split(/[\\/]/).filter(Boolean);
     const file = (parts[parts.length - 1] || "").toLowerCase();
+    if (file === "rimworldlinux") return "";
     if (!file.endsWith(".exe")) return i18n.t("settings_err_exe_ext");
     if (file !== "rimworldwin64.exe" && file !== "rimworldwin.exe") {
       return i18n.t("settings_err_exe_name");
@@ -798,7 +811,7 @@ class SettingsApp {
 
     const steamcmd = d.steamcmd_path.trim();
     if (steamcmd) {
-      if (!/\.exe$/i.test(steamcmd)) {
+      if (IS_WINDOWS && !/\.exe$/i.test(steamcmd)) {
         errors.steamcmd_path = i18n.t("settings_err_steamcmd_ext");
       } else if (steamcmd !== this.base.steamcmd_path.trim()) {
         const res = await ModService.steamcmdResolve(steamcmd).catch(() => null);

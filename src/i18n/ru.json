@@ -44,8 +44,8 @@
   "apply": "ПРИМЕНИТЬ",
   "save_preset": "СОХРАНИТЬ ПРЕСЕТ",
   "save_apply_preset": "СОХРАНИТЬ И ПРИМЕНИТЬ",
-  "steamcmd_btn": "[STEAMCMD]",
-  "settings_btn": "[НАСТРОЙКИ]",
+  "steamcmd_btn": "МАСТЕРСКАЯ",
+  "settings_btn": "НАСТРОЙКИ",
   "launch": "ЗАПУСК",
   "preset_add_title": "Добавить новый пресет",
   "other_mods": "Другие моды",
@@ -421,7 +421,6 @@
   "toast_config_path_missing": "Путь к ModsConfig.xml не задан. Сначала настройте параметры.",
   "toast_active_empty_apply": "Активный список пуст — нет модов для записи в файл игры.",
   "toast_active_empty_launch": "Активный список пуст — сначала выберите моды для записи в игру.",
-  "toast_order_saved": "Порядок модов сохранён в ModsConfig.xml.",
   "toast_save_failed": "Ошибка сохранения:",
   "toast_undo_restored": "Предыдущая работа восстановлена.",
   "toast_copy_failed": "Не удалось создать копию: пресет с таким именем уже существует.",
@@ -558,5 +557,6 @@
   "scmd_summary": "готово: {ok} · ошибок: {err} · отменено: {cancel}",
   "scmd_failed_list": "Не завершено",
   "scmd_search_term": "Введите запрос.",
-  "error_mods_path_missing": "Папка Mods RimWorld не задана (Настройки → ПУТИ)."
+  "error_mods_path_missing": "Папка Mods RimWorld не задана (Настройки → ПУТИ).",
+  "update_restarting": "Установлено, перезапуск…"
 }

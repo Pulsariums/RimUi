@@ -10,9 +10,11 @@ RimUI gère plus de 1 300 mods sur deux étagères, maintient l'ordre de chargem
 
 Téléchargez le ZIP portable Windows x64 depuis la [dernière version](https://github.com/Pulsariums/RimUi/releases/latest), extrayez-le et lancez `RimUI.exe`. Aucun installateur. Nécessite Microsoft Edge WebView2 Runtime (généralement préinstallé sur Windows 10/11).
 
+Linux x64 : téléchargez l’`.AppImage`, rendez-la exécutable (`chmod +x`) et lancez-la, ou installez le `.deb`. SteamCMD requiert des bibliothèques 32 bits (Debian/Ubuntu : `lib32gcc-s1`).
+
 ## Mises à jour
 
-Les versions postérieures à la 1.0.6 recherchent une nouvelle version au démarrage et dans Paramètres → À propos. L’installation en un clic n’est pas encore active ; d’ici là, téléchargez le nouveau ZIP depuis la page des versions.
+RimUI recherche les nouvelles versions au démarrage et dans Paramètres → À propos. L’installation télécharge la mise à jour, vérifie son SHA-256 et redémarre l’application (Windows et AppImage ; le `.deb` ouvre la page de téléchargement). Les versions 1.0.9 et antérieures doivent être remplacées une fois à la main.
 
 ## Captures d'écran
 

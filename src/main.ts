@@ -14,6 +14,7 @@ import { findUpdate } from "./services/updater";
 import { enhanceSelects } from "./ui/select";
 import { windowManager } from "./services/windowManager";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
@@ -652,7 +653,6 @@ class App {
         version: currentVersion,
         known_expansions: currentKnownExpansions
       });
-      Toast.show(i18n.t("toast_order_saved"), "success");
       return true;
     } catch (err: any) {
       Toast.show(i18n.t("toast_save_failed") + " " + err.toString(), "error");
@@ -2389,6 +2389,12 @@ class App {
     // IS-26: kirli çalışmada pencere kapatma onaya bağlanır.
     // Sınır: Tauri `onCloseRequested` bu pencerede kullanılabiliyor; OS oturum
     // kapatma (system shutdown) ayrı bir olaydır ve burada yakalanmaz.
+    // Güncelleme kuruldu: kaydedilmemiş liste varsa önce sorulur, sonra yeniden başlatılır.
+    void listen("restart-request", () => {
+      void appWindow.setFocus().catch(() => {});
+      void this.requestClose(appWindow, () => invoke<void>("restart_app"));
+    });
+
     appWindow.onCloseRequested((event) => {
       if (this.closing) return;
       const active = profileStore.getActiveProfile();
@@ -2448,12 +2454,15 @@ class App {
   // ============================================================
 
   /** Kapatma isteği — temizse doğrudan kapatır, kirliyse üç seçenekli dialog açar. */
-  private async requestClose(appWindow: ReturnType<typeof getCurrentWindow>): Promise<void> {
+  private async requestClose(
+    appWindow: ReturnType<typeof getCurrentWindow>,
+    finish: () => Promise<void> = () => appWindow.close()
+  ): Promise<void> {
     if (this.closing) return;
     const active = profileStore.getActiveProfile();
     if (!active || this.isWorkspaceSynced(active)) {
       this.closing = true;
-      await appWindow.close();
+      await finish();
       return;
     }
 
@@ -2461,7 +2470,7 @@ class App {
     if (decision === "cancel") return;
     if (decision === "save" && !this.saveWorkspaceToActiveProfile(active)) return;
     this.closing = true;
-    await appWindow.close();
+    await finish();
   }
 
   /** Çalışan SteamCMD indirme sayısı — SteamCMD penceresi sayaç yazmıyorsa 0. */

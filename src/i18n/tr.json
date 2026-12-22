@@ -44,8 +44,8 @@
   "apply": "UYGULA",
   "save_preset": "PRESETE KAYDET",
   "save_apply_preset": "KAYDET & UYGULA",
-  "steamcmd_btn": "[STEAMCMD]",
-  "settings_btn": "[AYAR]",
+  "steamcmd_btn": "ATÖLYE",
+  "settings_btn": "AYARLAR",
   "launch": "BAŞLAT",
   "preset_add_title": "Yeni Preset Ekle",
   "other_mods": "Diğer Modlar",
@@ -421,7 +421,6 @@
   "toast_config_path_missing": "ModsConfig.xml yolu ayarlanmamış. Lütfen önce ayarları yapılandırın.",
   "toast_active_empty_apply": "Aktif liste boş — oyun dosyasına yazılacak mod yok.",
   "toast_active_empty_launch": "Aktif liste boş — önce oyuna yazılacak modları seçin.",
-  "toast_order_saved": "Mod sıralaması ModsConfig.xml'e kaydedildi.",
   "toast_save_failed": "Kaydetme hatası:",
   "toast_undo_restored": "Önceki çalışma geri yüklendi.",
   "toast_copy_failed": "Kopya oluşturulamadı: aynı ada sahip bir paket var.",
@@ -558,5 +557,6 @@
   "scmd_summary": "{ok} başarılı · {err} hata · {cancel} iptal",
   "scmd_failed_list": "Tamamlanmayan",
   "scmd_search_term": "Arama terimi girin.",
-  "error_mods_path_missing": "RimWorld Mods klasörü ayarlı değil (Ayarlar → YOL)."
+  "error_mods_path_missing": "RimWorld Mods klasörü ayarlı değil (Ayarlar → YOL).",
+  "update_restarting": "Kuruldu, yeniden başlatılıyor…"
 }

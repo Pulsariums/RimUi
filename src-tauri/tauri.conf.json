@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "RimUI",
-  "version": "1.0.9",
+  "version": "1.0.10",
   "identifier": "com.rimworld.modhelper",
   "build": {
     "beforeDevCommand": "npm run dev",
@@ -35,19 +35,8 @@
       }
     }
   },
-  "plugins": {
-    "updater": {
-      "endpoints": [
-        "https://github.com/Pulsariums/RimUi/releases/latest/download/latest.json"
-      ],
-      "pubkey": ""
-    }
-  },
   "bundle": {
     "active": true,
-    "targets": [
-      "nsis"
-    ],
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
@@ -55,9 +44,7 @@
       "icons/icon.icns",
       "icons/icon.ico"
     ],
-    "windows": {},
-    "resources": {
-      "binaries/steam_api64.dll": "steam_api64.dll"
-    }
-  }
+    "windows": {}
+  },
+  "mainBinaryName": "RimUI"
 }

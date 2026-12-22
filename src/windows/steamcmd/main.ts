@@ -880,10 +880,10 @@ class SteamCmdApp {
         <div class="space-y-3">
           ${gallery}
           <div class="text-[10px] font-mono text-slate-500">
-            ${this.escapeHtml(d.author)} · ID: ${d.id} ${verBadge}
+            ${/^\d*$/.test(d.author) ? "" : `${this.escapeHtml(d.author)} · `}ID: ${d.id} ${verBadge}
           </div>
-          <div class="grid grid-cols-4 gap-2 text-center">
-            <div class="ws-stat"><b>${d.score.toFixed(1)}</b><span>${i18n.t("scmd_rating")}</span></div>
+          <div class="ws-stats">
+            ${d.score > 0 ? `<div class="ws-stat"><b>${d.score.toFixed(1)}</b><span>${i18n.t("scmd_rating")}</span></div>` : ""}
             <div class="ws-stat"><b>${this.fmt(d.subscriptions)}</b><span>${i18n.t("scmd_subscriptions")}</span></div>
             <div class="ws-stat"><b>${this.fmtSize(d.file_size)}</b><span>${i18n.t("scmd_size")}</span></div>
             <div class="ws-stat"><b>${this.fmtDate(d.time_updated)}</b><span>${i18n.t("scmd_updated")}</span></div>

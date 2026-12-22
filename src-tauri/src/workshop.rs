@@ -425,7 +425,8 @@ pub async fn get_workshop_details(id: &str) -> Result<WorkshopDetails, String> {
     }
 
     // 2) Yazar adı — filedetails sayfasından (creator yalnızca sayısal SteamID verir)
-    let author = fetch_author_name(&client, id).await;
+    let page = fetch_mod_page(&client, id).await.unwrap_or_default();
+    let author = parse_author_name(&page);
     let author = if author.is_empty() {
         d["creator"].as_str().unwrap_or("").to_string()
     } else {
@@ -433,7 +434,7 @@ pub async fn get_workshop_details(id: &str) -> Result<WorkshopDetails, String> {
     };
 
     // 3) Ekran görüntüleri — filedetails sayfasından (best effort)
-    let screenshots = fetch_screenshots(&client, id).await;
+    let screenshots = parse_screenshots(&page);
 
     Ok(WorkshopDetails {
         id: d["publishedfileid"].as_str().unwrap_or(id).to_string(),
@@ -618,30 +619,16 @@ fn split_chunks(text: &str, max: usize) -> Vec<String> {
     chunks
 }
 
-async fn fetch_author_name(client: &reqwest::Client, id: &str) -> String {
+/// Mod sayfasını bir kez indirir; yazar adı ve ekran görüntüleri aynı sayfadan okunur.
+async fn fetch_mod_page(client: &reqwest::Client, id: &str) -> Option<String> {
     let url = format!("https://steamcommunity.com/sharedfiles/filedetails/?id={id}");
-    let html = match client.get(&url).send().await {
-        Ok(resp) => match resp.error_for_status() {
-            Ok(resp) => match resp.text().await {
-                Ok(text) => text,
-                Err(err) => {
-                    eprintln!("[workshop] Yazar bilgisi okunamadı ({id}): {err}");
-                    return String::new();
-                }
-            },
-            Err(err) => {
-                eprintln!("[workshop] Yazar sayfası HTTP hatası ({id}): {err}");
-                return String::new();
-            }
-        },
-        Err(err) => {
-            eprintln!("[workshop] Yazar sayfası isteği başarısız ({id}): {err}");
-            return String::new();
-        }
-    };
+    let page = async { client.get(&url).send().await?.error_for_status()?.text().await }.await;
+    page.map_err(|err| eprintln!("[workshop] Mod sayfası alınamadı ({id}): {err}")).ok()
+}
 
+fn parse_author_name(html: &str) -> String {
     if let Ok(re) = Regex::new(r#"(?s)friendBlockContent">\s*([^<]+)"#) {
-        if let Some(cap) = re.captures(&html) {
+        if let Some(cap) = re.captures(html) {
             if let Some(m) = cap.get(1) {
                 let name = m.as_str().trim().to_string();
                 if !name.is_empty() {
@@ -653,29 +640,8 @@ async fn fetch_author_name(client: &reqwest::Client, id: &str) -> String {
     String::new()
 }
 
-async fn fetch_screenshots(client: &reqwest::Client, id: &str) -> Vec<String> {
-    let url = format!("https://steamcommunity.com/sharedfiles/filedetails/?id={id}");
-    let html = match client.get(&url).send().await {
-        Ok(resp) => match resp.error_for_status() {
-            Ok(resp) => match resp.text().await {
-                Ok(text) => text,
-                Err(err) => {
-                    eprintln!("[workshop] Ekran görüntüsü sayfası okunamadı ({id}): {err}");
-                    return Vec::new();
-                }
-            },
-            Err(err) => {
-                eprintln!("[workshop] Ekran görüntüsü sayfası HTTP hatası ({id}): {err}");
-                return Vec::new();
-            }
-        },
-        Err(err) => {
-            eprintln!("[workshop] Ekran görüntüsü isteği başarısız ({id}): {err}");
-            return Vec::new();
-        }
-    };
-
-    let doc = scraper::Html::parse_document(&html);
+fn parse_screenshots(html: &str) -> Vec<String> {
+    let doc = scraper::Html::parse_document(html);
     let selectors = [
         "#highlight_strip img",
         ".highlight_strip_screenshot img",
