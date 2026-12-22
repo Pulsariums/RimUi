@@ -4,7 +4,17 @@
 
 RimUI 1300'den fazla modu iki rafta yönetir, yükleme sırasını bağımlılıklara göre korur; profil, Steam Atölye tarayıcısı ve altı dili tek bir yerel pencerede birleştirir. Büyük listeler için tasarlandı: tarama, sıralama ve çizim akıcı kalır.
 
-**Dil:** [English](README.md) · [Türkçe](README.tr.md) · [Deutsch](README.de.md) · [Français](README.fr.md) · [Español](README.es.md) · [Русский](README.ru.md)
+<details>
+<summary>🌐 <b>Türkçe</b></summary>
+
+- [English](README.md)
+- **Türkçe** ✓
+- [Русский](README.ru.md)
+- [Deutsch](README.de.md)
+- [Français](README.fr.md)
+- [Español](README.es.md)
+
+</details>
 
 ## İndirme
 

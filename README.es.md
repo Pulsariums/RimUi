@@ -4,7 +4,17 @@
 
 RimUI gestiona más de 1300 mods en dos estantes, mantiene el orden de carga consciente de las dependencias y reúne perfiles, un navegador del Workshop de Steam y seis idiomas en una sola ventana nativa. Diseñado para listas grandes: el escaneo, la ordenación y el renderizado siguen siendo ágiles.
 
-**Idioma:** [English](README.md) · [Türkçe](README.tr.md) · [Deutsch](README.de.md) · [Français](README.fr.md) · [Español](README.es.md) · [Русский](README.ru.md)
+<details>
+<summary>🌐 <b>Español</b></summary>
+
+- [English](README.md)
+- [Türkçe](README.tr.md)
+- [Русский](README.ru.md)
+- [Deutsch](README.de.md)
+- [Français](README.fr.md)
+- **Español** ✓
+
+</details>
 
 ## Descarga
 

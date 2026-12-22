@@ -4,7 +4,17 @@
 
 RimUI управляет 1300+ модами на двух полках, следит за порядком загрузки с учётом зависимостей и объединяет профили, браузер Мастерской Steam и шесть языков в одном нативном окне. Рассчитан на большие списки: сканирование, сортировка и отрисовка остаются отзывчивыми.
 
-**Язык:** [English](README.md) · [Türkçe](README.tr.md) · [Deutsch](README.de.md) · [Français](README.fr.md) · [Español](README.es.md) · [Русский](README.ru.md)
+<details>
+<summary>🌐 <b>Русский</b></summary>
+
+- [English](README.md)
+- [Türkçe](README.tr.md)
+- **Русский** ✓
+- [Deutsch](README.de.md)
+- [Français](README.fr.md)
+- [Español](README.es.md)
+
+</details>
 
 ## Загрузка
 
