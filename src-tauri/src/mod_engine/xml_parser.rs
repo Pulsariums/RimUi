@@ -550,7 +550,7 @@ mod tests {
   <loadAfter><li>X</li></loadAfter><loadAfterByVersion><v1.6><li>Y</li></v1.6></loadAfterByVersion>
   <forceLoadBefore><li>Z</li></forceLoadBefore><incompatibleWith><li>Bad.Mod</li></incompatibleWith>
 </ModMetaData>"#;
-        let path = write_temp_about("byversion", xml);
+        let path = write_temp_about("surum_kurallari", xml);
         let mut m = parse_about_xml(&path).unwrap();
         cleanup(&path);
         m.resolve_version(Some("1.6"));
