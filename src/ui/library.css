@@ -160,6 +160,10 @@ select[data-ui-select] { display: none; }
 .report-row-size { text-align: right; color: var(--color-slate-500); }
 .report-back { margin-bottom: 12px; padding: 0; border: 0; background: none; color: var(--color-rust-light); font-size: 12px; cursor: pointer; }
 .report-section { margin: 18px 0 8px; font-size: 12px; font-weight: 700; color: var(--color-slate-300); }
+.report-section-hint { margin: -4px 0 8px; font-size: 11px; line-height: 1.5; color: var(--color-slate-400); }
+.report-section[data-level="critical"] { color: var(--color-red-400); }
+.report-section[data-level="important"] { color: var(--color-rust-light); }
+.report-section[data-level="done"] { color: var(--color-emerald-400); }
 .report-card { margin-bottom: 8px; padding: 12px 14px; border: 1px solid var(--color-slate-700); border-radius: 8px; background: var(--color-slate-900); }
 .report-card-head { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; }
 .report-card-name { min-width: 0; overflow-wrap: anywhere; font-size: 13px; color: var(--color-slate-100); }
@@ -425,3 +429,12 @@ select[data-ui-select] { display: none; }
 .bisect-answers { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .bisect-answers:empty { display: none; }
 .bisect-answers .lib-act { flex: 1 1 180px; height: auto; min-height: 36px; justify-content: center; }
+.report-card.is-done { opacity: 0.65; }
+.report-card-done, .report-all-done { margin: 7px 0 0; font-size: 12px; font-weight: 600; color: var(--color-emerald-400); }
+.report-card-actions { margin-top: 8px; }
+.scenario-summary { display: -webkit-box; margin: 4px 0 0; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: 11px; line-height: 1.5; color: var(--color-slate-400); }
+.export-scenarios { max-height: 132px; padding: 8px 12px; overflow-y: auto; border: 1px solid var(--color-slate-700); border-radius: 8px; font-size: 12px; color: var(--color-slate-200); }
+.export-scenarios[hidden] { display: none; }
+.export-scenarios label { display: flex; gap: 10px; align-items: center; margin-top: 6px; cursor: pointer; }
+.export-scenarios span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.industrial-popup .export-scenarios input { flex: none; width: 15px; height: 15px; margin: 0; padding: 0; accent-color: var(--color-rust); }

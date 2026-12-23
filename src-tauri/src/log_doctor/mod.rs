@@ -43,10 +43,12 @@ pub enum Kind {
     /// About.xml bozuk: oyun modu yüklemez.
     BadAbout,
     Startup,
+    /// Kimlikte oyunun kabul etmediği harf var; oyun uyarır ama modu yükler.
+    OddId,
+    /// İçerik DLC'nin dosyalarında tanımlı ama oyun yüklememiş.
+    DlcBlocked,
     /// Resmî DLC'nin dosyaları eksik veya oyunun sürümüne uymuyor.
     DlcFiles,
-    /// DLC, oyunun Data klasörü yerine Mods klasöründen okunuyor.
-    DlcPlace,
     Patch,
     Xml,
     MissingContent,
@@ -62,10 +64,10 @@ impl Kind {
     fn weight(self) -> u32 {
         match self {
             Kind::ModsReset | Kind::Memory | Kind::Disk | Kind::Graphics | Kind::NativeCrash => 100,
-            Kind::NewerGame | Kind::Outdated | Kind::MissingLibrary | Kind::Startup | Kind::Duplicate | Kind::BadAbout | Kind::DlcFiles => 40,
+            Kind::NewerGame | Kind::Outdated | Kind::MissingLibrary | Kind::Startup | Kind::Duplicate | Kind::BadAbout | Kind::DlcFiles | Kind::DlcBlocked => 40,
             Kind::Runtime | Kind::Patch | Kind::Xml => 12,
             Kind::MissingContent => 6,
-            Kind::Save | Kind::Texture | Kind::AboutNote | Kind::DlcPlace => 1,
+            Kind::Save | Kind::Texture | Kind::AboutNote | Kind::OddId => 1,
         }
     }
 }
@@ -75,6 +77,9 @@ pub struct ModRef {
     pub package_id: String,
     pub name: String,
     pub dir_path: String,
+    /// Şu anki listede açık mı?
+    #[serde(default)]
+    pub active: bool,
 }
 
 #[derive(serde::Serialize, Clone, Debug)]
@@ -114,15 +119,16 @@ fn classify(line: &str) -> Option<Kind> {
     if line.starts_with("Tried loading mod with the same packageId multiple times") {
         return Some(Kind::Duplicate);
     }
-    // Oyun bu uyarıyı yalnız resmî klasörü (Data) dışında bulduğu içerik için yazar.
-    if line.starts_with("Mod ") && line.contains("contains word \"Ludeon\"") {
-        return Some(Kind::DlcPlace);
-    }
     if line.starts_with("Mod ") {
-        if has(&["is missing packageId in About.xml", "> (", "is not in valid format"]) && has(&["packageId"]) {
+        if has(&["is missing packageId in About.xml"]) {
             return Some(Kind::BadAbout);
         }
+        if has(&["<packageId>"]) && has(&["is not in valid format"]) {
+            return Some(Kind::OddId);
+        }
         if has(&[
+            // Data dışındaki DLC'ler için yazılır; oyun onları Mods klasöründen de yükler.
+            "contains word \"Ludeon\"",
             "is missing supported versions list", "with empty display name", "targetVersion field is obsolete",
             "needs to have <downloadUrl>",
         ]) {
@@ -314,9 +320,9 @@ struct Draft {
 fn attribute(kind: Kind, block: &[&str], index: &ModIndex, re: &Patterns) -> (Vec<usize>, Option<String>) {
     // Bu türlerde modun adı satırın içinde açıkça yazar.
     let named = match kind {
-        Kind::AboutNote | Kind::DlcPlace => return (Vec::new(), None),
+        Kind::AboutNote => return (Vec::new(), None),
         Kind::Duplicate => re.duplicate.captures(block[0]),
-        Kind::BadAbout => re.about.captures(block[0]),
+        Kind::BadAbout | Kind::OddId => re.about.captures(block[0]),
         _ => None,
     };
     if let Some(name) = named.map(|c| c[1].trim().to_string()) {
@@ -423,14 +429,15 @@ fn attribute_missing(drafts: &mut [Draft], mods: &[ModRef], re: &Patterns) {
     }
 }
 
-/// Oyun, etkin DLC'nin kendi içeriğini bulamıyorsa sorun bir modda değil DLC'nin dosyalarındadır.
+/// Oyunun kendi kodu bir DLC'nin içeriğini arayıp bulamıyorsa sorun bir modda değil DLC'dedir.
 /// Aynı yükleme adımında art arda yazılan satırlar aynı nedene bağlanır.
-fn mark_dlc_files(drafts: &mut [Draft], mods: &[ModRef]) {
-    let is_lookup = |d: &Draft| d.issue.kind == Kind::MissingContent && d.issue.message.starts_with("Failed to find ");
-    let owner = |d: &Draft| {
-        let official = |i: &&usize| mods[**i].package_id.to_lowercase().starts_with("ludeon.rimworld.");
-        (d.suspects.len() == 1).then(|| d.suspects.iter().find(official).copied()).flatten()
+fn mark_dlc_files(drafts: &mut [Draft], mods: &[ModRef], re: &Patterns) {
+    let official = |i: usize| mods[i].package_id.to_lowercase().starts_with("ludeon.rimworld.");
+    let owner = |d: &Draft| match d.suspects[..] {
+        [i] if official(i) => Some(i),
+        _ => None,
     };
+    let is_lookup = |d: &Draft| d.issue.kind == Kind::MissingContent && d.issue.message.starts_with("Failed to find ");
     let mut at = 0;
     while at < drafts.len() {
         let run = drafts[at..].iter().take_while(|d| is_lookup(d)).count();
@@ -438,10 +445,28 @@ fn mark_dlc_files(drafts: &mut [Draft], mods: &[ModRef]) {
             for draft in drafts[at..at + run].iter_mut().filter(|d| d.suspects.is_empty() || owner(d) == Some(dlc)) {
                 draft.suspects = vec![dlc];
                 draft.unknown = None;
-                draft.issue.kind = Kind::DlcFiles;
             }
         }
         at += run.max(1);
+    }
+    let mut defined: HashMap<usize, HashSet<String>> = HashMap::new();
+    for draft in drafts.iter_mut() {
+        let Some(dlc) = owner(draft) else { continue };
+        if draft.issue.kind == Kind::Texture {
+            draft.issue.kind = Kind::DlcFiles;
+        } else if is_lookup(draft) {
+            // Tanım dosyada varsa DLC eksik değildir; onu yükletmeyen başka bir şey vardır.
+            let names = defined.entry(dlc).or_insert_with(|| {
+                let mut names = HashSet::new();
+                walk(Path::new(&mods[dlc].dir_path), "xml", 10, &mut |path| {
+                    let text = std::fs::read(path).unwrap_or_default();
+                    names.extend(re.def_name.captures_iter(&String::from_utf8_lossy(&text)).map(|c| c[1].to_string()));
+                });
+                names
+            });
+            let found = re.missing.captures(&draft.issue.message).is_some_and(|c| names.contains(&c[1]));
+            draft.issue.kind = if found { Kind::DlcBlocked } else { Kind::DlcFiles };
+        }
     }
 }
 
@@ -492,7 +517,7 @@ pub fn analyze(text: &str, truncated: bool, mods: &[ModRef]) -> Analysis {
         let first_frames = block.iter().skip(1).take(3).copied().collect::<Vec<_>>().join("\n");
         let key = match kind {
             // Bu satırlarda sayı modun kimliğidir; farklı modlar birleşmesin.
-            Kind::Duplicate | Kind::BadAbout | Kind::AboutNote | Kind::DlcPlace => (kind, head.clone()),
+            Kind::Duplicate | Kind::BadAbout | Kind::OddId | Kind::AboutNote => (kind, head.clone()),
             _ => (kind, re.digits.replace_all(&format!("{head}{first_frames}"), "#").into_owned()),
         };
         if let Some(&i) = seen.get(&key) {
@@ -515,7 +540,7 @@ pub fn analyze(text: &str, truncated: bool, mods: &[ModRef]) -> Analysis {
         at = end;
     }
     attribute_missing(&mut drafts, mods, &re);
-    mark_dlc_files(&mut drafts, mods);
+    mark_dlc_files(&mut drafts, mods, &re);
     // Kodu hiç yüklenemeyen modun sonraki hataları da aynı nedendendir.
     let newer: HashSet<usize> = drafts.iter().filter(|d| d.issue.kind == Kind::NewerGame).flat_map(|d| d.suspects.clone()).collect();
     for draft in drafts.iter_mut().filter(|d| d.issue.kind == Kind::Outdated && d.suspects.iter().any(|i| newer.contains(i))) {
@@ -570,7 +595,13 @@ pub fn analyze(text: &str, truncated: bool, mods: &[ModRef]) -> Analysis {
 pub fn analyze_report(id: &str, mods: &[ModRef]) -> Result<Analysis, String> {
     let report = reports::list().into_iter().find(|r| r.id == id).ok_or("Kayıt artık yok; listeyi yenileyin.")?;
     let (text, truncated) = reports::read(&PathBuf::from(&report.id)).map_err(|e| e.to_string())?;
-    Ok(analyze(&text, truncated, mods))
+    // Liste o oyundan beri değişmişse bugün açık olan modlar yanlış suçlanır, kapatılanlar da aklanırdı.
+    let mods: Vec<ModRef> = match reports::mods_of(&report) {
+        Some(used) => mods.iter().filter(|m| used.contains(&m.package_id.to_lowercase())).cloned().collect(),
+        // Bilinmiyorsa bugünkü liste; DLC'ler kapatılmış bile olsa oyunun kendi satırlarını açıklar.
+        None => mods.iter().filter(|m| m.active || m.package_id.to_lowercase().starts_with("ludeon.")).cloned().collect(),
+    };
+    Ok(analyze(&text, truncated, &mods))
 }
 
 #[cfg(test)]
@@ -586,7 +617,7 @@ mod tests {
     }
 
     fn m(id: &str, name: &str, dir: &str) -> ModRef {
-        ModRef { package_id: id.into(), name: name.into(), dir_path: dir.into() }
+        ModRef { package_id: id.into(), name: name.into(), dir_path: dir.into(), active: true }
     }
 
     #[test]
@@ -630,7 +661,7 @@ mod tests {
     fn reads_game_mod_list_warnings() {
         let dir = std::env::temp_dir().join(format!("rimui_doctor_dlc_{}", std::process::id()));
         std::fs::create_dir_all(dir.join("Defs")).unwrap();
-        std::fs::write(dir.join("Defs/a.xml"), "<li>Fishing</li>").unwrap();
+        std::fs::write(dir.join("Defs/a.xml"), "<li>Fishing</li><defName>LeaveShip</defName><texturePath>Terrain/Misc/Loop</texturePath>").unwrap();
         let mods = [m("ludeon.rimworld.odyssey", "Odyssey", &dir.to_string_lossy()), m("brrainz.harmony", "Harmony", "/yok/2009463077")];
         let log = "RimWorld 1.6.4633 rev1246\n\
             Mod  is missing supported versions list in About.xml! (example: x)\n\
@@ -649,10 +680,11 @@ mod tests {
         let of = |kind| a.issues.iter().filter(|i| i.kind == kind).collect::<Vec<_>>();
         assert_eq!(of(Kind::Duplicate)[0].mods, ["brrainz.harmony"]);
         assert!(of(Kind::Duplicate)[0].detail.contains("3515420793"));
-        assert_eq!(of(Kind::BadAbout).iter().map(|i| i.mods[0].as_str()).collect::<Vec<_>>(), ["1572351734", "3310690523", "Uzay"]);
-        assert_eq!((of(Kind::AboutNote).len(), of(Kind::DlcPlace).len()), (1, 1));
+        assert_eq!(of(Kind::BadAbout).iter().map(|i| i.mods[0].as_str()).collect::<Vec<_>>(), ["1572351734", "3310690523"]);
+        assert_eq!(of(Kind::OddId)[0].mods, ["Uzay"]);
+        assert_eq!(of(Kind::AboutNote).len(), 2);
         assert_eq!(of(Kind::DlcFiles).iter().filter(|i| i.mods == ["ludeon.rimworld.odyssey"]).count(), 2);
-        assert_eq!(of(Kind::Texture).len(), 1);
+        assert_eq!(of(Kind::DlcBlocked)[0].mods, ["ludeon.rimworld.odyssey"]);
         assert!(a.issues.iter().all(|i| !i.detail.contains("Knowledge data")));
         assert_eq!(a.issues.len(), 9);
     }

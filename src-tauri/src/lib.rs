@@ -2,6 +2,7 @@ mod child_env;
 pub mod data_store;
 pub mod mod_engine;
 mod library;
+mod scenarios;
 mod net;
 mod workshop_records;
 mod log_doctor;
@@ -369,6 +370,9 @@ pub fn run() {
             translate_text,
             launch_game,
             library::library_list,
+            scenarios::scenario_list,
+            scenarios::scenario_place,
+            scenarios::scenario_delete,
             library::read_mod_list,
             library::export_text_file,
             library::library_sizes,

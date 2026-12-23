@@ -93,6 +93,33 @@ pub fn archive() {
     }
 }
 
+const MODS_ENTRY: &str = "mods.txt";
+
+/// Oyunun o kaydı yazarken kullandığı liste: ayar dosyası kayıttan eskiyse odur.
+/// Kayıttan sonra değiştiyse o günkü liste artık bilinmez.
+fn used_mods(report: &Report) -> Option<Vec<String>> {
+    let config = Path::new(&report.id).parent()?.join("Config/ModsConfig.xml");
+    if crate::library::modified_ms(&config) > report.modified_ms {
+        return None;
+    }
+    let mods = crate::mod_engine::xml_parser::parse_mods_config_xml(&config).ok()?.active_mods;
+    Some(mods.into_iter().map(|m| m.to_lowercase()).collect())
+}
+
+/// Kayıtla birlikte saklanan mod listesi (küçük harfli paket kimlikleri).
+pub fn mods_of(report: &Report) -> Option<Vec<String>> {
+    let same = |r: &Report| (r.modified_ms, r.size) == (report.modified_ms, report.size);
+    let stored = archived(&archive_dir()?).into_iter().find(same)?;
+    stored_mods(Path::new(&stored.id))
+}
+
+fn stored_mods(archive: &Path) -> Option<Vec<String>> {
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(archive).ok()?).ok()?;
+    let mut text = String::new();
+    zip.by_name(MODS_ENTRY).ok()?.take(4 * 1024 * 1024).read_to_string(&mut text).ok()?;
+    Some(text.lines().map(str::to_string).collect())
+}
+
 /// Dosya adı `<zaman>-<boyut>[-cut].zip`: listelemek için arşivi açmak gerekmez.
 fn archived(dir: &Path) -> Vec<Report> {
     let mut reports: Vec<Report> = std::fs::read_dir(dir)
@@ -136,6 +163,10 @@ fn store_one(dir: &Path, report: &Report, newest: Option<&Report>) -> std::io::R
     let mut zip = zip::ZipWriter::new(std::fs::File::create(&temp)?);
     zip.start_file("Player.log", zip::write::SimpleFileOptions::default())?;
     zip.write_all(text.as_bytes())?;
+    if let Some(mods) = used_mods(report) {
+        zip.start_file(MODS_ENTRY, zip::write::SimpleFileOptions::default())?;
+        zip.write_all(mods.join("\n").as_bytes())?;
+    }
     zip.finish()?;
     std::fs::rename(&temp, &target)?;
     if let Some(old) = newest.filter(|old| old.modified_ms < report.modified_ms && old.size < report.size) {
@@ -218,6 +249,26 @@ mod tests {
             session(&format!("ayri {i}"), 100 + i);
         }
         assert_eq!(archived(&archive).len(), MAX_ARCHIVED);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn remembers_the_mods_of_that_session() {
+        let dir = std::env::temp_dir().join(format!("rimui_logmods_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("Config")).unwrap();
+        let config = |ids: &str| std::fs::write(dir.join("Config/ModsConfig.xml"), format!("<ModsConfigData><version>1.6</version><activeMods>{ids}</activeMods></ModsConfigData>")).unwrap();
+        let archive = dir.join("logs");
+        let log = dir.join("Player.log");
+        std::fs::write(&log, "kayit").unwrap();
+        let save = |modified_ms: u64| {
+            store(&archive, &[Report { id: log.to_string_lossy().into_owned(), kind: ReportKind::Current, modified_ms, size: 5 }]);
+            stored_mods(Path::new(&archived(&archive).into_iter().find(|r| r.modified_ms == modified_ms).unwrap().id))
+        };
+        config("<li>Ludeon.RimWorld</li><li>a.b</li>");
+        assert_eq!(save(u64::MAX - 1).unwrap(), ["ludeon.rimworld", "a.b"]);
+        // Ayar dosyası kayıttan yeni: liste o oyunun listesi sayılmaz.
+        assert_eq!(save(5), None);
         std::fs::remove_dir_all(dir).unwrap();
     }
 

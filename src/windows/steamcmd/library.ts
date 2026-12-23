@@ -32,7 +32,7 @@ export class LibraryView {
   private loading = false;
   private reloadAgain = false;
 
-  private readonly handlers: ImportHandlers = {
+  public readonly handlers: ImportHandlers = {
     onAdded: async () => {
       await this.changed();
     },
@@ -106,6 +106,10 @@ export class LibraryView {
     this.onData();
   }
 
+  private isScenario(item: LibraryItem): boolean {
+    return item.scenario || isScenario(this.records[item.workshop_id]);
+  }
+
   private isOutdated(item: LibraryItem): boolean {
     return isOutdated(this.records[item.workshop_id], item.modified_ms);
   }
@@ -154,9 +158,9 @@ export class LibraryView {
       outdated: i => this.isOutdated(i),
       removed: i => this.records[i.workshop_id]?.available === false,
       newer: i => needsNewerGame(i.supported_versions, this.game),
-      scenario: i => isScenario(this.records[i.workshop_id]),
+      scenario: i => this.isScenario(i),
       duplicate: i => (copies.get(i.package_id) ?? 0) > 1,
-      broken: i => !!i.problem && !isScenario(this.records[i.workshop_id]),
+      broken: i => !!i.problem && !this.isScenario(i),
       workshop: i => !!i.workshop_id,
       local: i => !i.workshop_id
     };
@@ -225,9 +229,9 @@ export class LibraryView {
       badge("badge_newer_game", i18n.t("launch_newer_hint").replace("{game}", this.game));
       name.lastElementChild!.textContent = i18n.t("badge_newer_game").replace("{v}", newestVersion(item.supported_versions));
     }
-    if (isScenario(record)) badge("lib_badge_scenario", i18n.t("guard_scenario"));
+    if (this.isScenario(item)) badge("lib_badge_scenario", i18n.t("guard_scenario"));
     else if (item.problem) badge("lib_badge_broken", item.problem);
-    if (isDlcModId(item.package_id)) badge("lib_badge_dlc", i18n.t("issue_dlc_place_help"));
+    if (isDlcModId(item.package_id)) badge("lib_badge_dlc", i18n.t("lib_badge_dlc_hint"), true);
     const meta = document.createElement("div");
     meta.className = "lib-meta";
     // Kopyaları ayırt eden çoğu zaman Atölyedeki başlıktır ("[Deprecated] …" gibi).

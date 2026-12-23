@@ -18,6 +18,8 @@ export interface LibraryItem {
   /** Klasör adından veya PublishedFileId.txt dosyasından; Atölye modu değilse boş. */
   workshop_id: string;
   problem: string;
+  /** Mod değil, Mods klasöründe kalmış senaryo. */
+  scenario: boolean;
 }
 
 export interface PackPreset {
@@ -33,7 +35,7 @@ export interface PackPreset {
 export interface ImportResult {
   source: string;
   name: string;
-  status: "added" | "exists" | "list" | "not_a_mod" | "unsupported" | "failed";
+  status: "added" | "exists" | "list" | "scenario" | "not_a_mod" | "unsupported" | "failed";
   message: string;
 }
 
@@ -48,14 +50,16 @@ function modsDir(): string {
   return dir;
 }
 
+const configPath = (): string => settingsStore.getSettings().rimworld_config_path || "";
+
 /** Mods klasöründeki gerçek klasörlerle çalışır; kopyalar ve bozuk modlar da görünür. */
 export const LibraryService = {
   list: async () => invoke<LibraryItem[]>("library_list", { modsDir: modsDir() }),
   sizes: async (paths: string[]) => invoke<Record<string, number>>("library_sizes", { modsDir: modsDir(), paths }),
   import: async (sources: string[], replace: boolean) =>
-    invoke<ImportReport>("library_import", { modsDir: modsDir(), sources, replace }),
-  export: async (paths: string[], target: string, preset: PackPreset | null = null) =>
-    invoke<void>("library_export", { modsDir: modsDir(), paths, preset, target }),
+    invoke<ImportReport>("library_import", { modsDir: modsDir(), sources, replace, configPath: configPath() }),
+  export: async (paths: string[], target: string, preset: PackPreset | null = null, scenarios: string[] = []) =>
+    invoke<void>("library_export", { modsDir: modsDir(), paths, preset, target, scenarios, configPath: configPath() }),
   /** Çöp kutusuna taşır; taşınamayanları (yol, neden) olarak döndürür. */
   remove: async (paths: string[]) => invoke<[string, string][]>("library_delete", { modsDir: modsDir(), paths })
 };

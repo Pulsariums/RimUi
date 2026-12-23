@@ -4,6 +4,8 @@ import { formatDate, installedTime } from "../../services/workshopRecords";
 import { LINK_ICON } from "../../ui/sourceIcons";
 import { approveDownloads } from "../../ui/downloadGuard";
 import { LibraryView } from "./library";
+import { ScenarioView } from "./scenarios";
+import { placeIfScenario } from "../../services/scenarioService";
 import "../../styles.css";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { listen, emit } from "@tauri-apps/api/event";
@@ -293,6 +295,7 @@ class DownloadManager {
 
 class SteamCmdApp {
   private readonly library = new LibraryView(() => this.renderUpdates(), (items) => void this.update(items));
+  private readonly scenarios = new ScenarioView(this.library.handlers);
   private results: WorkshopItem[] = [];
   private downloads: DownloadManager;
   private searching = false;
@@ -409,6 +412,7 @@ class SteamCmdApp {
     if (tab === "browse") this.ensureBrowseLoaded();
     if (tab === "installed") void this.library.load();
     if (tab === "updates") void this.library.load();
+    if (tab === "scenarios") void this.scenarios.load();
     if (tab === "queue") {
       this.renderQueue();
       this.updateRunControls();
@@ -608,6 +612,8 @@ class SteamCmdApp {
       // Otomatik kurulduysa yeni yolu kalıcı yap
       void this.syncSteamcmdPath();
     }
+    const scenario = await placeIfScenario(modId);
+    if (scenario) Toast.show(i18n.t("scenario_placed").replace("{name}", scenario), "success");
   }
 
   /**

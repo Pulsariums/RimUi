@@ -50,11 +50,32 @@ pub struct WorkshopDetails {
 
 /// HTML varlıklarını çöz (href/src metinlerindeki &amp; vb.)
 fn decode_entities(s: &str) -> String {
-    s.replace("&amp;", "&")
-        .replace("&quot;", "\"")
-        .replace("&#39;", "'")
-        .replace("&lt;", "<")
-        .replace("&gt;", ">")
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s;
+    while let Some(start) = rest.find('&') {
+        out.push_str(&rest[..start]);
+        rest = &rest[start..];
+        let decoded = rest[1..].find(';').filter(|&n| n <= 8).and_then(|n| {
+            let c = match &rest[1..=n] {
+                "amp" => '&',
+                "quot" => '"',
+                "apos" => '\'',
+                "lt" => '<',
+                "gt" => '>',
+                "nbsp" => ' ',
+                code => {
+                    let code = code.strip_prefix('#')?;
+                    let hex = code.strip_prefix(['x', 'X']);
+                    char::from_u32(hex.map_or_else(|| code.parse(), |h| u32::from_str_radix(h, 16)).ok()?)?
+                }
+            };
+            Some((c, n + 2))
+        });
+        let (c, used) = decoded.unwrap_or(('&', 1));
+        out.push(c);
+        rest = &rest[used..];
+    }
+    out + rest
 }
 
 /// Önizleme URL'ini büyüt (küçük thumb'lar yerine daha net görsel)
@@ -121,6 +142,8 @@ pub async fn search_workshop(query: &str, page: u32, section: &str, sort: &str) 
     // Boş aramada "alakaya göre" (textsearch) Steam'de sonuç vermiyor; öne çıkanlar
     // için trend'e düş. Kullanıcının seçtiği diğer sıralamalara dokunulmaz.
     let sort = if query.trim().is_empty() && sort == "textsearch" { "trend" } else { sort };
+    // Senaryolar ayrı bölüm değil, mod bölümünün bir etiketidir.
+    let (section, tag) = if section == "scenarios" { ("readytouseitems", Some("Scenario")) } else { (section, None) };
     let request = client
         .get("https://steamcommunity.com/workshop/browse/")
         .query(&[
@@ -131,7 +154,8 @@ pub async fn search_workshop(query: &str, page: u32, section: &str, sort: &str) 
             ("section", section),
             ("p", &page.to_string()),
             ("count", "30"),
-        ]);
+        ])
+        .query(&tag.map(|t| ("requiredtags[]", t)).into_iter().collect::<Vec<_>>());
     let resp = send(request, "Arama isteği").await?;
 
     let html = resp.text().await.map_err(|e| format!("Yanıt okunamadı: {e}"))?;
@@ -634,6 +658,20 @@ mod tests {
     }
 
     /// Eski kart HTML'i varsa onun başlıkları korunmalı, sürüm JSON'dan gelmeli.
+    #[test]
+    fn decodes_every_entity_once() {
+        assert_eq!(decode_entities("Wilhelm&#x27;s &amp;lt; A&#39;B &quot;x&quot; & y &bilinmez; ç&"), "Wilhelm's &lt; A'B \"x\" & y &bilinmez; ç&");
+    }
+
+    #[tokio::test]
+    #[ignore = "ağ gerekir"]
+    async fn live_scenarios() {
+        let items = search_workshop("", 1, "scenarios", "trend").await.unwrap();
+        let ids: Vec<String> = items.iter().take(20).map(|i| i.id.clone()).collect();
+        let details = fetch_details(&client().unwrap(), &ids).await.unwrap();
+        assert!(!details.is_empty() && details.iter().all(|d| d["tags"].to_string().contains("Scenario")), "{items:?}");
+    }
+
     #[test]
     fn keeps_html_titles_and_fills_version_from_json() {
         let html = r#"<a href="https://steamcommunity.com/sharedfiles/filedetails/?id=111"><img src="https://x/a.jpg" alt="Kart Başlığı"></a><span>By Fish</span><script>self.__next_f.push([1,"{\"results\":[{\"publishedfileid\":\"111\",\"title\":\"Kart Başlığı\",\"tags\":[{\"tag\":\"1.6\"}]}]}"])</script>"#;

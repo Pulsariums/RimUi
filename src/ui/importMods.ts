@@ -24,7 +24,7 @@ export async function importMods(sources: string[], handlers: ImportHandlers): P
   }
   importing = true;
   try {
-    if (sources.some(s => !/\.(rml|xml|rws|rmod|json|txt)$/i.test(s))) Toast.show(i18n.t("import_working"), "info");
+    if (sources.some(s => !/\.(rml|xml|rws|rmod|json|txt|rsc)$/i.test(s))) Toast.show(i18n.t("import_working"), "info");
     const first = await LibraryService.import(sources, false);
     let results = first.results;
     const existing = results.filter(r => r.status === "exists");
@@ -56,6 +56,11 @@ async function report(results: ImportResult[], handlers: ImportHandlers): Promis
   if (added.length > 0) {
     await handlers.onAdded();
     Toast.show(i18n.t("import_added").replace("{n}", String(added.length)), "success");
+  }
+  const scenarios = of("scenario");
+  if (scenarios.length > 0) {
+    await handlers.onAdded();
+    Toast.show(i18n.t("scenario_placed").replace("{name}", scenarios.map(r => r.name).join(", ")), "success");
   }
   for (const r of of("failed")) Toast.show(`${r.name}: ${r.message}`, "error");
   for (const r of of("not_a_mod")) Toast.show(i18n.t("import_not_a_mod").replace("{name}", r.name), "warning");

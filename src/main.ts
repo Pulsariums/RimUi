@@ -11,7 +11,7 @@ import { Toast } from "./components/shared/Toast";
 import { i18n } from "./services/i18nService";
 import { getVersion } from "@tauri-apps/api/app";
 import { LINK_ICON } from "./ui/sourceIcons";
-import { gameVersion, needsNewerGame, newestVersion } from "./services/gameVersion";
+import { gameVersion } from "./services/gameVersion";
 import { approveDownloads } from "./ui/downloadGuard";
 import { toggleHistoryMenu } from "./ui/historyMenu";
 import { workshopStatus } from "./components/mod-list/workshopStatus";
@@ -229,6 +229,12 @@ class App {
       const ids = e.payload.ids.map(normalizeModId).filter(id => !active.has(id));
       if (ids.length > 0) modStore.placeActiveMods(ids);
       Toast.show(i18n.t("lib_activated").replace("{n}", String(ids.length)), "success");
+    });
+    void listen("open-bisect", async () => {
+      const appWindow = getCurrentWindow();
+      await appWindow.unminimize().catch(() => {});
+      await appWindow.setFocus().catch(() => {});
+      this.openBisect();
     });
     void listen<{ ids: string[] }>("library-deactivate", (e) => this.deactivateMods(e.payload.ids));
     void listen<{ from: string; to: string }>("library-swap", async (e) => {
@@ -895,16 +901,6 @@ class App {
       if (!exe) {
         Toast.show(i18n.t("toast_exe_path_missing"), "error");
         return;
-      }
-      const game = await gameVersion();
-      const tooNew = modStore.getActiveProfileMods().map(id => modStore.findMod(id)).filter(m => m && needsNewerGame(m.supported_versions || [], game));
-      if (tooNew.length > 0) {
-        const lines = tooNew.slice(0, 8).map(m => `${m!.name} (${newestVersion(m!.supported_versions)})`);
-        if (tooNew.length > lines.length) lines.push(`+${tooNew.length - lines.length}`);
-        const anyway = await confirmAction(
-          i18n.t("launch_newer_title").replace("{n}", String(tooNew.length)), i18n.t("launch_anyway"), [...lines, i18n.t("launch_newer_hint").replace("{game}", game)]
-        );
-        if (!anyway) return;
       }
       const missing = this.collectMissingDependencies();
       if (missing.length > 0) {

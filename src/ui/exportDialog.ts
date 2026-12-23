@@ -5,6 +5,7 @@ import { Toast } from "../components/shared/Toast";
 import { i18n } from "../services/i18nService";
 import { formatSize, LibraryService, type PackPreset } from "../services/libraryService";
 import { buildExportContent, packGroups, type ExportFormat } from "../services/modListIO";
+import { ScenarioService } from "../services/scenarioService";
 import { ModService } from "../services/modService";
 import { modStore } from "../store";
 import type { ModMetadata, ModProfile, ModsConfig } from "../types";
@@ -39,6 +40,7 @@ export async function showExportDialog(profile: ModProfile, gameOrder: () => Pro
       <div class="export-options">
         <label class="export-option"><input type="checkbox" id="export-groups" /><span></span></label>
         <label class="export-option"><input type="checkbox" id="export-mods" /><span></span></label>
+        <div class="export-scenarios" hidden></div>
       </div>
       <p class="export-size"></p>
       <div class="industrial-popup-actions">
@@ -49,6 +51,8 @@ export async function showExportDialog(profile: ModProfile, gameOrder: () => Pro
   const $ = <T extends HTMLElement>(s: string) => overlay.querySelector(s) as T;
   const withGroups = $<HTMLInputElement>("#export-groups");
   const withMods = $<HTMLInputElement>("#export-mods");
+  const scenarioBox = $(".export-scenarios");
+  const scenarios = () => [...scenarioBox.querySelectorAll<HTMLInputElement>("input:checked")].map(i => i.value);
   const size = $(".export-size");
   const cancel = $<HTMLButtonElement>(".btn-cancel");
   const confirm = $<HTMLButtonElement>(".btn-confirm");
@@ -102,6 +106,8 @@ export async function showExportDialog(profile: ModProfile, gameOrder: () => Pro
     };
     option(withGroups, i18n.t("export_with_groups").replace("{n}", String(groups.length)), groups.length > 0);
     option(withMods, i18n.t("export_with_mods").replace("{n}", String(packable.length)).replace("{size}", modBytes === null ? "…" : formatSize(modBytes)), packable.length > 0);
+    scenarioBox.hidden = !own || scenarioBox.childElementCount === 0;
+    scenarioBox.querySelectorAll("input").forEach(i => { i.disabled = busy; });
     radios.forEach(r => { r.querySelector("input")!.disabled = busy; });
     confirm.disabled = busy || order.length === 0;
 
@@ -134,7 +140,7 @@ export async function showExportDialog(profile: ModProfile, gameOrder: () => Pro
     render();
     const stop = await listen<number>("library-export-progress", (e) => { confirm.textContent = `%${e.payload}`; });
     try {
-      if (format === "rimui") await LibraryService.export(withMods.checked ? packable.map(m => m.dir_path) : [], target, pack());
+      if (format === "rimui") await LibraryService.export(withMods.checked ? packable.map(m => m.dir_path) : [], target, pack(), scenarios());
       else await ModService.exportTextFile(target, text());
       close();
       Toast.show(i18n.t("toast_preset_exported").replace("{name}", profile.name), "success");
@@ -153,6 +159,23 @@ export async function showExportDialog(profile: ModProfile, gameOrder: () => Pro
   document.body.append(overlay);
   confirm.focus();
   void gameOrder().then(o => { order = o; render(); }, err => Toast.show(String(err), "error"));
+  void ScenarioService.list().then(all => {
+    const placed = all.filter(s => s.placed);
+    if (placed.length === 0) return;
+    const head = document.createElement("strong");
+    head.textContent = i18n.t("export_scenarios");
+    scenarioBox.append(head, ...placed.map(s => {
+      const row = document.createElement("label");
+      const input = document.createElement("input");
+      input.type = "checkbox";
+      input.value = s.path;
+      const name = document.createElement("span");
+      name.textContent = s.name;
+      row.append(input, name);
+      return row;
+    }));
+    render();
+  }, () => {});
   void LibraryService.sizes(packable.map(m => m.dir_path)).then(s => {
     modBytes = Object.values(s).reduce((a, b) => a + b, 0);
     render();

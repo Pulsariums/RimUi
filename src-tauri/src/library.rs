@@ -26,6 +26,8 @@ pub struct LibraryItem {
     pub modified_ms: u64,
     pub workshop_id: String,
     pub problem: String,
+    /// Mod değil, yanlış yerde duran senaryo dosyası.
+    pub scenario: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -64,6 +66,8 @@ pub enum ImportStatus {
     Exists,
     /// Mod değil, mod listesi dosyası.
     List,
+    /// Senaryo; oyunun Scenarios klasörüne kopyalandı.
+    Scenario,
     NotAMod,
     Unsupported,
     Failed,
@@ -91,7 +95,11 @@ fn about_file(root: &Path) -> Option<PathBuf> {
     find(&find(root, "About")?, "About.xml").filter(|p| p.is_file())
 }
 
-fn folder_name(path: &Path) -> String {
+pub(crate) fn has_about(dir: &Path) -> bool {
+    about_file(dir).is_some()
+}
+
+pub(crate) fn folder_name(path: &Path) -> String {
     path.file_name().unwrap_or_default().to_string_lossy().into_owned()
 }
 
@@ -134,6 +142,7 @@ fn describe(path: &Path) -> LibraryItem {
         modified_ms: modified_ms(path),
         workshop_id: workshop_id_of(path),
         problem: String::new(),
+        scenario: !crate::scenarios::files_in(path, 0).is_empty(),
     };
     match about_file(path).ok_or_else(|| "About.xml yok".to_string()).and_then(parse_about_xml) {
         Ok(m) => {
@@ -175,7 +184,7 @@ pub(crate) fn folder_size(dir: &Path) -> u64 {
 }
 
 /// Yalnız Mods klasörünün doğrudan alt klasörlerine izin verir.
-fn owned_folder(mods_dir: &Path, path: &str) -> Result<PathBuf, String> {
+pub(crate) fn owned_folder(mods_dir: &Path, path: &str) -> Result<PathBuf, String> {
     let path = Path::new(path);
     let root = mods_dir.canonicalize().map_err(|e| format!("{}: {e}", mods_dir.display()))?;
     let parent = path.parent().and_then(|p| p.canonicalize().ok());
@@ -296,8 +305,13 @@ pub fn import(
     mods_dir: &Path,
     sources: &[String],
     replace: bool,
+    config_path: &str,
     discard: &dyn Fn(&Path) -> Result<(), String>,
 ) -> Result<ImportReport, String> {
+    let place_scenario = |file: &Path| match crate::scenarios::folder(config_path).and_then(|f| crate::scenarios::place(file, &f, discard)) {
+        Ok(name) => (name, ImportStatus::Scenario, String::new()),
+        Err(e) => (folder_name(file), ImportStatus::Failed, e),
+    };
     let mut installed: HashMap<String, Vec<PathBuf>> = HashMap::new();
     for item in list(mods_dir)?.into_iter().filter(|i| !i.package_id.is_empty()) {
         installed.entry(item.package_id).or_default().push(item.path.into());
@@ -324,6 +338,10 @@ pub fn import(
                 }
             }
             (mod_roots(&temp, 3), true)
+        } else if extension == "rsc" {
+            let (name, status, message) = place_scenario(path);
+            add(name, status, message);
+            continue;
         } else {
             let status = match extension.as_str() {
                 "rml" | "xml" | "rws" | "rmod" | "json" | "txt" => ImportStatus::List,
@@ -332,8 +350,13 @@ pub fn import(
             add(folder_name(path), status, String::new());
             continue;
         };
+        let scenarios = crate::scenarios::files_in(if from_zip { &temp } else { path }, 3);
+        for file in &scenarios {
+            let (name, status, message) = place_scenario(file);
+            add(name, status, message);
+        }
         // Yalnız liste taşıyan .rimui dosyasında mod klasörü olmaması hata değildir.
-        if roots.is_empty() && !(from_zip && report.preset.is_some()) {
+        if roots.is_empty() && scenarios.is_empty() && !(from_zip && report.preset.is_some()) {
             add(folder_name(path), ImportStatus::NotAMod, String::new());
         }
         for root in roots {
@@ -357,7 +380,7 @@ fn is_packed(path: &Path) -> bool {
     ["png", "jpg", "jpeg", "ogg", "mp3", "zip", "webp"].contains(&ext.as_str())
 }
 
-pub fn export(folders: &[PathBuf], preset: Option<&PackPreset>, target: &Path, mut progress: impl FnMut(u64)) -> Result<(), String> {
+pub fn export(folders: &[PathBuf], scenarios: &[PathBuf], preset: Option<&PackPreset>, target: &Path, mut progress: impl FnMut(u64)) -> Result<(), String> {
     fn add(zip: &mut zip::ZipWriter<std::io::BufWriter<File>>, dir: &Path, prefix: &str, copied: &mut dyn FnMut(u64)) -> Result<(), String> {
         for entry in std::fs::read_dir(dir).map_err(|e| e.to_string())?.flatten() {
             let kind = entry.file_type().map_err(|e| e.to_string())?;
@@ -392,6 +415,10 @@ pub fn export(folders: &[PathBuf], preset: Option<&PackPreset>, target: &Path, m
         for folder in folders {
             add(&mut zip, folder, &folder_name(folder), &mut copied)?;
         }
+        for file in scenarios {
+            zip.start_file(format!("Scenarios/{}", folder_name(file)), zip::write::SimpleFileOptions::default()).map_err(|e| e.to_string())?;
+            zip.write_all(&std::fs::read(file).map_err(|e| format!("{}: {e}", file.display()))?).map_err(|e| e.to_string())?;
+        }
         if let Some(preset) = preset {
             zip.start_file(PRESET_FILE, zip::write::SimpleFileOptions::default()).map_err(|e| e.to_string())?;
             let json = serde_json::to_vec_pretty(preset).map_err(|e| e.to_string())?;
@@ -410,7 +437,7 @@ pub(crate) fn to_trash(path: &Path) -> Result<(), String> {
     trash::delete(path).map_err(|e| format!("{}: {e}", path.display()))
 }
 
-async fn blocking<T: Send + 'static>(work: impl FnOnce() -> Result<T, String> + Send + 'static) -> Result<T, String> {
+pub(crate) async fn blocking<T: Send + 'static>(work: impl FnOnce() -> Result<T, String> + Send + 'static) -> Result<T, String> {
     tokio::task::spawn_blocking(work).await.map_err(|e| e.to_string())?
 }
 
@@ -470,8 +497,8 @@ pub async fn library_sizes(mods_dir: String, paths: Vec<String>) -> Result<HashM
 }
 
 #[tauri::command]
-pub async fn library_import(mods_dir: String, sources: Vec<String>, replace: bool) -> Result<ImportReport, String> {
-    let report = blocking(move || import(Path::new(&mods_dir), &sources, replace, &to_trash)).await;
+pub async fn library_import(mods_dir: String, sources: Vec<String>, replace: bool, config_path: String) -> Result<ImportReport, String> {
+    let report = blocking(move || import(Path::new(&mods_dir), &sources, replace, &config_path, &to_trash)).await;
     crate::invalidate_scan_cache();
     report
 }
@@ -483,11 +510,19 @@ pub async fn library_export(
     paths: Vec<String>,
     preset: Option<PackPreset>,
     target: String,
+    scenarios: Vec<String>,
+    config_path: String,
 ) -> Result<(), String> {
     blocking(move || {
         let folders = paths.iter().map(|p| owned_folder(Path::new(&mods_dir), p)).collect::<Result<Vec<_>, _>>()?;
+        let scenarios = if scenarios.is_empty() {
+            Vec::new()
+        } else {
+            let dir = crate::scenarios::folder(&config_path)?;
+            scenarios.iter().map(|p| crate::scenarios::owned_file(&dir, p)).collect::<Result<Vec<_>, _>>()?
+        };
         let mut last = 0;
-        export(&folders, preset.as_ref(), Path::new(&target), |percent| {
+        export(&folders, &scenarios, preset.as_ref(), Path::new(&target), |percent| {
             if percent != last {
                 last = percent;
                 let _ = window.emit("library-export-progress", percent);
@@ -571,9 +606,9 @@ mod tests {
         let d = temp("rimui");
         let preset = PackPreset { name: "P".into(), mods: vec!["a.a".into()], description: "d".into(), ..Default::default() };
         let file = d.join("p.rimui");
-        export(&[], Some(&preset), &file, |_| {}).unwrap();
+        export(&[], &[], Some(&preset), &file, |_| {}).unwrap();
         assert_eq!(serde_json::from_str::<PackPreset>(&read_list(&file).unwrap()).unwrap(), preset);
-        let r = import(&d, &[text(file)], false, &remove).unwrap();
+        let r = import(&d, &[text(file)], false, "", &remove).unwrap();
         assert!(r.results.is_empty() && r.preset == Some(preset));
 
         std::fs::write(d.join("s.rws"), "<savegame><meta><modIds><li>a.a</li></modIds></meta><game><li>x</li></game></savegame>").unwrap();
@@ -601,20 +636,20 @@ mod tests {
         let source = make_mod(&out, "yeni", "a.a", "yeni");
         make_mod(&out.join("grup"), "b", "b.b", "");
         let sources = vec![text(source.clone()), text(out.join("grup")), text(out.join("x.rar")), text(out.join("liste.xml"))];
-        let r = import(&d, &sources, false, &remove).unwrap();
+        let r = import(&d, &sources, false, "", &remove).unwrap();
         assert_eq!(statuses(&r), [ImportStatus::Exists, ImportStatus::Added, ImportStatus::Unsupported, ImportStatus::List]);
         assert_eq!(std::fs::read_to_string(d.join("eski/veri.txt")).unwrap(), "eski");
 
-        let r = import(&d, &sources[..1], true, &remove).unwrap();
+        let r = import(&d, &sources[..1], true, "", &remove).unwrap();
         assert_eq!(statuses(&r), [ImportStatus::Added]);
         assert!(!d.join("eski").exists() && source.exists());
         assert_eq!(std::fs::read_to_string(d.join("yeni/veri.txt")).unwrap(), "yeni");
         // Kurulu klasörün kendisi bırakılırsa silinmez.
-        let r = import(&d, &[text(d.join("yeni"))], true, &remove).unwrap();
+        let r = import(&d, &[text(d.join("yeni"))], true, "", &remove).unwrap();
         assert_eq!(statuses(&r), [ImportStatus::Exists]);
         assert!(d.join("yeni").exists());
         // Eskisi atılamıyorsa yeni kopya da bırakılmaz.
-        let r = import(&d, &sources[..1], true, &|_| Err("kilitli".into())).unwrap();
+        let r = import(&d, &sources[..1], true, "", &|_| Err("kilitli".into())).unwrap();
         assert_eq!(statuses(&r), [ImportStatus::Failed]);
         assert!(d.join("yeni").exists() && std::fs::read_dir(&d).unwrap().flatten().all(|e| !folder_name(&e.path()).starts_with('.')));
         std::fs::remove_dir_all(d).unwrap();
@@ -628,11 +663,11 @@ mod tests {
         let preset = PackPreset { name: "Paket".into(), mods: vec!["b.b".into(), "a.a".into()], groups: vec![PackGroup { name: "G".into(), mods: vec!["a.a".into()] }], ..Default::default() };
         let target = e.join("paket.zip");
         let mut last = 0;
-        export(&folders, Some(&preset), &target, |p| last = p).unwrap();
+        export(&folders, &[], Some(&preset), &target, |p| last = p).unwrap();
         assert_eq!(last, 100);
         let new_dir = e.join("Mods");
         std::fs::create_dir_all(&new_dir).unwrap();
-        let r = import(&new_dir, &[text(target)], false, &remove).unwrap();
+        let r = import(&new_dir, &[text(target)], false, "", &remove).unwrap();
         assert_eq!(statuses(&r), [ImportStatus::Added, ImportStatus::Added]);
         assert_eq!(r.preset, Some(preset));
         assert_eq!(std::fs::read_to_string(new_dir.join("2/veri.txt")).unwrap(), "y");
@@ -652,7 +687,7 @@ mod tests {
             zip.write_all(body.as_bytes()).unwrap();
         }
         zip.finish().unwrap();
-        let r = import(&mods, &[text(path)], false, &remove).unwrap();
+        let r = import(&mods, &[text(path)], false, "", &remove).unwrap();
         assert_eq!(statuses(&r), [ImportStatus::Added]);
         assert!(mods.join("Guzel Mod/About/About.xml").exists());
         assert!(!d.join("kacak.txt").exists() && !std::env::temp_dir().join("kacak.txt").exists());

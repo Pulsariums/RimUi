@@ -17,9 +17,8 @@ export async function approveDownloads(ids: string[]): Promise<string[]> {
     const record = records[id];
     if (!record?.available) continue;
     const versions = recordVersions(record);
-    if (isScenario(record)) {
-      reasons.set(id, `${record.title}: ${i18n.t("guard_scenario")}`);
-    } else if (needsNewerGame(versions, game)) {
+    // Senaryolar oyun sürümüne bağlı değildir; inince kendi klasörlerine taşınırlar.
+    if (!isScenario(record) && needsNewerGame(versions, game)) {
       reasons.set(id, `${record.title}: ${i18n.t("guard_newer_game").replace("{v}", newestVersion(versions)).replace("{game}", game)}`);
     }
   }
