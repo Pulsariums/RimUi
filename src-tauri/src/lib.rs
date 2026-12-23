@@ -71,6 +71,12 @@ async fn analyze_game_log(id: String, mods: Vec<log_doctor::ModRef>) -> Result<l
     tokio::task::spawn_blocking(move || log_doctor::analyze_report(&id, &mods)).await.map_err(|e| e.to_string())?
 }
 
+/// Bellek dolduysa nedeni; görsellerin boyutu okunduğu için çözümlemeden ayrı çağrılır.
+#[tauri::command]
+async fn memory_needs(id: String, mods: Vec<log_doctor::ModRef>) -> Result<log_doctor::memory::Needs, String> {
+    tokio::task::spawn_blocking(move || log_doctor::memory::needs(&id, &mods)).await.map_err(|e| e.to_string())?
+}
+
 /// SteamCMD indirmesini gerçekten durdurur; başlamamış indirmede `false`.
 #[tauri::command]
 async fn cancel_download(mod_id: String) -> bool {
@@ -321,6 +327,7 @@ pub fn run() {
             mod_engine::replacements::mod_replacements,
             list_game_logs,
             analyze_game_log,
+            memory_needs,
             scan_mods,
             scan_mods_from_path,
             sort_mods_rimworld,

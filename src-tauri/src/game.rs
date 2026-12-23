@@ -79,7 +79,7 @@ fn is_game_process(name: &str) -> bool {
     NEW.iter().chain(&OLD).any(|n| n.chars().take(15).collect::<String>().eq_ignore_ascii_case(&name))
 }
 
-fn is_running() -> bool {
+pub(crate) fn is_running() -> bool {
     if cfg!(windows) {
         let out = crate::child_env::hidden("tasklist").args(["/FO", "CSV", "/NH"]).output();
         out.is_ok_and(|o| String::from_utf8_lossy(&o.stdout).lines().any(|l| l.split('"').nth(1).is_some_and(is_game_process)))

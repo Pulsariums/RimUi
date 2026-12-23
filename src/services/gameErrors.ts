@@ -41,6 +41,17 @@ export interface ModRef {
   active: boolean;
 }
 
+/** Belleğin neden dolduğu; boyutlar bayt. */
+export interface MemoryNeeds {
+  mods: { id: string; name: string; files: number; bytes: number }[];
+  total: number;
+  unpacked: number;
+  ram: number;
+  page_file: number;
+  others: number | null;
+  graphics: [used: number, budget: number] | null;
+}
+
 export type Level = "critical" | "important" | "minor" | "harmless";
 export const LEVELS: Level[] = ["critical", "important", "minor", "harmless"];
 
@@ -58,6 +69,8 @@ export const levelOf = (kinds: string[]): Level =>
 
 export const listReports = async (): Promise<Report[]> => (await invoke<Report[]>("list_game_logs")) ?? [];
 export const analyzeReport = (id: string, mods: ModRef[]): Promise<Analysis> => invoke<Analysis>("analyze_game_log", { id, mods });
+
+export const memoryNeeds = (id: string, mods: ModRef[]): Promise<MemoryNeeds> => invoke<MemoryNeeds>("memory_needs", { id, mods });
 
 /** Hatanın oyundan oyuna değişmeyen yüzü. */
 const signature = (message: string): string => message.replace(/0x[0-9a-f]+|\d+/gi, "#");

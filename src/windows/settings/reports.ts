@@ -8,7 +8,7 @@ import { gameVersion, needsNewerGame, newestVersion } from "../../services/gameV
 import { LibraryService, openModPage, type LibraryItem } from "../../services/libraryService";
 import { fetchWorkshopRecords, formatDate as formatDay, installedTime, isOutdated, type WorkshopRecord } from "../../services/workshopRecords";
 import { downloadMod } from "../../ui/downloadMod";
-import { analyzeReport, LEVELS, levelOf, listReports, type Analysis, type Issue, type Level, type ModRef, type Report, type Suspect } from "../../services/gameErrors";
+import { analyzeReport, LEVELS, levelOf, listReports, memoryNeeds, type Analysis, type Issue, type Level, type MemoryNeeds, type ModRef, type Report, type Suspect } from "../../services/gameErrors";
 import { suspects } from "../../services/markStore";
 import { findReplacements, type Replacement } from "../../services/replacements";
 import { settingsStore } from "../../store/settingsStore";
@@ -118,6 +118,12 @@ async function showAnalysis(page: HTMLElement, report: Report, focus = ""): Prom
   const wanted = focus ? body.querySelector<HTMLElement>(`[data-mod="${CSS.escape(normalizeModId(focus))}"]`) : null;
   wanted?.classList.add("is-focused");
   wanted?.scrollIntoView({ block: "center" });
+  if (result.issues.some(i => i.kind === "memory")) {
+    void memoryNeeds(report.id, mods).catch(() => null).then(needs => {
+      view.memory = needs;
+      body.querySelector(".report-memory")?.replaceWith(memoryCause(view));
+    });
+  }
   // Kartlar Steam'i beklemez; güncelleme ve yerini alan mod bilgisi gelince eklenir.
   await addSteam(view);
 }
@@ -138,6 +144,8 @@ interface View {
   disk: Disk;
   /** Bu sayfadan listeden çıkarılanlar. */
   dropped: Set<string>;
+  /** Yalnız bellek dolduysa; ölçüm sürerken `undefined`, yapılamadıysa `null`. */
+  memory?: MemoryNeeds | null;
   /** Diski yeniden okur; bir düğme bir şeyi değiştirdiğinde çağrılır. */
   reload: () => Promise<void>;
 }
@@ -172,10 +180,13 @@ function render(view: View): void {
     return;
   }
 
+  // Hatalar türün önemine göre sıralı gelir; kartın yeri en önemli hatasıdır.
+  const rank = new Map<HTMLElement, number>();
   const cards: Record<Level | "done", HTMLElement[]> = { critical: [], important: [], minor: [], harmless: [], done: [] };
   for (const suspect of result.suspects) {
     const { box, done } = suspectCard(view, suspect);
     box.dataset.mod = normalizeModId(suspect.id);
+    rank.set(box, result.issues.findIndex(i => i.mods.includes(suspect.id)));
     cards[done ? "done" : levelOf(suspect.kinds)].push(box);
   }
   // Bir moda bağlanamayanlar; oyunu durduran nedenlerde (bellek, disk…) zaten mod aranmaz.
@@ -186,8 +197,11 @@ function render(view: View): void {
     const issues = general.filter(i => i.kind === kind);
     const box = card(i18n.t(`issue_${kind}`), note, [kind], issues);
     for (const part of startedAfter(view, issues)) box.querySelector(".report-raw")?.before(part);
+    if (kind === "memory") box.querySelector(".report-raw")?.before(memoryCause(view));
+    rank.set(box, result.issues.indexOf(issues[0]));
     cards[level].push(box);
   }
+  for (const list of Object.values(cards)) list.sort((a, b) => rank.get(a)! - rank.get(b)!);
 
   const sections = [...LEVELS, "done" as const].filter(l => cards[l].length > 0).flatMap(l => {
     const title = el("h3", "report-section", `${i18n.t(`reports_level_${l}`)} (${cards[l].length})`);
@@ -200,6 +214,41 @@ function render(view: View): void {
     ...(calm ? [el("p", "report-all-done", i18n.t("reports_calm"))] : []),
     ...sections
   );
+}
+
+const formatMemory = (bytes: number): string => {
+  const gb = bytes / 1024 ** 3;
+  return gb >= 1 || bytes === 0
+    ? `${gb.toLocaleString(i18n.getCurrentLang(), { maximumFractionDigits: 1 })} GB`
+    : `${Math.max(1, Math.round(gb * 1024))} MB`;
+};
+
+/** Hangi bellek doldu, ne kadar var ve modların görselleri ne kadar istiyor. */
+function memoryCause({ memory }: View): HTMLElement {
+  const box = el("div", "report-memory");
+  if (memory === null) return box;
+  if (!memory) {
+    box.append(el("p", "report-since", i18n.t("memory_measuring")));
+    return box;
+  }
+  const line = (key: string, values: Record<string, number>) =>
+    box.append(el("p", "report-since", Object.entries(values).reduce((text, [k, v]) => text.replace(`{${k}}`, formatMemory(v)), i18n.t(key))));
+  if (memory.graphics) {
+    const [used, budget] = memory.graphics;
+    line(used < budget * 0.8 ? "memory_cause_ram" : "memory_cause_graphics", { used, budget });
+  }
+  if (memory.ram > 0) line("memory_have", { ram: memory.ram, page: memory.page_file });
+  if (memory.others !== null) line("memory_others", { others: memory.others, left: Math.max(0, memory.ram + memory.page_file - memory.others) });
+  if (memory.total === 0) return box;
+  line("memory_textures", { total: memory.total, unpacked: memory.unpacked });
+  const list = el("ol", "report-memory-list");
+  for (const mod of memory.mods.slice(0, 10)) {
+    const row = el("li", "");
+    row.append(el("span", "", mod.name), el("strong", "", formatMemory(mod.bytes)));
+    list.append(row);
+  }
+  box.append(list);
+  return box;
 }
 
 const samePath = (a: string, b: string) => a.replace(/\\/g, "/").toLowerCase() === b.replace(/\\/g, "/").toLowerCase();

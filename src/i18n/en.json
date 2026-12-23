@@ -655,7 +655,7 @@
   "reports_keep_this": "Recommended: keep this one.",
   "reports_delete_this": "Extra copy.",
   "reports_level_critical": "Critical",
-  "reports_level_critical_hint": "These stopped the game from starting or made it close. Fix them first.",
+  "reports_level_critical_hint": "These make the game close or start broken. Fix them first.",
   "reports_level_important": "Important",
   "reports_level_important_hint": "The game runs, but gameplay breaks, slows down or something is lost from the save.",
   "reports_level_minor": "Low",
@@ -705,5 +705,11 @@
   "issue_old_harmony_help": "A mod ships its own old Harmony, and the game used it instead of the Harmony mod. Mods that need the new Harmony do not work. Turn off the mod named here; if none is named, move Harmony to the top of the list.",
   "close_game_title": "Force the game to close?",
   "close_game_message": "Unsaved progress will be lost.",
-  "close_game_confirm": "CLOSE"
+  "close_game_confirm": "CLOSE",
+  "memory_measuring": "Measuring the mods' textures…",
+  "memory_cause_ram": "The computer's memory filled up. The graphics card still had room: {used} / {budget}.",
+  "memory_cause_graphics": "The graphics card's memory filled up: {used} / {budget}.",
+  "memory_have": "This computer has {ram} of RAM and a {page} page file.",
+  "memory_others": "Other programs use {others} right now, leaving {left} for the game.",
+  "memory_textures": "The textures of these mods take about {total} in the game ({unpacked} before compression). The largest:"
 }

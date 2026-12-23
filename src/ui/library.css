@@ -431,6 +431,11 @@ select[data-ui-select] { display: none; }
 .report-card.is-focused { border-color: var(--color-rust-light); }
 .report-since { margin: 7px 0 0; font-size: 12px; line-height: 1.55; color: var(--color-slate-300); overflow-wrap: anywhere; }
 
+.report-memory-list { margin: 7px 0 0; padding: 0; list-style: none; font-size: 12px; }
+.report-memory-list li { display: flex; gap: 12px; justify-content: space-between; padding: 4px 0; border-top: 1px solid var(--color-slate-700); color: var(--color-slate-300); }
+.report-memory-list span { min-width: 0; overflow-wrap: anywhere; }
+.report-memory-list strong { flex: none; color: var(--color-slate-100); }
+
 .detail-replacement { padding: 0; border: 0; background: none; font-size: 12px; line-height: 1.5; text-align: left; color: var(--color-rust-light); overflow-wrap: anywhere; cursor: pointer; }
 .detail-replacement:hover { text-decoration: underline; }
 .detail-errors p { margin: 0 0 6px; font-size: 12px; line-height: 1.55; color: var(--color-slate-300); }

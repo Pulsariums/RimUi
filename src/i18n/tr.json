@@ -655,7 +655,7 @@
   "reports_keep_this": "Önerilen: bunu tut.",
   "reports_delete_this": "Fazla kopya.",
   "reports_level_critical": "Kritik",
-  "reports_level_critical_hint": "Oyun bu yüzden açılmadı veya kapandı. Önce bunları çöz.",
+  "reports_level_critical_hint": "Oyun bu yüzden kapanır veya bozuk açılır. Önce bunları çöz.",
   "reports_level_important": "Önemli",
   "reports_level_important_hint": "Oyun açılır ama oynanış bozulur, yavaşlar veya kayıttan bir şey kaybolur.",
   "reports_level_minor": "Düşük",
@@ -705,5 +705,11 @@
   "issue_old_harmony_help": "Bir mod içinde eski bir Harmony taşıyor ve oyun, Harmony modunun yerine onu kullandı. Yeni Harmony'ye ihtiyaç duyan modlar çalışmaz. Burada adı yazan modu kapat; ad yoksa Harmony'yi listenin en üstüne al.",
   "close_game_title": "Oyun zorla kapatılsın mı?",
   "close_game_message": "Kaydetmediğin ilerleme kaybolur.",
-  "close_game_confirm": "KAPAT"
+  "close_game_confirm": "KAPAT",
+  "memory_measuring": "Modların görselleri ölçülüyor…",
+  "memory_cause_ram": "Dolan, bilgisayarın belleği. Ekran kartında yer vardı: {used} / {budget}.",
+  "memory_cause_graphics": "Dolan, ekran kartının belleği: {used} / {budget}.",
+  "memory_have": "Bilgisayarda {ram} RAM ve {page} disk belleği var.",
+  "memory_others": "Diğer programlar şu an {others} kullanıyor; oyuna {left} kalıyor.",
+  "memory_textures": "Bu modların görselleri oyunda yaklaşık {total} yer tutar (sıkıştırılmadan önce {unpacked}). En büyükleri:"
 }

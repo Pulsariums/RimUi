@@ -1872,6 +1872,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "imagesize"
+version = "0.15.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "65b27460c2c92b037f3f94c538ed9a3342f3fdf923606781629ccb35f82d042a"
+
+[[package]]
 name = "indexmap"
 version = "1.9.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4131,9 +4137,10 @@ dependencies = [
 
 [[package]]
 name = "tauri-app"
-version = "1.2.8"
+version = "1.2.9"
 dependencies = [
  "flate2",
+ "imagesize",
  "notify",
  "petgraph",
  "quick-xml 0.31.0",
@@ -4153,6 +4160,7 @@ dependencies = [
  "tauri-plugin-single-instance",
  "tokio",
  "trash",
+ "windows-sys 0.61.2",
  "zip",
 ]
 

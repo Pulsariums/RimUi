@@ -655,7 +655,7 @@
   "reports_keep_this": "Conseillé : garder celui-ci.",
   "reports_delete_this": "Copie en trop.",
   "reports_level_critical": "Critique",
-  "reports_level_critical_hint": "Le jeu ne s'est pas lancé ou s'est fermé à cause de cela. À corriger en premier.",
+  "reports_level_critical_hint": "Le jeu se ferme ou démarre mal à cause de cela. À régler en premier.",
   "reports_level_important": "Important",
   "reports_level_important_hint": "Le jeu tourne, mais il ralentit, se comporte mal ou perd du contenu de la sauvegarde.",
   "reports_level_minor": "Faible",
@@ -705,5 +705,11 @@
   "issue_old_harmony_help": "Un mod contient son propre ancien Harmony, utilisé à la place du mod Harmony. Les mods qui ont besoin du nouveau ne fonctionnent pas. Désactivez le mod nommé ici ; si aucun n'est nommé, placez Harmony tout en haut de la liste.",
   "close_game_title": "Forcer la fermeture du jeu ?",
   "close_game_message": "La progression non enregistrée sera perdue.",
-  "close_game_confirm": "FERMER"
+  "close_game_confirm": "FERMER",
+  "memory_measuring": "Mesure des textures des mods…",
+  "memory_cause_ram": "C'est la mémoire de l'ordinateur qui était pleine. La carte graphique avait de la place : {used} / {budget}.",
+  "memory_cause_graphics": "C'est la mémoire de la carte graphique qui était pleine : {used} / {budget}.",
+  "memory_have": "Cet ordinateur a {ram} de RAM et {page} de fichier d'échange.",
+  "memory_others": "Les autres programmes utilisent {others} en ce moment ; il reste {left} pour le jeu.",
+  "memory_textures": "Les textures de ces mods occupent environ {total} en jeu ({unpacked} avant compression). Les plus lourdes :"
 }

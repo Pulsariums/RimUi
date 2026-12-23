@@ -4,6 +4,7 @@
 //! sınıfı tanımlayan DLL ve eksik içeriği isteyen XML. Kanıt yoksa mod adı verilmez.
 
 mod dotnet;
+pub mod memory;
 pub mod reports;
 
 use regex::Regex;
@@ -686,17 +687,21 @@ pub fn analyze(text: &str, truncated: bool, mods: &[ModRef]) -> Analysis {
     }
 }
 
-/// Yalnız listelenen kayıtlar okunur; arayüzden gelen rastgele bir yol kabul edilmez.
-pub fn analyze_report(id: &str, mods: &[ModRef]) -> Result<Analysis, String> {
+/// Kayıt ve o oyunda açık olan modlar. Yalnız listelenen kayıtlar okunur; arayüzden gelen rastgele bir yol kabul edilmez.
+fn session(id: &str, mods: &[ModRef]) -> Result<(reports::Report, Vec<ModRef>), String> {
     let report = reports::list().into_iter().find(|r| r.id == id).ok_or("Kayıt artık yok; listeyi yenileyin.")?;
-    let (text, truncated) = reports::read(&PathBuf::from(&report.id)).map_err(|e| e.to_string())?;
     // Liste o oyundan beri değişmişse bugün açık olan modlar yanlış suçlanır, kapatılanlar da aklanırdı.
-    let all = mods;
-    let mods: Vec<ModRef> = match reports::mods_of(&report) {
+    let mods = match reports::mods_of(&report) {
         Some(used) => mods.iter().filter(|m| used.contains(&m.package_id.to_lowercase())).cloned().collect(),
         // Bilinmiyorsa bugünkü liste; DLC'ler kapatılmış bile olsa oyunun kendi satırlarını açıklar.
         None => mods.iter().filter(|m| m.active || m.package_id.to_lowercase().starts_with("ludeon.")).cloned().collect(),
     };
+    Ok((report, mods))
+}
+
+pub fn analyze_report(id: &str, all: &[ModRef]) -> Result<Analysis, String> {
+    let (report, mods) = session(id, all)?;
+    let (text, truncated) = reports::read(&PathBuf::from(&report.id)).map_err(|e| e.to_string())?;
     let mut result = analyze(&text, truncated, &mods);
     find_start(&mut result.issues, &report, all);
     Ok(result)
