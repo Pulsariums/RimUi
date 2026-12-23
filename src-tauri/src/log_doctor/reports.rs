@@ -350,7 +350,7 @@ mod tests {
         std::fs::write(root.join("Logs/crash-20261028-190825.txt"), "== Exception ==").unwrap();
         let found = collect(&[root.join("Logs"), root.clone()], &[root.join("Crashes")]);
         let of = |kind| found.iter().filter(|r| r.kind == kind).map(|r| r.id.clone()).collect::<Vec<_>>();
-        assert_eq!(of(ReportKind::Current), [root.join("Logs/Player.log").to_string_lossy()]);
+        assert_eq!(of(ReportKind::Current), [root.join("Logs").join("Player.log").to_string_lossy()]);
         assert_eq!((of(ReportKind::Previous).len(), of(ReportKind::Crash).len()), (1, 1));
         let (text, _) = read(&root.join("Logs/Player.log")).unwrap();
         let result = crate::log_doctor::analyze(&text, false, &[]);
