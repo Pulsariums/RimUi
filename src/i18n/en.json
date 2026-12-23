@@ -527,7 +527,7 @@
   "issue_duplicate": "Installed twice",
   "issue_duplicate_help": "The same mod is in two folders; the game ignores one and may use the old copy. Delete one of the folders.",
   "issue_bad_about": "Broken About file",
-  "issue_bad_about_help": "The mod's About.xml has no ID. It is usually a very old mod; update or delete it.",
+  "issue_bad_about_help": "The mod's About.xml is missing or has no ID, so the game does not load it. Download it again; delete it if that does not help.",
   "issue_dlc_files": "DLC files are missing or outdated",
   "issue_dlc_files_help": "The game asked for content this DLC should have, but it is not in the DLC's folder. Its files are incomplete or older than the game; reinstall the DLC from the same version as the game or turn it off.",
   "issue_about_note": "Warnings for mod authors",
@@ -711,5 +711,8 @@
   "memory_cause_graphics": "The graphics card's memory filled up: {used} / {budget}.",
   "memory_have": "This computer has {ram} of RAM and a {page} page file.",
   "memory_others": "Other programs use {others} right now, leaving {left} for the game.",
-  "memory_textures": "The textures of these mods take about {total} in the game ({unpacked} before compression). The largest:"
+  "memory_textures": "The textures of these mods take about {total} in the game ({unpacked} before compression). The largest:",
+  "issue_mod_dead": "The mod could not start",
+  "issue_mod_dead_help": "The mod's main part could not be set up in this game, so leaving it on does nothing. Turn it off unless there is an update.",
+  "reports_broken_mod": "About.xml still cannot be read"
 }

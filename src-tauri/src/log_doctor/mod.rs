@@ -36,6 +36,8 @@ pub enum Kind {
     NativeCrash,
     /// Bir modun içindeki eski `0Harmony.dll`, Harmony modununkinden önce yüklenmiş.
     OldHarmony,
+    /// Modun ana sınıfı kurulamadı; bir parçası değil kendisi çalışmaz.
+    ModDead,
     /// Mod oyunun daha yeni bir sürümü için derlenmiş (RimWorld 1.7 .NET 10 kullanır, öncesi Mono).
     NewerGame,
     /// Mod bu oyun sürümünün kodunu bulamıyor.
@@ -67,7 +69,7 @@ impl Kind {
     fn weight(self) -> u32 {
         match self {
             Kind::ModsReset | Kind::Memory | Kind::Disk | Kind::Graphics | Kind::NativeCrash => 100,
-            Kind::OldHarmony | Kind::NewerGame | Kind::Outdated | Kind::MissingLibrary | Kind::Startup | Kind::Duplicate | Kind::BadAbout | Kind::DlcFiles | Kind::DlcBlocked => 40,
+            Kind::OldHarmony | Kind::ModDead | Kind::NewerGame | Kind::Outdated | Kind::MissingLibrary | Kind::Startup | Kind::Duplicate | Kind::BadAbout | Kind::DlcFiles | Kind::DlcBlocked => 40,
             Kind::Runtime | Kind::Patch | Kind::Xml => 12,
             Kind::MissingContent => 6,
             Kind::Save | Kind::Texture | Kind::AboutNote | Kind::OddId => 1,
@@ -319,6 +321,12 @@ impl ModIndex {
 
     /// `Ad.Alani.Sinif.Metot` → sınıfı tanımlayan mod(lar). Sondan kısaltarak en uzun eşleşme aranır.
     fn by_code(&self, token: &str) -> &[usize] {
+        // Bazı modlar Harmony, MonoMod veya System sınıflarını kendi DLL'ine gömer; bu onları suçlu yapmaz.
+        // Verse ve RimWorld ad alanlarına ise modlar kendi sınıflarını koyar.
+        let root = token.split('.').next().unwrap_or_default();
+        if GAME_NAMESPACES.contains(&root) && !["Verse", "RimWorld"].contains(&root) {
+            return &[];
+        }
         let mut name = token;
         loop {
             // Ad alanı olmayan kısa adlar (Main, Mod, Patch…) kanıt sayılmaz.
@@ -339,6 +347,7 @@ struct Patterns {
     path: Regex,
     prefix: Regex,
     patch: Regex,
+    speaker: Regex,
     def_name: Regex,
     code: Regex,
     frame: Regex,
@@ -357,6 +366,7 @@ impl Patterns {
         Patterns {
             path: re(r#"(?i)(?:[\\/]|_dir\])(?:Mods|294100)[\\/]([^\\/:*?"<>|\r\n]+)"#),
             prefix: re(r"^\[([^\]\r\n]{2,80})\]"),
+            speaker: re(r"^(.{2,80}?) (?:encountered an exception while|failed to initialize)"),
             patch: re(r"^\[(.+?)\] Patch operation"),
             def_name: re(r"<defName>\s*([^<\s]+)\s*</defName>"),
             code: re(r"[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)+"),
@@ -404,7 +414,7 @@ fn attribute(kind: Kind, block: &[&str], index: &ModIndex, re: &Patterns) -> (Ve
         }
     }
     if found.is_empty() {
-        let owner = re.patch.captures(block[0]).or_else(|| re.prefix.captures(block[0]));
+        let owner = re.patch.captures(block[0]).or_else(|| re.prefix.captures(block[0])).or_else(|| re.speaker.captures(block[0]));
         if let Some(&i) = owner.as_ref().and_then(|c| index.names.get(&c[1].trim().to_lowercase())) {
             found.push(i);
         } else if kind == Kind::Patch {
@@ -599,7 +609,10 @@ pub fn analyze(text: &str, truncated: bool, mods: &[ModRef]) -> Analysis {
         if matches!(kind, Kind::Outdated | Kind::Startup) && block.iter().any(|l| l.contains("Could not load type 'HarmonyLib.") && l.contains("from assembly '0Harmony")) {
             kind = Kind::OldHarmony;
         }
-        if kind == Kind::Outdated && !new_engine && block.iter().any(|l| l.contains("System.Private.CoreLib")) {
+        if matches!(kind, Kind::Outdated | Kind::Startup) && lines[at].starts_with("Error while instantiating a mod of type") {
+            kind = Kind::ModDead;
+        }
+        if matches!(kind, Kind::Outdated | Kind::ModDead) && !new_engine && block.iter().any(|l| l.contains("System.Private.CoreLib")) {
             kind = Kind::NewerGame;
         }
         let head: String = lines[at].chars().take(400).collect();
@@ -789,6 +802,19 @@ mod tests {
         for line in ["  at Verse.Log.Error (System.String text)", "Initialize engine version: 2022.3.35f1", "", "Loading game from file x with mods:"] {
             assert_eq!(classify(line), None, "{line}");
         }
+    }
+
+    #[test]
+    fn a_bundled_library_is_no_proof_and_a_dead_mod_is_named() {
+        let mods = [m("l.l", "Lagless", "/yok/l"), m("p.p", "Performance Fish", "/yok/p")];
+        let index = index_with(&mods, &[("System.Reflection.TargetInvocationException", &[0]), ("HarmonyLib.AccessTools", &[0]), ("PerformanceFish.GasGrid", &[1])]);
+        let re = Patterns::new();
+        let named = ["Performance Fish encountered an exception while trying to initialize GasGrid:", "System.Reflection.TargetInvocationException: x"];
+        assert_eq!(attribute(Kind::Startup, &named, &index, &re).0, vec![1]);
+        let stack = ["Hata", "System.Reflection.TargetInvocationException: x", "  at HarmonyLib.AccessTools.Method(Type t)", "  at PerformanceFish.GasGrid.Run()"];
+        assert_eq!(attribute(Kind::Startup, &stack, &index, &re).0, vec![1]);
+        let log = "RimWorld 1.7.5041 rev1\n\nError while instantiating a mod of type PerformanceFish.Main: System.Exception: x\n   at A.B()\n";
+        assert_eq!(analyze(log, false, &[]).issues[0].kind, Kind::ModDead);
     }
 
     #[test]

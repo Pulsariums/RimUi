@@ -527,7 +527,7 @@
   "issue_duplicate": "Doppelt installiert",
   "issue_duplicate_help": "Derselbe Mod liegt in zwei Ordnern; das Spiel ignoriert einen und nutzt eventuell die alte Kopie. Löschen Sie einen Ordner.",
   "issue_bad_about": "Fehlerhafte About-Datei",
-  "issue_bad_about_help": "In der About.xml der Mod fehlt die ID. Meist eine sehr alte Mod; aktualisieren oder löschen.",
+  "issue_bad_about_help": "Die About.xml des Mods fehlt oder enthält keine ID; das Spiel lädt ihn nicht. Erneut laden; hilft das nicht, löschen.",
   "issue_dlc_files": "DLC-Dateien fehlen oder sind veraltet",
   "issue_dlc_files_help": "Das Spiel verlangt Inhalte, die im DLC-Ordner fehlen. Die Dateien sind unvollständig oder älter als das Spiel; installiere das DLC in derselben Version neu oder schalte es ab.",
   "issue_about_note": "Hinweise für Mod-Autoren",
@@ -711,5 +711,8 @@
   "memory_cause_graphics": "Der Speicher der Grafikkarte war voll: {used} / {budget}.",
   "memory_have": "Dieser Computer hat {ram} RAM und {page} Auslagerungsdatei.",
   "memory_others": "Andere Programme belegen gerade {others}; für das Spiel bleiben {left}.",
-  "memory_textures": "Die Texturen dieser Mods belegen im Spiel etwa {total} ({unpacked} vor der Komprimierung). Die größten:"
+  "memory_textures": "Die Texturen dieser Mods belegen im Spiel etwa {total} ({unpacked} vor der Komprimierung). Die größten:",
+  "issue_mod_dead": "Der Mod konnte nicht starten",
+  "issue_mod_dead_help": "Der Hauptteil des Mods konnte in diesem Spiel nicht geladen werden; aktiviert bringt er nichts. Ohne Update ausschalten.",
+  "reports_broken_mod": "About.xml ist weiterhin nicht lesbar"
 }

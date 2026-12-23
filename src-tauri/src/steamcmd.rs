@@ -432,6 +432,12 @@ pub(crate) fn install_directory_staged(
         return Err("İndirilen içerik doğrulanamadı (staging boş).".to_string());
     }
 
+    // Yarım inen mod sağlam olanın yerine geçmesin. Senaryolarda About.xml zaten yoktur.
+    if crate::library::about_file(&target).is_some() && crate::library::about_file(&new_dir).is_none() {
+        let _ = std::fs::remove_dir_all(&new_dir);
+        return Err("Mod yarım indi (About.xml yok); eskisi korundu. Yeniden indirin.".to_string());
+    }
+
     let had_target = target.exists();
     if had_target {
         std::fs::rename(&target, &old_dir).map_err(|e| {

@@ -393,6 +393,7 @@ function itemRow({ disk, reload }: View, item: LibraryItem, { keep, active, wron
     el("small", "", item.path)
   );
   const notes = [
+    item.problem ? i18n.t("reports_broken_mod") : "",
     keep ? i18n.t(keep === item ? "reports_keep_this" : "reports_delete_this") : "",
     outdated ? i18n.t("workshop_outdated") : "",
     record?.available === false ? i18n.t("workshop_removed") : "",
@@ -402,7 +403,7 @@ function itemRow({ disk, reload }: View, item: LibraryItem, { keep, active, wron
 
   const actions = el("div", "report-copy-actions");
   // Öne çıkan düğme tektir: kartın önerdiği çözüm.
-  const best = keep ? (keep === item ? "" : "delete") : outdated ? "update" : "";
+  const best = keep ? (keep === item ? "" : "delete") : outdated || item.problem ? "update" : "";
   const act = (key: string, label: string, run: () => Promise<unknown>, className = "") =>
     actions.append(button(label, best === key ? "is-primary" : className, run));
   if (item.workshop_id && !wrongGame && !dlc && record?.available !== false) {

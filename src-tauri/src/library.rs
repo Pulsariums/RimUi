@@ -91,7 +91,7 @@ pub struct ImportReport {
 }
 
 /// About/About.xml: klasör ve dosya adının harf büyüklüğü moddan moda değişir.
-fn about_file(root: &Path) -> Option<PathBuf> {
+pub(crate) fn about_file(root: &Path) -> Option<PathBuf> {
     let find = |dir: &Path, name: &str| {
         std::fs::read_dir(dir).ok()?.flatten().find(|e| e.file_name().eq_ignore_ascii_case(name)).map(|e| e.path())
     };

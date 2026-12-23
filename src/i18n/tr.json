@@ -527,7 +527,7 @@
   "issue_duplicate": "İki kez kurulu",
   "issue_duplicate_help": "Aynı mod iki klasörde var; oyun birini yok sayar. Eski veya kullanılmayan kopyayı sil.",
   "issue_bad_about": "Tanıtım dosyası bozuk",
-  "issue_bad_about_help": "Modun About.xml dosyasında kimlik yazmıyor. Çoğu zaman çok eski bir moddur; güncelle veya sil.",
+  "issue_bad_about_help": "Modun About.xml dosyası eksik veya içinde kimlik yazmıyor; oyun modu yüklemez. Yeniden indir, yine olursa sil.",
   "issue_dlc_files": "DLC dosyaları eksik veya eski",
   "issue_dlc_files_help": "Oyun bu DLC'de olması gereken içeriği istedi ama DLC'nin klasöründe yok. DLC'nin dosyaları eksik veya oyundan eski; DLC'yi oyunla aynı sürümden yeniden kur ya da kapat.",
   "issue_about_note": "Mod yapımcılarını ilgilendiren uyarılar",
@@ -711,5 +711,8 @@
   "memory_cause_graphics": "Dolan, ekran kartının belleği: {used} / {budget}.",
   "memory_have": "Bilgisayarda {ram} RAM ve {page} disk belleği var.",
   "memory_others": "Diğer programlar şu an {others} kullanıyor; oyuna {left} kalıyor.",
-  "memory_textures": "Bu modların görselleri oyunda yaklaşık {total} yer tutar (sıkıştırılmadan önce {unpacked}). En büyükleri:"
+  "memory_textures": "Bu modların görselleri oyunda yaklaşık {total} yer tutar (sıkıştırılmadan önce {unpacked}). En büyükleri:",
+  "issue_mod_dead": "Mod açılamadı",
+  "issue_mod_dead_help": "Modun ana kısmı bu oyunda kurulamadı; açık durması bir işe yaramaz. Güncellemesi yoksa kapat.",
+  "reports_broken_mod": "About.xml şu an da okunamıyor"
 }

@@ -527,7 +527,7 @@
   "issue_duplicate": "Installé deux fois",
   "issue_duplicate_help": "Le même mod est dans deux dossiers ; le jeu en ignore un et peut utiliser l'ancienne copie. Supprimez l'un des dossiers.",
   "issue_bad_about": "Fichier About défectueux",
-  "issue_bad_about_help": "L'About.xml du mod n'a pas d'identifiant. C'est souvent un très vieux mod ; mettez-le à jour ou supprimez-le.",
+  "issue_bad_about_help": "Le fichier About.xml du mod manque ou n'a pas d'identifiant ; le jeu ne le charge pas. Retéléchargez-le, supprimez-le si cela persiste.",
   "issue_dlc_files": "Fichiers du DLC manquants ou anciens",
   "issue_dlc_files_help": "Le jeu demande du contenu absent du dossier du DLC. Ses fichiers sont incomplets ou plus anciens que le jeu ; réinstallez le DLC dans la même version ou désactivez-le.",
   "issue_about_note": "Avertissements pour les auteurs de mods",
@@ -711,5 +711,8 @@
   "memory_cause_graphics": "C'est la mémoire de la carte graphique qui était pleine : {used} / {budget}.",
   "memory_have": "Cet ordinateur a {ram} de RAM et {page} de fichier d'échange.",
   "memory_others": "Les autres programmes utilisent {others} en ce moment ; il reste {left} pour le jeu.",
-  "memory_textures": "Les textures de ces mods occupent environ {total} en jeu ({unpacked} avant compression). Les plus lourdes :"
+  "memory_textures": "Les textures de ces mods occupent environ {total} en jeu ({unpacked} avant compression). Les plus lourdes :",
+  "issue_mod_dead": "Le mod n'a pas pu démarrer",
+  "issue_mod_dead_help": "La partie principale du mod n'a pas pu se charger dans ce jeu ; le laisser actif ne sert à rien. Désactivez-le s'il n'y a pas de mise à jour.",
+  "reports_broken_mod": "About.xml est toujours illisible"
 }
