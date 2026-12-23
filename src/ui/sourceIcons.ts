@@ -2,7 +2,7 @@ import { convertFileSrc } from "@tauri-apps/api/core";
 import type { ModMetadata } from "../types";
 import { normalizeModId } from "../utils/modId";
 
-type Source = "workshop" | "local" | "external" | "dlc" | "dead";
+type Source = "workshop" | "local" | "external" | "scenario" | "dlc" | "dead";
 
 const svg = (body: string): string =>
   `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
@@ -12,6 +12,7 @@ const SOURCE: Record<Source, string> = {
   workshop: svg('<path d="M12 15V4m0 11-4-4m4 4 4-4"/><path d="M4 14v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/>'),
   local: svg('<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>'),
   external: svg('<path d="M14 4h6v6M20 4l-9 9"/><path d="M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4"/>'),
+  scenario: svg('<path d="M6 3h9a3 3 0 0 1 3 3v12a3 3 0 0 0 3 3H9a3 3 0 0 1-3-3z"/><path d="M6 7H3V6a3 3 0 0 1 3-3M10 8h4M10 12h4"/>'),
   dead: svg('<path d="M5 5l14 14M19 5 5 19"/>'),
   dlc: svg('<path d="m12 3 8 4.5v9L12 21l-8-4.5v-9z"/><path d="m4 7.5 8 4.5 8-4.5M12 12v9"/>')
 };
@@ -58,3 +59,7 @@ export function favoriteStar(): HTMLSpanElement {
 export const LINK_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4"/></svg>';
 
 export const UPDATE_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2 6M20 5v6h-6"/></svg>';
+
+export const FLAG_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 21V4M5 5c5-3 8 3 14 0v9c-6 3-9-3-14 0"/></svg>';
+
+export const ERROR_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3h8l5 5v8l-5 5H8l-5-5V8zM12 8v5M12 16.5v.01"/></svg>';

@@ -30,10 +30,6 @@ export const isOutdated = (record: WorkshopRecord | undefined, folderMs: number)
 
 export const recordVersions = (record: WorkshopRecord): string[] => (record.tags ?? []).filter(t => /^\d+\.\d+$/.test(t));
 
-/** Atölyede senaryolar da vardır; Mods klasöründe işe yaramazlar. */
-export const isScenario = (record: WorkshopRecord | undefined): boolean =>
-  !!record?.tags?.includes("Scenario") && !record.tags.includes("Mod");
-
 export const workshopUrl = (id: string): string =>
   `https://steamcommunity.com/sharedfiles/filedetails/?id=${encodeURIComponent(id)}`;
 

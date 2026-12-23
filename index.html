@@ -126,10 +126,6 @@
                     <svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
                     <span data-i18n="menu_validate_sort">Sıralamayı doğrula</span>
                   </button>
-                  <button id="btn-bisect" type="button" role="menuitem" class="context-menu-item w-full text-left" data-i18n-title="menu_bisect_title">
-                    <svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5M11 5v12"/></svg>
-                    <span data-i18n="menu_bisect">Bozuk modu bul</span>
-                  </button>
                   <div class="my-1 border-t border-slate-700/60"></div>
                   <button id="btn-open-settings" type="button" role="menuitem" class="context-menu-item w-full text-left" data-i18n-title="menu_open_settings" title="Ayarlar penceresini aç">
                     <svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" /><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" /></svg>
@@ -163,6 +159,7 @@
                     <select id="library-sort" class="shelf-filter-select" data-i18n-title="shelf_sort_title">
                       <option value="load" data-i18n="shelf_sort_load">Yükleme sırası</option>
                       <option value="favorite" data-i18n="sort_favorite">Favoriler önce</option>
+                      <option value="error" data-i18n="sort_error">Hatalılar önce</option>
                       <option value="name" data-i18n="shelf_sort_name">Ad A-Z</option>
                       <option value="author" data-i18n="shelf_sort_author">Yazar A-Z</option>
                       <option value="updated" data-i18n="shelf_sort_updated">Son değişiklik</option>
@@ -171,9 +168,12 @@
                     <select id="library-source" class="shelf-filter-select" data-i18n-title="shelf_filter_source_title">
                       <option value="all" data-i18n="shelf_filter_all_sources">Tüm kaynaklar</option>
                       <option value="favorite" data-i18n="filter_favorite">Favoriler</option>
+                      <option value="error" data-i18n="filter_error">Son oyunda hata verenler</option>
+                      <option value="suspect" data-i18n="filter_suspect">Şüpheli işaretlediklerim</option>
                       <option value="workshop" data-i18n="shelf_filter_workshop">Steam Atölye</option>
                       <option value="local" data-i18n="shelf_filter_local">Yerel</option>
                       <option value="external" data-i18n="shelf_filter_external">Harici</option>
+                      <option value="scenario" data-i18n="lib_filter_scenario">Senaryolar</option>
                       <option value="dlc" data-i18n="shelf_filter_dlc">DLC</option>
                       <option value="dead" data-i18n="shelf_filter_dead">Ölü</option>
                     </select>
@@ -221,6 +221,7 @@
                     <select id="active-sort" class="shelf-filter-select" data-i18n-title="shelf_sort_title">
                       <option value="load" data-i18n="shelf_sort_load">Yükleme sırası</option>
                       <option value="favorite" data-i18n="sort_favorite">Favoriler önce</option>
+                      <option value="error" data-i18n="sort_error">Hatalılar önce</option>
                       <option value="name" data-i18n="shelf_sort_name">Ad A-Z</option>
                       <option value="author" data-i18n="shelf_sort_author">Yazar A-Z</option>
                       <option value="updated" data-i18n="shelf_sort_updated">Son değişiklik</option>
@@ -229,9 +230,12 @@
                     <select id="active-source" class="shelf-filter-select" data-i18n-title="shelf_filter_source_title">
                       <option value="all" data-i18n="shelf_filter_all_sources">Tüm kaynaklar</option>
                       <option value="favorite" data-i18n="filter_favorite">Favoriler</option>
+                      <option value="error" data-i18n="filter_error">Son oyunda hata verenler</option>
+                      <option value="suspect" data-i18n="filter_suspect">Şüpheli işaretlediklerim</option>
                       <option value="workshop" data-i18n="shelf_filter_workshop">Steam Atölye</option>
                       <option value="local" data-i18n="shelf_filter_local">Yerel</option>
                       <option value="external" data-i18n="shelf_filter_external">Harici</option>
+                      <option value="scenario" data-i18n="lib_filter_scenario">Senaryolar</option>
                       <option value="dlc" data-i18n="shelf_filter_dlc">DLC</option>
                       <option value="dead" data-i18n="shelf_filter_dead">Ölü</option>
                     </select>
@@ -239,6 +243,7 @@
                       <option value="all" data-i18n="shelf_filter_all_versions">Tüm sürümler</option>
                     </select>
                   </div>
+                  <div id="suspect-bar" class="suspect-bar" hidden></div>
                   <div class="shelf-loading-bar hidden" id="active-loading">
                     <div class="shelf-loading-bar-fill" id="active-loading-bar"></div>
                     <span class="shelf-loading-count" id="active-loading-count">0 / 0 MOD</span>

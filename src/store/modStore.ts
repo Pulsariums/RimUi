@@ -1,7 +1,9 @@
-import { favorites } from "../services/favoritesStore";
+import { gameErrors } from "../services/gameErrors";
+import { favorites, suspects } from "../services/markStore";
+import type { ScenarioContent } from "../services/scenarioService";
 import { ModMetadata, ModGroup, ModProfile, HistoryType, Incompatibility } from "../types";
 import { profileStore } from "./profileStore";
-import { DLC_PACKAGE_IDS, isCoreModId, normalizeModId, normalizeModIdList, sameModId, toModList } from "../utils/modId";
+import { DLC_PACKAGE_IDS, isCoreModId, isScenarioId, normalizeModId, normalizeModIdList, sameModId, toModList } from "../utils/modId";
 import { i18n } from "../services/i18nService";
 
 type Listener<T> = (data: T) => void;
@@ -34,9 +36,11 @@ function placeInList(list: string[], ids: string[], place?: DropPlace): string[]
 }
 
 /** Raf kaynak filtresi — "all" dışındaki değerler modSource() ile eşleşir. */
-export type ShelfSource = "all" | "favorite" | "workshop" | "local" | "external" | "dlc" | "dead";
+export type ShelfSource = "all" | "favorite" | "error" | "suspect" | "workshop" | "local" | "external" | "scenario" | "dlc" | "dead";
 /** Raf görünüm sıralaması — "load" kanonik yükleme sırasıdır. */
-export type ShelfSort = "load" | "game" | "favorite" | "name" | "author" | "updated" | "deps";
+export type ShelfSort = "load" | "game" | "favorite" | "error" | "name" | "author" | "updated" | "deps";
+
+export const SCENARIO_GROUP = "__scenarios__";
 
 const SHELF_COLLATOR = new Intl.Collator("tr", { sensitivity: "base" });
 
@@ -56,6 +60,8 @@ class ModStore {
     // Harici ve ölü kayıtlar taramada görünmediği için önbellekten geri yüklenir.
     this.hydratePersistentMods();
     favorites.subscribe(() => this.notifyMods());
+    suspects.subscribe(() => this.notifyMods());
+    gameErrors.subscribe(() => this.notifyMods());
   }
 
   /**
@@ -102,6 +108,16 @@ class ModStore {
   private normalizeMod(mod: ModMetadata): ModMetadata {
     const id = normalizeModId(mod.package_id);
     const existing = this.modIdMap[id];
+    const content = mod.scenario ? this.scenarioContent[id] : undefined;
+    if (mod.scenario && content) {
+      // Kullandığı mod, bağımlılığıdır; aynı içeriği birden çok mod tanımlıyorsa biri yeter.
+      mod = {
+        ...mod,
+        scenario: { ...mod.scenario, missing: content.missing },
+        dependencies: content.needs.map(n => normalizeModId(n[0])),
+        dependency_alternatives: Object.fromEntries(content.needs.map(n => [normalizeModId(n[0]), n.slice(1).map(normalizeModId)]))
+      };
+    }
     return {
       ...mod,
       package_id: id,
@@ -114,6 +130,17 @@ class ModStore {
   }
 
   private mods: ModMetadata[] = [];
+  private scenarioContent: Record<string, ScenarioContent> = {};
+
+  /** Senaryoların gerçekten kullandığı içerikler; listeden sonra gelir. */
+  public setScenarioContent(content: Record<string, ScenarioContent>): void {
+    if (JSON.stringify(content) === JSON.stringify(this.scenarioContent)) return;
+    this.scenarioContent = content;
+    this.mods = this.mods.map(m => (m.scenario ? this.normalizeMod(m) : m));
+    this.buildCache();
+    this.notifyMods();
+  }
+
   private loading: boolean = false;
 
   /** Kanonik aktif mod listesi — oyun sırası ve aktif rafın DOM sırası. */
@@ -621,6 +648,10 @@ class ModStore {
     const passesShelfFilters = (mod: ModMetadata): boolean => {
       if (source === "favorite") {
         if (!favorites.has(mod.package_id)) return false;
+      } else if (source === "suspect") {
+        if (!suspects.has(mod.package_id)) return false;
+      } else if (source === "error") {
+        if (!gameErrors.of(mod)) return false;
       } else if (source !== "all" && this.modSource(mod) !== source) return false;
       if (version !== "all" && !(mod.supported_versions || []).includes(version)) return false;
       return true;
@@ -659,9 +690,10 @@ class ModStore {
     return out;
   }
 
-  /** Kaynak sınıflandırması — ölü > DLC > harici > Steam atölye yolu > yerel. */
-  public modSource(mod: ModMetadata): Exclude<ShelfSource, "all" | "favorite"> {
+  /** Kaynak sınıflandırması — ölü > senaryo > DLC > harici > Steam atölye yolu > yerel. */
+  public modSource(mod: ModMetadata): Exclude<ShelfSource, "all" | "favorite" | "error" | "suspect"> {
     if (mod.isDead === true) return "dead";
+    if (mod.scenario) return "scenario";
     if (mod.isDlc === true) return "dlc";
     if (mod.isExternal === true) return "external";
     if (mod.workshop_id) return "workshop";
@@ -674,6 +706,8 @@ class ModStore {
       // Favoriler öne geçer, kendi aralarındaki sıra değişmez.
       case "favorite":
         return Number(favorites.has(b.package_id)) - Number(favorites.has(a.package_id));
+      case "error":
+        return gameErrors.rank(a) - gameErrors.rank(b);
       case "game": {
         const rank = (m: ModMetadata) => this.gameRank.get(normalizeModId(m.package_id)) ?? Infinity;
         return rank(a) - rank(b) || 0;
@@ -831,6 +865,7 @@ class ModStore {
         this.activeMods.push(normalizedId);
       }
     }
+    this.activeMods = toModList(this.activeMods);
     this.activeIdSet = new Set(this.activeMods);
     this.syncLibraryOrder();
     this.commit(ids.length > 1 ? "batch_toggle" : "toggle");
@@ -858,6 +893,7 @@ class ModStore {
       } else {
         this.activeMods.push(...ids);
       }
+      this.activeMods = toModList(this.activeMods);
     }
     this.activeIdSet = new Set(this.activeMods);
     this.syncLibraryOrder();
@@ -870,7 +906,7 @@ class ModStore {
 
     const members = new Set(group.modIds.map(normalizeModId));
     this.activeMods = targetActive
-      ? [...this.activeMods, ...[...members].filter(id => !this.activeIdSet.has(id))]
+      ? toModList([...this.activeMods, ...members])
       : this.activeMods.filter(id => !members.has(id));
     this.activeIdSet = new Set(this.activeMods);
     this.syncLibraryOrder();
@@ -924,6 +960,18 @@ class ModStore {
         id: '__dlc__',
         name: i18n.t('dlc_group'),
         modIds: dlcMods.map(m => normalizeModId(m.package_id)),
+        expanded: true,
+        isSystem: true
+      });
+    }
+
+    // Senaryolar: yükleme sırasının dışındadır. Aktif raftaki kayıp senaryo da bu gruptadır.
+    const scenarios = this.mods.filter(m => isScenarioId(m.package_id) && (!m.isDead || this.activeIdSet.has(normalizeModId(m.package_id))));
+    if (scenarios.length > 0) {
+      systemGroups.push({
+        id: SCENARIO_GROUP,
+        name: i18n.t('scenario_group'),
+        modIds: scenarios.map(m => normalizeModId(m.package_id)),
         expanded: true,
         isSystem: true
       });

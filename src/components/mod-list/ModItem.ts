@@ -1,12 +1,13 @@
-import { favorites } from "../../services/favoritesStore";
+import { gameErrors } from "../../services/gameErrors";
+import { favorites, suspects } from "../../services/markStore";
+import { windowManager } from "../../services/windowManager";
 import { openModPage } from "../../services/libraryService";
-import { needsNewerGame, newestVersion } from "../../services/gameVersion";
 import { workshopStatus } from "./workshopStatus";
 import { deleteMods } from "./deleteMods";
 import { confirmDelete } from "../shared/ConfirmModal";
 import { ModMetadata } from "../../types";
 import { modStore } from "../../store";
-import { favoriteStar, UPDATE_ICON, LINK_ICON, STAR_SVG, setSourceIcon } from "../../ui/sourceIcons";
+import { ERROR_ICON, favoriteStar, FLAG_ICON, UPDATE_ICON, LINK_ICON, STAR_SVG, setSourceIcon } from "../../ui/sourceIcons";
 import { i18n } from "../../services/i18nService";
 import { normalizeModId } from "../../utils/modId";
 import { promptGroupName } from "../shared/GroupNameModal";
@@ -48,6 +49,7 @@ class ModCardMenu {
   private menu: HTMLElement | null = null;
   private toggleDot: HTMLSpanElement | null = null;
   private favoriteLabel: HTMLSpanElement | null = null;
+  private suspectLabel: HTMLSpanElement | null = null;
   private pageItem: HTMLElement | null = null;
   private downloadItem: HTMLElement | null = null;
   private downloadLabel: HTMLSpanElement | null = null;
@@ -101,6 +103,9 @@ class ModCardMenu {
     if (this.pageItem) this.pageItem.style.display = ctx.mod.workshop_id ? "" : "none";
     if (this.favoriteLabel) {
       this.favoriteLabel.textContent = i18n.t(favorites.has(ctx.mod.package_id) ? "favorite_remove" : "favorite_add");
+    }
+    if (this.suspectLabel) {
+      this.suspectLabel.textContent = i18n.t(suspects.has(ctx.mod.package_id) ? "suspect_unmark" : "suspect_mark");
     }
     this.refreshGroupList(ctx.mod);
 
@@ -162,6 +167,20 @@ class ModCardMenu {
       if (ctx) favorites.toggle([ctx.mod.package_id]);
     });
     menu.appendChild(favoriteItem);
+
+    const suspectItem = document.createElement("div");
+    suspectItem.className = favoriteItem.className.replace("action-item-favorite", "action-item-suspect");
+    const flag = createMenuIcon(FLAG_ICON);
+    flag.firstElementChild?.classList.add("w-3", "h-3");
+    this.suspectLabel = document.createElement("span");
+    suspectItem.append(flag, this.suspectLabel);
+    suspectItem.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const ctx = this.context;
+      this.close();
+      if (ctx) suspects.toggle([ctx.mod.package_id]);
+    });
+    menu.appendChild(suspectItem);
 
     this.pageItem = document.createElement("div");
     this.pageItem.className = favoriteItem.className.replace("action-item-favorite", "action-item-page");
@@ -404,11 +423,12 @@ export const closeCardMenu = (): void => cardMenu.close();
 
 export class ModItem {
   private element: HTMLElement;
-  private statusLabel: HTMLSpanElement;
   private sourceIcon: HTMLSpanElement;
   private readonly star = favoriteStar();
   private conflictBadge: HTMLSpanElement;
-  private readonly versionBadge = document.createElement("span");
+  private readonly errorBadge = document.createElement("button");
+  private readonly suspectBadge = document.createElement("span");
+  private readonly contentBadge = document.createElement("span");
   private readonly updateBadge = document.createElement("button");
   private depsBadge: HTMLButtonElement;
   private nameEl: HTMLSpanElement;
@@ -449,7 +469,16 @@ export class ModItem {
       document.dispatchEvent(new CustomEvent("add-dependencies", { detail: this.mod.package_id }));
     });
 
-    this.versionBadge.className = "lib-badge";
+    this.errorBadge.type = "button";
+    this.errorBadge.className = "mod-error-badge";
+    this.errorBadge.innerHTML = ERROR_ICON;
+    this.errorBadge.addEventListener("click", (e) => {
+      e.stopPropagation();
+      void windowManager.open("settings", `reports:${this.mod.package_id}`);
+    });
+    this.suspectBadge.className = "mod-suspect-badge";
+    this.suspectBadge.innerHTML = FLAG_ICON;
+    this.contentBadge.className = "lib-badge";
     this.updateBadge.type = "button";
     this.updateBadge.className = "mod-update-badge";
     this.updateBadge.innerHTML = UPDATE_ICON;
@@ -492,20 +521,17 @@ export class ModItem {
     });
     this.groupBadge.className = "mod-group-badge cursor-pointer hover:bg-slate-600 max-w-[120px] truncate shrink-0 px-1.5 py-px rounded-sm text-[9px] font-mono uppercase tracking-wider bg-slate-700 text-slate-300 border border-slate-600";
 
-    // Status badge
-    this.statusLabel = document.createElement("span");
-    this.statusLabel.className = "mod-status-badge text-[9px] font-mono uppercase tracking-wider px-1 py-px rounded-sm shrink-0 border";
-
     nameRow.appendChild(this.deadBadge);
     nameRow.appendChild(this.star);
     nameRow.appendChild(name);
     nameRow.appendChild(this.updateBadge);
-    nameRow.appendChild(this.versionBadge);
+    nameRow.appendChild(this.errorBadge);
+    nameRow.appendChild(this.suspectBadge);
+    nameRow.appendChild(this.contentBadge);
     nameRow.appendChild(this.depsBadge);
     nameRow.appendChild(this.conflictBadge);
     nameRow.appendChild(this.dependentBadge);
     nameRow.appendChild(this.groupBadge);
-    nameRow.appendChild(this.statusLabel);
 
     // Meta satırı — değişkenler textContent ile ayrı düğümlere yazılır
     const meta = document.createElement("div");
@@ -611,16 +637,6 @@ export class ModItem {
     this.groupBadge.textContent = groupName ?? "";
     this.groupBadge.style.display = groupName ? "" : "none";
 
-    const badge = this.statusLabel.classList;
-    badge.toggle("bg-rust", isActive);
-    badge.toggle("text-white", isActive);
-    badge.toggle("border-rust", isActive);
-    badge.toggle("bg-slate-700", !isActive);
-    badge.toggle("text-slate-300", !isActive);
-    badge.toggle("border-slate-600", !isActive);
-    this.statusLabel.textContent = isActive ? i18n.t("badge_active") : i18n.t("badge_inactive");
-    this.statusLabel.setAttribute("data-i18n", isActive ? "badge_active" : "badge_inactive");
-
     const source = modStore.modSource(mod);
     setSourceIcon(this.sourceIcon, mod, source, i18n.t(`source_${source}`));
     this.sourceIcon.classList.toggle("is-active", isActive);
@@ -638,18 +654,28 @@ export class ModItem {
     this.updateBadge.disabled = workshopStatus.isWorking(mod);
     this.updateBadge.title = i18n.t(workshopStatus.isWorking(mod) ? "validate_downloading" : "badge_update_title");
 
-    const game = modStore.getGameVersion();
-    const tooNew = !mod.isDlc && mod.isDead !== true && needsNewerGame(mod.supported_versions || [], game);
-    this.versionBadge.style.display = tooNew ? "" : "none";
-    this.versionBadge.textContent = tooNew ? i18n.t("badge_newer_game").replace("{v}", newestVersion(mod.supported_versions)) : "";
-    this.versionBadge.title = i18n.t("launch_newer_hint").replace("{game}", game);
+    // Karta yalnız oynanışı bozan hatalar çıkar; küçükleri filtrede ve sağ panelde görünür.
+    const error = gameErrors.of(mod);
+    const serious = error?.level === "critical" || error?.level === "important";
+    this.errorBadge.hidden = !serious;
+    this.errorBadge.dataset.level = error?.level ?? "";
+    this.errorBadge.title = error ? `${i18n.t("error_badge_title")}\n${error.kinds.map(k => i18n.t(`issue_${k}`)).join("\n")}` : "";
+    this.suspectBadge.hidden = !suspects.has(mod.package_id);
+    this.suspectBadge.title = i18n.t("suspect_badge_title");
+
+    const unknown = mod.scenario?.missing ?? [];
+    this.contentBadge.style.display = unknown.length > 0 ? "" : "none";
+    this.contentBadge.textContent = i18n.t("scenario_missing").replace("{n}", String(unknown.length));
+    this.contentBadge.title = unknown.join(", ");
 
     const conflicts = isActive ? modStore.getConflictsOf(mod.package_id) : [];
     this.conflictBadge.style.display = conflicts.length > 0 ? "" : "none";
     this.conflictBadge.title = conflicts.length > 0 ? `${i18n.t("conflict_badge")}: ${conflicts.join(", ")}` : "";
 
     const versionText = mod.version && mod.version.trim() ? `v${mod.version}` : "";
-    this.metaPackage.textContent = mod.package_id;
+    // Senaryonun kimliği RimUI'nin iç adıdır; kullanıcıya özeti bir şey söyler.
+    this.metaPackage.textContent = mod.scenario ? mod.description.split("\n")[0] : mod.package_id;
+    this.metaPackage.classList.toggle("max-w-[120px]", !mod.scenario);
     this.metaVersion.textContent = versionText;
     this.metaVersion.hidden = !versionText;
     this.metaAuthor.textContent = mod.author;

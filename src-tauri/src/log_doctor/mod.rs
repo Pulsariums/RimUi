@@ -90,6 +90,61 @@ pub struct Issue {
     pub count: u32,
     /// Sorumlu modların paket kimlikleri.
     pub mods: Vec<String>,
+    /// Sahibi bulunamayan hatanın başladığı oyun ve ondan önce değişen modlar.
+    pub since: Option<Since>,
+}
+
+#[derive(serde::Serialize, Clone, Debug, PartialEq)]
+pub struct Since {
+    pub modified_ms: u64,
+    pub mods: Vec<String>,
+}
+
+/// Hatanın kayıttan kayda değişmeyen yüzü: sayılar ve adresler oturuma özgüdür.
+fn signature(message: &str, digits: &Regex) -> String {
+    digits.replace_all(message, "#").into_owned()
+}
+
+fn has_error(text: &str, message: &str, digits: &Regex) -> bool {
+    let wanted = signature(message, digits);
+    let start = message.find(|c: char| c.is_ascii_digit()).map_or(message, |i| &message[..i]);
+    text.lines().any(|l| l.starts_with(start) && signature(&l.trim_end().chars().take(400).collect::<String>(), digits) == wanted)
+}
+
+/// Kaç eski oyuna bakılır; her biri açılıp okunur.
+const LOOK_BACK: usize = 30;
+
+/// Sahibi bilinmeyen hataların ilk çıktığı oyunu bulur: kayıtlarda geriye gidilir, hatasız ilk oyundan
+/// sonra eklenen veya güncellenen modlar şüphelidir.
+fn find_start(issues: &mut [Issue], report: &reports::Report, mods: &[ModRef]) {
+    let digits = Patterns::new().digits;
+    // Hatanın görüldüğü en eski oyun henüz `newer`; hatasız bir oyuna rastlanınca aranmaz.
+    let mut open: Vec<&mut Issue> = issues.iter_mut().filter(|i| i.mods.is_empty() && i.kind.weight() > 1).collect();
+    let mut newer = report.clone();
+    for older in reports::sessions().into_iter().filter(|r| r.modified_ms < report.modified_ms).take(LOOK_BACK) {
+        if open.is_empty() {
+            return;
+        }
+        let Ok((text, _)) = reports::read(Path::new(&older.id)) else { return };
+        let (seen, started): (Vec<_>, Vec<_>) = open.into_iter().partition(|i| has_error(&text, &i.message, &digits));
+        if !started.is_empty() {
+            let since = changed_mods(&older, &newer, mods).map(|mods| Since { modified_ms: newer.modified_ms, mods });
+            started.into_iter().for_each(|i| i.since = since.clone());
+        }
+        open = seen;
+        newer = older;
+    }
+}
+
+/// `after` oyununda olup `before` oyununda olmayan veya ikisinin arasında yenilenen modlar.
+fn changed_mods(before: &reports::Report, after: &reports::Report, mods: &[ModRef]) -> Option<Vec<String>> {
+    let (old, new) = (reports::mods_of(before)?, reports::mods_of(after)?);
+    let renewed = |id: &String| {
+        mods.iter()
+            .filter(|m| m.package_id.eq_ignore_ascii_case(id))
+            .any(|m| (before.modified_ms..after.modified_ms).contains(&crate::library::modified_ms(Path::new(&m.dir_path))))
+    };
+    Some(new.into_iter().filter(|id| !old.contains(id) || renewed(id)).collect())
 }
 
 #[derive(serde::Serialize, Clone, Debug)]
@@ -532,6 +587,7 @@ pub fn analyze(text: &str, truncated: bool, mods: &[ModRef]) -> Analysis {
                     detail: block.iter().take(25).map(|l| l.chars().take(300).collect::<String>()).collect::<Vec<_>>().join("\n"),
                     count: 1,
                     mods: Vec::new(),
+                    since: None,
                 },
                 suspects,
                 unknown,
@@ -596,12 +652,15 @@ pub fn analyze_report(id: &str, mods: &[ModRef]) -> Result<Analysis, String> {
     let report = reports::list().into_iter().find(|r| r.id == id).ok_or("Kayıt artık yok; listeyi yenileyin.")?;
     let (text, truncated) = reports::read(&PathBuf::from(&report.id)).map_err(|e| e.to_string())?;
     // Liste o oyundan beri değişmişse bugün açık olan modlar yanlış suçlanır, kapatılanlar da aklanırdı.
+    let all = mods;
     let mods: Vec<ModRef> = match reports::mods_of(&report) {
         Some(used) => mods.iter().filter(|m| used.contains(&m.package_id.to_lowercase())).cloned().collect(),
         // Bilinmiyorsa bugünkü liste; DLC'ler kapatılmış bile olsa oyunun kendi satırlarını açıklar.
         None => mods.iter().filter(|m| m.active || m.package_id.to_lowercase().starts_with("ludeon.")).cloned().collect(),
     };
-    Ok(analyze(&text, truncated, &mods))
+    let mut result = analyze(&text, truncated, &mods);
+    find_start(&mut result.issues, &report, all);
+    Ok(result)
 }
 
 #[cfg(test)]
@@ -618,6 +677,14 @@ mod tests {
 
     fn m(id: &str, name: &str, dir: &str) -> ModRef {
         ModRef { package_id: id.into(), name: name.into(), dir_path: dir.into(), active: true }
+    }
+
+    #[test]
+    fn recognises_the_same_error_in_another_session() {
+        let digits = Patterns::new().digits;
+        let log = "x\nError ticking thing 4821 at 0x1f\ny";
+        assert!(has_error(log, "Error ticking thing 77 at 0x1f", &digits));
+        assert!(!has_error(log, "Error drawing thing 4821 at 0x1f", &digits));
     }
 
     #[test]

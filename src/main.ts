@@ -4,7 +4,7 @@ import { profileStore } from "./store/profileStore";
 import { modStore, type MissingDependency } from "./store/modStore";
 import { ModService } from "./services/modService";
 import { modRefStore } from "./services/modRefStore";
-import { CORE_PACKAGE_ID, isCoreModId, isDlcModId, normalizeModId, toModList } from "./utils/modId";
+import { CORE_PACKAGE_ID, isCoreModId, isDlcModId, isScenarioId, normalizeModId, scenarioWorkshopId, toModList } from "./utils/modId";
 import { ModList } from "./components/mod-list/ModList";
 import { ModDetailPanel } from "./components/mod-list/ModDetailPanel";
 import { Toast } from "./components/shared/Toast";
@@ -12,11 +12,12 @@ import { i18n } from "./services/i18nService";
 import { getVersion } from "@tauri-apps/api/app";
 import { LINK_ICON } from "./ui/sourceIcons";
 import { gameVersion } from "./services/gameVersion";
-import { approveDownloads } from "./ui/downloadGuard";
+import { gameErrors } from "./services/gameErrors";
+import { ScenarioService } from "./services/scenarioService";
+import { setupSuspectBar } from "./ui/suspectBar";
 import { toggleHistoryMenu } from "./ui/historyMenu";
 import { workshopStatus } from "./components/mod-list/workshopStatus";
 import { showExportDialog } from "./ui/exportDialog";
-import { isBisectListInGame, markGameListRestored, openBisect } from "./ui/bisectDialog";
 import { offerUpdate } from "./ui/updateDialog";
 import { importMods, setupModDrop } from "./ui/importMods";
 import { openModPage, type PackPreset } from "./services/libraryService";
@@ -43,6 +44,10 @@ class App {
   private applying = false;
   /** Oyunun dosyasında oyunun kendisi var mı? Yoksa liste aynı olsa da yeniden yazılır. */
   private gameHasCore = true;
+  /** Oyunun klasöründe duran senaryolar; henüz okunmadıysa `null`. */
+  private gameScenarios: string[] | null = null;
+  /** Oyuna yazma sayacı: yazma sırasında okunmuş senaryo listesi bayattır. */
+  private applyCount = 0;
   /** BAŞLAT'a art arda basılınca oyun iki kez açılmasın. */
   private launching = false;
   /** İlk tarama bitmeden aktif ID'leri hayalete çevirme. */
@@ -95,11 +100,15 @@ class App {
       // Oyundaki liste her açılışta dosyadan okunur ve Default'a işlenir; seçili preset'e dokunulmaz.
       const syncActiveProfile = async () => {
         if (!profileStore.getActiveProfile()) profileStore.selectProfile(profileStore.getDefaultName());
+        await this.restoreHalfList();
         await this.readGameList();
+        this.adoptScenariosOnce();
         const active = profileStore.getActiveProfile();
         if (active) modStore.loadWorkspaceFromProfile(active);
         this.updateProfileLabel(profileStore.getSelectedName());
         this.updateApplyButtonState();
+        void this.refreshScenarioContent();
+        void this.refreshErrors();
       };
 
       let profileSyncStarted = false;
@@ -116,8 +125,9 @@ class App {
 
       // Modları chunk chunk yükle (Rust tek seferde gönderir, frontend kademeli işler)
       this.setLoadStage(2);
-      ModService.scanMods(finalSettings.rimworld_mods_path, finalSettings.db_path)
-        .then(mods => {
+      this.scanLibrary(finalSettings.rimworld_mods_path, finalSettings.db_path)
+        .then(({ mods, scenarios }) => {
+          this.gameScenarios = scenarios;
           console.log("[DEBUG main.ts] scanMods sonucu - toplam mod:", mods.length);
 
           // Veri geldi → son aşama: arayüz inşası (chunk'lar)
@@ -145,8 +155,6 @@ class App {
 
             // Aktif listede olup diskte bulunmayan her mod için hayalet kart.
             this.libraryReady = true;
-            // Uygulama arama yarıdayken kapandıysa oyunda hâlâ deneme listesi vardır.
-            if (isBisectListInGame()) this.openBisect();
             this.ensureActiveGhosts();
             this.persistActiveRefs();
 
@@ -230,21 +238,7 @@ class App {
       if (ids.length > 0) modStore.placeActiveMods(ids);
       Toast.show(i18n.t("lib_activated").replace("{n}", String(ids.length)), "success");
     });
-    void listen("open-bisect", async () => {
-      const appWindow = getCurrentWindow();
-      await appWindow.unminimize().catch(() => {});
-      await appWindow.setFocus().catch(() => {});
-      this.openBisect();
-    });
     void listen<{ ids: string[] }>("library-deactivate", (e) => this.deactivateMods(e.payload.ids));
-    void listen<{ from: string; to: string }>("library-swap", async (e) => {
-      await this.refreshLibraryQuiet();
-      const from = normalizeModId(e.payload.from);
-      const to = normalizeModId(e.payload.to);
-      const list = modStore.getActiveProfileMods();
-      if (from === to || !list.includes(from)) return;
-      modStore.replaceActiveMods(list.filter(id => id !== to).map(id => (id === from ? to : id)), "dependency");
-    });
     void listen<{ ids: string[]; name: string }>("library-group", async (e) => {
       await this.refreshLibraryQuiet();
       const { ids, name } = e.payload;
@@ -271,6 +265,7 @@ class App {
     this.setupSettingsSync();
 
     new ModList("ui-active-shelves", "ui-library-shelves", this.detailPanel);
+    setupSuspectBar();
 
     // Dil değişince tüm arayüz metinlerini güncelle + başlangıçta uygula
     document.addEventListener('lang-changed', () => {
@@ -306,7 +301,9 @@ class App {
     this.setupSplitters();
 
     // Varsayılan klasörün o anki hâli: pencere öne gelince ve dakikada bir tara.
-    window.addEventListener("focus", () => { void this.refreshLibraryQuiet(); });
+    window.addEventListener("focus", () => {
+      void this.refreshLibraryQuiet().then(() => this.refreshErrors());
+    });
     window.setInterval(() => {
       if (!document.hidden) void this.refreshLibraryQuiet();
     }, 60000);
@@ -552,6 +549,80 @@ class App {
    * eventi gelince çalışır. Skeleton/overlay göstermez; SQLite önbellek sayesinde
    * hızlıdır, sadece farkları uygular (syncMods).
    */
+  /** Modlar ve senaryolar tek listede. Mods klasöründeki senaryolar tarama öncesinde depoya alınır. */
+  private async scanLibrary(modsPath: string, dbPath: string): Promise<{ mods: ModMetadata[]; scenarios: string[] | null }> {
+    const found = await ScenarioService.list().catch(err => {
+      console.warn("Senaryolar okunamadi:", err);
+      return null;
+    });
+    const mods = await ModService.scanMods(modsPath, dbPath);
+    // Okunamayan senaryo silinmiş sayılmasın.
+    const scenarios = found?.mods ?? modStore.getMods().filter(m => m.scenario);
+    return { mods: [...mods, ...scenarios], scenarios: found?.active ?? null };
+  }
+
+  private async refreshScenarioContent(): Promise<void> {
+    if (!modStore.getMods().some(m => m.scenario)) return;
+    try {
+      modStore.setScenarioContent((await ScenarioService.content()) ?? {});
+    } catch (err) {
+      console.warn("Senaryo icerigi okunamadi:", err);
+    }
+  }
+
+  /** Son oyunun kaydı değiştiyse kartlardaki hata işaretlerini yeniler. */
+  private refreshErrors(): Promise<void> {
+    if (!this.libraryReady) return Promise.resolve();
+    const inGame = new Set(profileStore.getSavedDefaultMods());
+    return gameErrors.refresh(
+      modStore.getMods()
+        .filter(m => !m.isDead && !m.scenario && m.dir_path)
+        .map(({ package_id, name, dir_path }) => ({ package_id, name, dir_path, active: inGame.has(package_id) }))
+    );
+  }
+
+  /**
+   * Oyunun Scenarios klasörü program dışından değişti (oyunda senaryo kaydedildi, silindi).
+   * Default'a ve ekrandaki listeye yansır; yoksa sonraki KAYDET o senaryoyu oyundan kaldırırdı.
+   */
+  private followGameScenarios(active: string[]): void {
+    const before = this.gameScenarios ?? [];
+    this.gameScenarios = active;
+    const added = active.filter(id => !before.includes(id));
+    const removed = before.filter(id => !active.includes(id));
+    if (added.length + removed.length === 0) return;
+    const follow = (list: string[]) => toModList([...list.filter(id => !removed.includes(id)), ...added]);
+    const profile = profileStore.getActiveProfile();
+    const reload = profileStore.adoptGameList(follow(profileStore.getSavedDefaultMods()));
+    if (profile?.isDefault && reload) modStore.loadWorkspaceFromProfile(profile);
+    else modStore.replaceActiveMods(follow(modStore.getActiveProfileMods()), "game");
+  }
+
+  /** Senaryolar preset'e sonradan dahil oldu: eski preset'ler oyunda duranları kaybetmesin. */
+  private adoptScenariosOnce(): void {
+    const key = "rimui_scenarios_adopted";
+    if (!this.gameScenarios || localStorage.getItem(key)) return;
+    for (const p of profileStore.getProfiles()) {
+      if (p.isDefault || this.gameScenarios.length === 0) continue;
+      profileStore.commitWorkspace(p.id || p.name, { activeMods: [...p.active_mods, ...this.gameScenarios], historyType: "game" });
+    }
+    localStorage.setItem(key, "1");
+  }
+
+  /** 1.2.4'teki "Bozuk modu bul" yarıda kaldıysa oyunun dosyasında yarım liste vardır; aslı geri yazılır. */
+  private async restoreHalfList(): Promise<void> {
+    const key = "rimui_bisect";
+    const raw = localStorage.getItem(key);
+    if (!raw) return;
+    try {
+      const saved = JSON.parse(raw) as { written?: boolean; before?: string[] };
+      if (saved.written && saved.before?.length && !(await this.saveWorkspaceToModsConfig(saved.before))) return;
+    } catch {
+      // Bozuk kayıt: geri yazılacak liste yok.
+    }
+    localStorage.removeItem(key);
+  }
+
   /** Tazelemeler sıraya girer: bekleyen, kendinden önceki değişikliği de görmüş olur. */
   private libraryRefresh: Promise<void> = Promise.resolve();
   private refreshLibraryQuiet(busyEl?: HTMLElement | null): Promise<void> {
@@ -566,8 +637,11 @@ class App {
     if (modStore.isLoading()) return;
     busyEl?.classList.add("spinning");
     try {
-      const mods = await ModService.scanMods(s.rimworld_mods_path, s.db_path);
+      const applied = this.applyCount;
+      const { mods, scenarios } = await this.scanLibrary(s.rimworld_mods_path, s.db_path);
       const res = modStore.syncMods(mods);
+      if (scenarios && !this.applying && applied === this.applyCount) this.followGameScenarios(scenarios);
+      if (res.added + res.updated + res.removed > 0) void this.refreshScenarioContent();
       modStore.setGameVersion(await gameVersion());
       void workshopStatus.load();
       this.gameOrder = null;
@@ -596,7 +670,8 @@ class App {
       modRefStore.addFromPack((JSON.parse(content) as PackPreset).info ?? {});
       await importMods([path], { onAdded: () => this.refreshLibraryQuiet(), onList: () => {}, onPreset: () => {} });
     }
-    return { entries: parseModList(content, extension), groups: parseModListGroups(content) };
+    const scenarios = extension === "rimui" ? (JSON.parse(content) as PackPreset).scenarios ?? [] : [];
+    return { entries: [...parseModList(content, extension), ...scenarios], groups: parseModListGroups(content) };
   }
 
   /** Bırakılan mod listesi dosyasından preset önerir. */
@@ -619,7 +694,7 @@ class App {
   private async offerPreset(pack: PackPreset): Promise<void> {
     modRefStore.addFromPack(pack.info ?? {});
     await this.refreshLibraryQuiet();
-    const mods = toModList(pack.mods);
+    const mods = toModList([...pack.mods, ...(pack.scenarios ?? [])]);
     const missing = mods.filter(id => { const m = modStore.findMod(id); return !m || m.isDead; });
     const lines = [i18n.t("pack_mod_count").replace("{n}", String(mods.length))];
     if (missing.length > 0) lines.push(i18n.t("pack_missing").replace("{n}", String(missing.length)));
@@ -711,33 +786,6 @@ class App {
     Toast.show(i18n.t("toast_deactivated").replace("{n}", String(found.length)), "success");
   }
 
-  private openBisect(): void {
-    const config = () => settingsStore.getSettings().rimworld_config_path;
-    void openBisect({
-      fullList: async () => toModList(await this.resolveGameList()),
-      readGame: async () => {
-        if (config()) return (await ModService.readModsConfig(config())).active_mods;
-        Toast.show(i18n.t("toast_config_path_missing"), "error");
-        throw new Error("config path");
-      },
-      writeGame: async (mods) =>
-        this.saveWorkspaceToModsConfig(mods.some(isCoreModId) ? mods : await ModService.withCore(mods, id => modStore.findMod(id))),
-      canDisable: id => !isDlcModId(id),
-      dependsOn: id => (modStore.findMod(id)?.dependencies ?? []).map(normalizeModId),
-      nameOf: id => modStore.findMod(id)?.name ?? id,
-      play: async () => {
-        const exe = settingsStore.getSettings().rimworld_exe_path;
-        if (!exe) return Toast.show(i18n.t("toast_exe_path_missing"), "error");
-        await ModService.launchGame(exe).catch(err => Toast.show(`${i18n.t("toast_launch_failed")} ${err}`, "error"));
-      },
-      deactivate: id => this.deactivateMods([id]),
-      onChange: () => {
-        this.updateApplyButtonState();
-        this.renderPresets(profileStore.getProfileNames());
-      }
-    });
-  }
-
   /** Aktif modların ad + workshop ID eşlemesini sakla (silinince yeniden indirmek için). */
   private persistActiveRefs(): void {
     if (!this.libraryReady) return;
@@ -761,7 +809,7 @@ class App {
       const id = normalizeModId(rawId);
       if (live.has(id)) continue;
       const ref = modRefStore.get(id);
-      modStore.markModAsDead(id, ref?.name, ref?.workshop_id);
+      modStore.markModAsDead(id, ref?.name, ref?.workshop_id ?? scenarioWorkshopId(id));
     }
   }
 
@@ -787,12 +835,13 @@ class App {
    */
   private adoptGameList(rawMods: string[], keepOnReset: boolean): "same" | "changed" | "reset" {
     // Boş liste yarım yazılmış veya bozuk dosyadır: oyun kendisi olmadan liste yazmaz.
-    if (rawMods.length === 0 || isBisectListInGame()) return "same";
+    if (rawMods.length === 0) return "same";
     this.gameHasCore = rawMods.some(isCoreModId);
-    const next = toModList(rawMods);
     const previous = profileStore.getSavedDefaultMods();
+    // Senaryolar dosyada yazmaz; oyunun kendi klasöründen bilinir.
+    const next = toModList([...rawMods, ...(this.gameScenarios ?? previous.filter(isScenarioId))]);
     if (sameList(previous, next)) return "same";
-    const official = (id: string) => id.startsWith("ludeon.");
+    const official = (id: string) => id.startsWith("ludeon.") || isScenarioId(id);
     const reset = next.every(official) && !previous.every(official);
     profileStore.adoptGameList(next, reset && keepOnReset);
     return reset ? "reset" : "changed";
@@ -875,10 +924,10 @@ class App {
         Toast.show(i18n.t("toast_sorted_fail"), "error");
         return false;
       }
+      if (!(await this.applyScenarios(written))) return false;
       const file = await ModService.withCore(written, id => modStore.findMod(id)).catch(() => [CORE_PACKAGE_ID, ...written]);
       if (!(await this.saveWorkspaceToModsConfig(file))) return false;
       this.gameHasCore = true;
-      markGameListRestored();
       const active = profileStore.getActiveProfile();
       if (active?.isDefault && sameList(active.active_mods || [], written)) profileStore.saveDefault();
       else profileStore.adoptGameList(written);
@@ -887,7 +936,22 @@ class App {
       return true;
     } finally {
       this.applying = false;
+      this.applyCount++;
       this.updateApplyButtonState();
+    }
+  }
+
+  /** Listedeki senaryoları oyunun klasörüne koyar, diğerlerini depoya alır. */
+  private async applyScenarios(list: string[]): Promise<boolean> {
+    const wanted = list.filter(id => isScenarioId(id) && modStore.findMod(id)?.isDead === false);
+    if (wanted.length === 0 && !this.gameScenarios?.length) return true;
+    try {
+      await ScenarioService.apply(wanted);
+      this.gameScenarios = wanted;
+      return true;
+    } catch (err) {
+      Toast.show(`${i18n.t("toast_save_failed")} ${err}`, "error");
+      return false;
     }
   }
 
@@ -1001,7 +1065,7 @@ class App {
 
   /** Oyuna yazılacak liste oyundakinden farklı mı? KAYDET, BAŞLAT ve preset ışıkları buna bakar. */
   private isGamePending(): boolean {
-    if (!this.gameHasCore || isBisectListInGame()) return true;
+    if (!this.gameHasCore) return true;
     const saved = profileStore.getSavedDefaultMods();
     if (!this.isPresetSelected()) return !sameList(modStore.getActiveProfileMods(), saved);
     const key = this.gameOrderKey();
@@ -1973,7 +2037,6 @@ class App {
           const id = item.workshopId
             ?? await ModService.workshopResolve(item.name !== item.id ? "" : item.id, item.name)
               .catch(() => { throw new Error(i18n.t("validate_resolve_failed")); });
-          if ((await approveDownloads([id])).length === 0) throw new Error(i18n.t("guard_skipped"));
           await ModService.downloadMod(id);
           await this.refreshLibraryQuiet();
           const found = modStore.findMod(item.id);
@@ -2194,7 +2257,6 @@ class App {
     document.getElementById("btn-redo")?.addEventListener("click", () => this.handleRedo());
     document.getElementById("btn-sort")?.addEventListener("click", () => this.handleSortMods());
     document.getElementById("btn-update")?.addEventListener("click", () => void windowManager.open("steamcmd", "updates"));
-    document.getElementById("btn-bisect")?.addEventListener("click", () => this.openBisect());
     document.getElementById("btn-validate")?.addEventListener("click", () => this.handleValidateSorting());
     this.updateUndoRedoButtons();
 

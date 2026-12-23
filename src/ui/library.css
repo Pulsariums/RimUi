@@ -409,6 +409,8 @@ select[data-ui-select] { display: none; }
 .export-options { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--color-slate-700); }
 .export-option { padding: 7px 12px; font-size: 12px; color: var(--color-slate-200); }
 .export-option.is-off { opacity: 0.5; cursor: default; }
+.export-option[hidden] { display: none; }
+.export-warnings p { margin: 10px 0 0; font-size: 12px; line-height: 1.5; color: var(--color-rust-light); overflow-wrap: anywhere; }
 .export-size { margin: 12px 0 0; font-size: 12px; color: var(--color-slate-300); }
 
 /* Güncelleme penceresi */
@@ -420,21 +422,30 @@ select[data-ui-select] { display: none; }
 .report-copy { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 6px; padding: 8px 10px; border: 1px solid var(--color-slate-700); border-radius: 8px; background: var(--color-slate-950); }
 .report-copy-info { flex: 1 1 260px; min-width: 0; font-size: 12px; color: var(--color-slate-100); overflow-wrap: anywhere; }
 .report-copy-info small { display: block; margin-top: 2px; font-family: var(--font-mono); font-size: 10px; color: var(--color-slate-500); }
-.report-copy.is-gone { opacity: 0.55; }
 .report-copy-note { margin: 4px 0 0; font-size: 11px; line-height: 1.5; color: var(--color-rust-light); }
-.report-copy-actions, .detail-replace { display: flex; flex-wrap: wrap; gap: 6px; }
-.detail-replace { margin-top: 6px; }
+.report-copy-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 
-/* Bozuk modu bulma */
-.bisect-answers { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
-.bisect-answers:empty { display: none; }
-.bisect-answers .lib-act { flex: 1 1 180px; height: auto; min-height: 36px; justify-content: center; }
 .report-card.is-done { opacity: 0.65; }
 .report-card-done, .report-all-done { margin: 7px 0 0; font-size: 12px; font-weight: 600; color: var(--color-emerald-400); }
 .report-card-actions { margin-top: 8px; }
-.scenario-summary { display: -webkit-box; margin: 4px 0 0; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: 11px; line-height: 1.5; color: var(--color-slate-400); }
-.export-scenarios { max-height: 132px; padding: 8px 12px; overflow-y: auto; border: 1px solid var(--color-slate-700); border-radius: 8px; font-size: 12px; color: var(--color-slate-200); }
-.export-scenarios[hidden] { display: none; }
-.export-scenarios label { display: flex; gap: 10px; align-items: center; margin-top: 6px; cursor: pointer; }
-.export-scenarios span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.industrial-popup .export-scenarios input { flex: none; width: 15px; height: 15px; margin: 0; padding: 0; accent-color: var(--color-rust); }
+.report-card.is-focused { border-color: var(--color-rust-light); }
+.report-since { margin: 7px 0 0; font-size: 12px; line-height: 1.55; color: var(--color-slate-300); overflow-wrap: anywhere; }
+
+.detail-replacement { padding: 0; border: 0; background: none; font-size: 12px; line-height: 1.5; text-align: left; color: var(--color-rust-light); overflow-wrap: anywhere; cursor: pointer; }
+.detail-replacement:hover { text-decoration: underline; }
+.detail-errors p { margin: 0 0 6px; font-size: 12px; line-height: 1.55; color: var(--color-slate-300); }
+.detail-errors strong { color: var(--color-slate-100); }
+.detail-errors[data-level="critical"] strong { color: var(--color-red-400); }
+.detail-errors[data-level="important"] strong { color: var(--color-rust-light); }
+
+/* Kartlarda hata ve şüpheli işareti */
+.mod-error-badge { flex: none; width: 18px; height: 18px; padding: 2px; border: 0; border-radius: 5px; background: none; color: var(--color-rust-light); cursor: pointer; }
+.mod-error-badge[data-level="critical"] { color: var(--color-red-400); }
+.mod-error-badge:hover { background: var(--color-slate-700); }
+.mod-suspect-badge { flex: none; width: 14px; height: 14px; color: var(--color-slate-200); }
+.mod-error-badge[hidden], .mod-suspect-badge[hidden] { display: none; }
+.mod-error-badge svg, .mod-suspect-badge svg { display: block; width: 100%; height: 100%; }
+.suspect-bar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 11px; color: var(--color-slate-300); }
+.suspect-bar[hidden] { display: none; }
+.suspect-bar > span { flex: 1 1 auto; min-width: 0; }
+.suspect-bar small { flex: 1 1 100%; font-size: 11px; line-height: 1.5; color: var(--color-rust-light); }

@@ -93,6 +93,11 @@ pub fn archive() {
     }
 }
 
+/// Saklanan oyunlar, yeniden eskiye.
+pub fn sessions() -> Vec<Report> {
+    archive_dir().map(|d| archived(&d)).unwrap_or_default()
+}
+
 const MODS_ENTRY: &str = "mods.txt";
 
 /// Oyunun o kaydı yazarken kullandığı liste: ayar dosyası kayıttan eskiyse odur.

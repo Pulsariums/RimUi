@@ -4,16 +4,16 @@ import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { confirmDelete } from "../../components/shared/ConfirmModal";
 import { promptGroupName } from "../../components/shared/GroupNameModal";
 import { Toast } from "../../components/shared/Toast";
-import { favorites } from "../../services/favoritesStore";
+import { favorites } from "../../services/markStore";
 import { favoriteStar, LINK_ICON } from "../../ui/sourceIcons";
 import { i18n } from "../../services/i18nService";
 import { formatSize, LibraryService, openModPage, type LibraryItem } from "../../services/libraryService";
 import { gameVersion, needsNewerGame, newestVersion } from "../../services/gameVersion";
 import { isDlcModId } from "../../utils/modId";
-import { fetchWorkshopRecords, isOutdated, isScenario, recordVersions, type WorkshopRecord } from "../../services/workshopRecords";
+import { fetchWorkshopRecords, isOutdated, recordVersions, type WorkshopRecord } from "../../services/workshopRecords";
 import { importMods, setupModDrop, type ImportHandlers } from "../../ui/importMods";
 
-type Filter = "all" | "favorite" | "outdated" | "removed" | "newer" | "scenario" | "duplicate" | "broken" | "workshop" | "local";
+type Filter = "all" | "favorite" | "outdated" | "removed" | "newer" | "duplicate" | "broken" | "workshop" | "local";
 type Sort = "name" | "favorite" | "size" | "newest" | "author";
 
 const FOLDER = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>';
@@ -106,10 +106,6 @@ export class LibraryView {
     this.onData();
   }
 
-  private isScenario(item: LibraryItem): boolean {
-    return item.scenario || isScenario(this.records[item.workshop_id]);
-  }
-
   private isOutdated(item: LibraryItem): boolean {
     return isOutdated(this.records[item.workshop_id], item.modified_ms);
   }
@@ -158,9 +154,8 @@ export class LibraryView {
       outdated: i => this.isOutdated(i),
       removed: i => this.records[i.workshop_id]?.available === false,
       newer: i => needsNewerGame(i.supported_versions, this.game),
-      scenario: i => this.isScenario(i),
       duplicate: i => (copies.get(i.package_id) ?? 0) > 1,
-      broken: i => !!i.problem && !this.isScenario(i),
+      broken: i => !!i.problem,
       workshop: i => !!i.workshop_id,
       local: i => !i.workshop_id
     };
@@ -229,8 +224,7 @@ export class LibraryView {
       badge("badge_newer_game", i18n.t("launch_newer_hint").replace("{game}", this.game));
       name.lastElementChild!.textContent = i18n.t("badge_newer_game").replace("{v}", newestVersion(item.supported_versions));
     }
-    if (this.isScenario(item)) badge("lib_badge_scenario", i18n.t("guard_scenario"));
-    else if (item.problem) badge("lib_badge_broken", item.problem);
+    if (item.problem) badge("lib_badge_broken", item.problem);
     if (isDlcModId(item.package_id)) badge("lib_badge_dlc", i18n.t("lib_badge_dlc_hint"), true);
     const meta = document.createElement("div");
     meta.className = "lib-meta";

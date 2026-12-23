@@ -56,5 +56,19 @@ export function normalizeModIdList(ids: readonly string[]): string[] {
   return out;
 }
 
-/** Çalışma listesi: normalize edilmiş, tekrarsız ve oyunun kendisi hariç. */
-export const toModList = (ids: readonly string[]): string[] => normalizeModIdList(ids).filter((id) => !isCoreModId(id));
+/** Senaryolar listelerde mod gibi durur; kimlikleri oyunun mod listesine asla yazılmaz (`ModService`). */
+const SCENARIO_PREFIX = "rimui.scenario.";
+export const isScenarioId = (id: string): boolean => normalizeModId(id).startsWith(SCENARIO_PREFIX);
+
+/** Atölyeden gelen senaryonun numarası; dosyası olmasa da kimliğinden okunur. */
+export const scenarioWorkshopId = (id: string): string | undefined =>
+  new RegExp(`^${SCENARIO_PREFIX.replace(/\./g, "\\.")}(\\d+)$`).exec(normalizeModId(id))?.[1];
+
+/**
+ * Çalışma listesi: normalize edilmiş, tekrarsız ve oyunun kendisi hariç. Senaryoların yükleme sırası
+ * yoktur; hep sonda ve aynı düzende dururlar ki yerleri fark sayılmasın.
+ */
+export function toModList(ids: readonly string[]): string[] {
+  const list = normalizeModIdList(ids).filter((id) => !isCoreModId(id));
+  return [...list.filter((id) => !isScenarioId(id)), ...list.filter(isScenarioId).sort()];
+}

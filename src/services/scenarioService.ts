@@ -1,47 +1,65 @@
 import { invoke } from "@tauri-apps/api/core";
 import { settingsStore } from "../store/settingsStore";
-import { i18n } from "./i18nService";
+import type { ModMetadata } from "../types";
 
-export interface ScenarioMod {
-  /** 1.0 ve öncesinin senaryolarında boştur; o modlar yalnız Atölye kimliğiyle bilinir. */
-  package_id: string;
-  workshop_id: string;
-  name: string;
-}
-
-export interface Scenario {
+interface Scenario {
+  id: string;
   path: string;
   name: string;
   summary: string;
+  description: string;
   game_version: string;
   workshop_id: string;
   modified_ms: number;
-  mods: ScenarioMod[];
-  /** `false`: Mods klasöründe duruyor, oyun göremez. */
-  placed: boolean;
+  /** Oyunun Scenarios klasöründe mi? */
+  active: boolean;
 }
 
-function paths(): { configPath: string; modsDir: string } {
+/** Senaryonun kullandığı içerikler: sahibi bilinenler `needs`, hiçbir kurulu modda olmayanlar `missing`. */
+export interface ScenarioContent {
+  missing: string[];
+  /** Her içerik için onu tanımlayan modlar; biri yeter. */
+  needs: string[][];
+}
+
+const paths = () => {
   const s = settingsStore.getSettings();
-  if (!s.rimworld_config_path) throw new Error(i18n.t("toast_config_path_missing"));
-  if (!s.rimworld_mods_path) throw new Error(i18n.t("error_mods_path_missing"));
-  return { configPath: s.rimworld_config_path, modsDir: s.rimworld_mods_path };
-}
-
-/** Oyun senaryoları Mods'tan değil, kayıtların yanındaki Scenarios klasöründen okur. */
-export const ScenarioService = {
-  list: async () => invoke<Scenario[]>("scenario_list", paths()),
-  /** Mods klasöründeki senaryoyu yerine taşır; `source` klasör yolu ya da yeni inen modun kimliğidir. Senaryo değilse `null`. */
-  place: async (source: string) => invoke<string | null>("scenario_place", { ...paths(), source }),
-  remove: async (path: string) => invoke<void>("scenario_delete", { configPath: paths().configPath, path })
+  return { configPath: s.rimworld_config_path || "", modsDir: s.rimworld_mods_path || "" };
 };
 
-/** İnen öğe senaryoysa oyunun okuduğu klasöre taşır. */
-export async function placeIfScenario(modId: string): Promise<string | null> {
-  try {
-    return await ScenarioService.place(modId);
-  } catch (err) {
-    console.warn("Senaryo taşınamadı:", modId, err);
-    return null;
-  }
-}
+const toMod = (s: Scenario): ModMetadata => ({
+  package_id: s.id,
+  name: s.name,
+  author: "",
+  version: "",
+  description: [s.summary, s.description].filter(Boolean).join("\n\n"),
+  url: "",
+  preview_path: "",
+  supported_versions: [],
+  dependencies: [],
+  load_before: [],
+  load_after: [],
+  dir_path: s.path,
+  workshop_id: s.workshop_id || undefined,
+  mtime: s.modified_ms,
+  scenario: { gameVersion: s.game_version, missing: [] }
+});
+
+/** Oyunun kayıtlarının yanındaki `Scenarios` klasörü ve pasif senaryoların deposu. */
+export const ScenarioService = {
+  /** Listelerde mod gibi duran senaryolar ve oyunda görünenlerin kimlikleri. */
+  async list(): Promise<{ mods: ModMetadata[]; active: string[] }> {
+    if (!paths().configPath) return { mods: [], active: [] };
+    const all = (await invoke<Scenario[]>("scenario_list", paths())) ?? [];
+    return { mods: all.map(toMod), active: all.filter(s => s.active).map(s => s.id) };
+  },
+  /** Oyunda yalnız bu senaryolar kalır; diğerleri depoya döner. */
+  apply: (ids: string[]) => invoke<void>("scenario_apply", { configPath: paths().configPath, ids }),
+  /** Bütün modlar okunduğu için ilk seferde sürer; sonuç saklanır. */
+  content: () => invoke<Record<string, ScenarioContent>>("scenario_content", paths()),
+  /** Çöp kutusuna taşır; taşınamayanları (yol, neden) olarak döndürür. */
+  remove: (files: string[]) => invoke<[string, string][]>("scenario_delete", { configPath: paths().configPath, paths: files }),
+  /** Dosyaları dışa aktarılan listenin yanına koyar. */
+  copyBeside: (files: string[], beside: string) => invoke<void>("scenario_copy", { configPath: paths().configPath, paths: files, beside })
+};
+

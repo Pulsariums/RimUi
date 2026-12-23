@@ -18,14 +18,14 @@ export interface LibraryItem {
   /** Klasör adından veya PublishedFileId.txt dosyasından; Atölye modu değilse boş. */
   workshop_id: string;
   problem: string;
-  /** Mod değil, Mods klasöründe kalmış senaryo. */
-  scenario: boolean;
 }
 
 export interface PackPreset {
   name: string;
   mods: string[];
   groups: ModListGroup[];
+  /** Senaryo kimlikleri; ayrı durur ki eski RimUI onları oyunun mod listesine yazmasın. */
+  scenarios?: string[];
   description?: string;
   game_version?: string;
   /** Paket kimliği → ad ve Atölye kimliği. */
@@ -35,7 +35,7 @@ export interface PackPreset {
 export interface ImportResult {
   source: string;
   name: string;
-  status: "added" | "exists" | "list" | "scenario" | "not_a_mod" | "unsupported" | "failed";
+  status: "added" | "exists" | "list" | "scenario" | "same" | "not_a_mod" | "unsupported" | "failed";
   message: string;
 }
 

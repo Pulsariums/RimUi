@@ -24,6 +24,8 @@ export interface ModMetadata {
   isDlc?: boolean;      // Bu mod bir DLC mi? (ludeon.royalty, ludeon.biotech vs.)
   isExternal?: boolean;  // Harici kaynaktan mı geldi? (FAZ 4 için)
   isDead?: boolean;      // Fiziksel klasörü yok, silinmiş mod
+  /** Senaryoysa: yapıldığı oyun sürümü ve hiçbir kurulu modda bulunmayan içerikleri. */
+  scenario?: { gameVersion: string; missing: string[] };
 }
 
 export interface ModsConfig {

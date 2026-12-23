@@ -26,8 +26,6 @@ pub struct LibraryItem {
     pub modified_ms: u64,
     pub workshop_id: String,
     pub problem: String,
-    /// Mod değil, yanlış yerde duran senaryo dosyası.
-    pub scenario: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -36,6 +34,9 @@ pub struct PackPreset {
     pub mods: Vec<String>,
     #[serde(default)]
     pub groups: Vec<PackGroup>,
+    /// Senaryo kimlikleri. `mods` içinde olsalardı eski RimUI onları oyunun listesine yazardı.
+    #[serde(default)]
+    pub scenarios: Vec<String>,
     #[serde(default)]
     pub description: String,
     #[serde(default)]
@@ -66,8 +67,10 @@ pub enum ImportStatus {
     Exists,
     /// Mod değil, mod listesi dosyası.
     List,
-    /// Senaryo; oyunun Scenarios klasörüne kopyalandı.
+    /// Senaryo; pasif olarak kütüphaneye eklendi.
     Scenario,
+    /// Birebir aynısı zaten var; yapılacak iş yoktur.
+    Same,
     NotAMod,
     Unsupported,
     Failed,
@@ -142,7 +145,6 @@ fn describe(path: &Path) -> LibraryItem {
         modified_ms: modified_ms(path),
         workshop_id: workshop_id_of(path),
         problem: String::new(),
-        scenario: !crate::scenarios::files_in(path, 0).is_empty(),
     };
     match about_file(path).ok_or_else(|| "About.xml yok".to_string()).and_then(parse_about_xml) {
         Ok(m) => {
@@ -308,9 +310,14 @@ pub fn import(
     config_path: &str,
     discard: &dyn Fn(&Path) -> Result<(), String>,
 ) -> Result<ImportReport, String> {
-    let place_scenario = |file: &Path| match crate::scenarios::folder(config_path).and_then(|f| crate::scenarios::place(file, &f, discard)) {
-        Ok(name) => (name, ImportStatus::Scenario, String::new()),
-        Err(e) => (folder_name(file), ImportStatus::Failed, e),
+    let place_scenario = |file: &Path| {
+        use crate::scenarios::{add, folders, Added};
+        match folders(config_path).and_then(|f| add(file, &f, replace, discard)) {
+            Ok((Added::New, name)) => (name, ImportStatus::Scenario, String::new()),
+            Ok((Added::Exists, name)) => (name, ImportStatus::Exists, String::new()),
+            Ok((Added::Same, name)) => (name, ImportStatus::Same, String::new()),
+            Err(e) => (folder_name(file), ImportStatus::Failed, e),
+        }
     };
     let mut installed: HashMap<String, Vec<PathBuf>> = HashMap::new();
     for item in list(mods_dir)?.into_iter().filter(|i| !i.package_id.is_empty()) {
@@ -518,7 +525,7 @@ pub async fn library_export(
         let scenarios = if scenarios.is_empty() {
             Vec::new()
         } else {
-            let dir = crate::scenarios::folder(&config_path)?;
+            let dir = crate::scenarios::folders(&config_path)?;
             scenarios.iter().map(|p| crate::scenarios::owned_file(&dir, p)).collect::<Result<Vec<_>, _>>()?
         };
         let mut last = 0;

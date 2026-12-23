@@ -1,8 +1,8 @@
-import { favorites } from "../../services/favoritesStore";
+import { favorites } from "../../services/markStore";
 import { deleteMods } from "./deleteMods";
 import { confirmDelete } from "../shared/ConfirmModal";
 import { modStore, profileStore, settingsStore } from "../../store";
-import type { DropPlace } from "../../store/modStore";
+import { SCENARIO_GROUP, type DropPlace } from "../../store/modStore";
 import type { ShelfSort, ShelfSource } from "../../store";
 import { ModItem, closeCardMenu } from "./ModItem";
 import { ModDetailPanel } from "./ModDetailPanel";
@@ -1156,7 +1156,7 @@ export class ModList {
         const members = group.modIds.map(normalizeModId).filter(id => modToGroup.get(id) === group && at.has(id));
         const places = members.map(id => at.get(id)!);
         const first = Math.min(...places);
-        if (members.length < 2 || Math.max(...places) - first !== members.length - 1) continue;
+        if ((members.length < 2 && group.id !== SCENARIO_GROUP) || Math.max(...places) - first !== members.length - 1) continue;
         starts.set(first, group);
         members.forEach(id => runs.set(id, group));
       }
@@ -1335,18 +1335,6 @@ export class ModList {
     el.classList.toggle('hover:border-rust', isActive);
     el.classList.toggle('border-slate-700', !isActive);
     el.classList.toggle('hover:border-slate-600', !isActive);
-
-    const badge = el.querySelector('.mod-status-badge') as HTMLElement | null;
-    if (badge) {
-      badge.textContent = isActive ? i18n.t('badge_active') : i18n.t('badge_inactive');
-      badge.setAttribute('data-i18n', isActive ? 'badge_active' : 'badge_inactive');
-      badge.classList.toggle('bg-rust', isActive);
-      badge.classList.toggle('text-white', isActive);
-      badge.classList.toggle('border-rust', isActive);
-      badge.classList.toggle('bg-slate-700', !isActive);
-      badge.classList.toggle('text-slate-300', !isActive);
-      badge.classList.toggle('border-slate-600', !isActive);
-    }
   }
 
   // ============================================================

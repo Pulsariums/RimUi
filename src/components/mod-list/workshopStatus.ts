@@ -3,7 +3,7 @@ import { fetchWorkshopRecords, installedTime, isOutdated, type WorkshopRecord } 
 import { modStore } from "../../store";
 import type { ModMetadata } from "../../types";
 import { downloadMod } from "../../ui/downloadMod";
-import { findReplacements, replaceMod, type Replacement } from "../../ui/replaceMod";
+import { findReplacements, type Replacement } from "../../services/replacements";
 
 /** Ana pencerenin Atölye bilgisi: hangi modun yenisi var, hangisi şu an iniyor. */
 class WorkshopStatus {
@@ -52,19 +52,6 @@ class WorkshopStatus {
   /** Yazarı bırakmış, yerini başka mod almışsa o mod. */
   public replacement(mod: ModMetadata): Replacement | undefined {
     return mod.workshop_id ? this.replacements[mod.workshop_id] : undefined;
-  }
-
-  public async replace(mod: ModMetadata): Promise<void> {
-    const next = this.replacement(mod);
-    if (!next || !mod.dir_path || this.working.has(mod.package_id)) return;
-    this.working.add(mod.package_id);
-    this.notify();
-    try {
-      await replaceMod({ name: mod.name, package_id: mod.package_id, path: mod.dir_path }, next);
-    } finally {
-      this.working.delete(mod.package_id);
-      this.notify();
-    }
   }
 
   public isWorking(mod: ModMetadata): boolean {

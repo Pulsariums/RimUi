@@ -9,12 +9,26 @@ import { ScenarioService } from "../services/scenarioService";
 import { ModService } from "../services/modService";
 import { modStore } from "../store";
 import type { ModMetadata, ModProfile, ModsConfig } from "../types";
+import { isScenarioId, normalizeModId } from "../utils/modId";
 
 const FORMATS: ExportFormat[] = ["rimui", "rml", "modsconfig", "txt"];
 const EXTENSION: Record<ExportFormat, string> = { rimui: "rimui", rml: "rml", modsconfig: "xml", txt: "txt" };
 
+/** Senaryoların kullandığı ama listede olmayan modlar ve hiçbir modda bulunmayan içerikler. */
+function scenarioProblems(scenarios: ModMetadata[], ids: string[], find: (id: string) => ModMetadata | undefined): string[] {
+  const listed = new Set(ids.map(normalizeModId));
+  return scenarios.flatMap(s => {
+    const absent = s.dependencies.filter(d => ![d, ...(s.dependency_alternatives?.[d] ?? [])].some(o => listed.has(o)));
+    const unknown = s.scenario?.missing ?? [];
+    return [
+      ...(absent.length > 0 ? [i18n.t("export_scenario_needs").replace("{name}", s.name).replace("{mods}", absent.map(d => find(d)?.name ?? d).join(", "))] : []),
+      ...(unknown.length > 0 ? [i18n.t("export_scenario_unknown").replace("{name}", s.name).replace("{names}", unknown.join(", "))] : [])
+    ];
+  });
+}
+
 /**
- * Preset'i dışa aktarır. Grupları ve mod dosyalarını yalnız RimUI biçimi taşır; diğer biçimler
+ * Preset'i dışa aktarır. Grupları, senaryoları ve mod dosyalarını yalnız RimUI biçimi taşır; diğer biçimler
  * oyunun ve diğer yöneticilerin okuduğu düz listelerdir, bu yüzden o seçenekler onlarda kapalıdır.
  * `gameOrder` oyunun kendisi dahil yazılacak sırayı verir.
  */
@@ -23,8 +37,9 @@ export async function showExportDialog(profile: ModProfile, gameOrder: () => Pro
   const ids = profile.active_mods;
   const mods = ids.map(find).filter((m): m is ModMetadata => !!m);
   // DLC'ler satın alınır, paketlenmez; yüklü olmayan modun da dosyası yoktur.
-  const packable = mods.filter(m => !m.isDlc && !m.isDead && m.dir_path);
+  const packable = mods.filter(m => !m.isDlc && !m.isDead && !m.scenario && m.dir_path);
   const unpackable = ids.filter(id => { const m = find(id); return !m || m.isDead; }).length;
+  const scenarios = mods.filter(m => m.scenario && !m.isDead);
   const groups = packGroups(profile.groups);
   let order: string[] = [];
   let modBytes: number | null = null;
@@ -40,8 +55,9 @@ export async function showExportDialog(profile: ModProfile, gameOrder: () => Pro
       <div class="export-options">
         <label class="export-option"><input type="checkbox" id="export-groups" /><span></span></label>
         <label class="export-option"><input type="checkbox" id="export-mods" /><span></span></label>
-        <div class="export-scenarios" hidden></div>
+        <label class="export-option" hidden><input type="checkbox" id="export-scenarios" checked /><span></span></label>
       </div>
+      <div class="export-warnings"></div>
       <p class="export-size"></p>
       <div class="industrial-popup-actions">
         <button type="button" class="btn-cancel"></button>
@@ -51,8 +67,7 @@ export async function showExportDialog(profile: ModProfile, gameOrder: () => Pro
   const $ = <T extends HTMLElement>(s: string) => overlay.querySelector(s) as T;
   const withGroups = $<HTMLInputElement>("#export-groups");
   const withMods = $<HTMLInputElement>("#export-mods");
-  const scenarioBox = $(".export-scenarios");
-  const scenarios = () => [...scenarioBox.querySelectorAll<HTMLInputElement>("input:checked")].map(i => i.value);
+  const besides = $<HTMLInputElement>("#export-scenarios");
   const size = $(".export-size");
   const cancel = $<HTMLButtonElement>(".btn-cancel");
   const confirm = $<HTMLButtonElement>(".btn-confirm");
@@ -88,7 +103,8 @@ export async function showExportDialog(profile: ModProfile, gameOrder: () => Pro
     name: profile.name,
     description: profile.description ?? "",
     game_version: config?.version ?? "",
-    mods: ids,
+    mods: ids.filter(id => !isScenarioId(id)),
+    scenarios: ids.filter(isScenarioId),
     groups: withGroups.checked ? groups : [],
     // Alan kişide olmayan mod, adı ve Atölye bağlantısıyla görünür; oradan indirilebilir.
     info: Object.fromEntries(mods.map(m => [m.package_id, { name: m.name, workshop_id: m.workshop_id ?? "" }]))
@@ -106,8 +122,9 @@ export async function showExportDialog(profile: ModProfile, gameOrder: () => Pro
     };
     option(withGroups, i18n.t("export_with_groups").replace("{n}", String(groups.length)), groups.length > 0);
     option(withMods, i18n.t("export_with_mods").replace("{n}", String(packable.length)).replace("{size}", modBytes === null ? "…" : formatSize(modBytes)), packable.length > 0);
-    scenarioBox.hidden = !own || scenarioBox.childElementCount === 0;
-    scenarioBox.querySelectorAll("input").forEach(i => { i.disabled = busy; });
+    // RimUI paketi senaryoları kendisi taşır; diğer biçimlere sığmazlar.
+    besides.closest("label")!.hidden = own || scenarios.length === 0;
+    besides.disabled = busy;
     radios.forEach(r => { r.querySelector("input")!.disabled = busy; });
     confirm.disabled = busy || order.length === 0;
 
@@ -140,8 +157,12 @@ export async function showExportDialog(profile: ModProfile, gameOrder: () => Pro
     render();
     const stop = await listen<number>("library-export-progress", (e) => { confirm.textContent = `%${e.payload}`; });
     try {
-      if (format === "rimui") await LibraryService.export(withMods.checked ? packable.map(m => m.dir_path) : [], target, pack(), scenarios());
-      else await ModService.exportTextFile(target, text());
+      const files = scenarios.map(m => m.dir_path);
+      if (format === "rimui") await LibraryService.export(withMods.checked ? packable.map(m => m.dir_path) : [], target, pack(), files);
+      else {
+        await ModService.exportTextFile(target, text());
+        if (besides.checked && files.length > 0) await ScenarioService.copyBeside(files, target);
+      }
       close();
       Toast.show(i18n.t("toast_preset_exported").replace("{name}", profile.name), "success");
       void revealItemInDir(target).catch(() => {});
@@ -155,27 +176,17 @@ export async function showExportDialog(profile: ModProfile, gameOrder: () => Pro
     }
   });
 
+  besides.closest("label")!.querySelector("span")!.textContent = i18n.t("export_scenarios_beside").replace("{n}", String(scenarios.length));
+  $(".export-warnings").append(...scenarioProblems(scenarios, ids, find).map(line => {
+    const p = document.createElement("p");
+    p.textContent = line;
+    return p;
+  }));
+
   render();
   document.body.append(overlay);
   confirm.focus();
   void gameOrder().then(o => { order = o; render(); }, err => Toast.show(String(err), "error"));
-  void ScenarioService.list().then(all => {
-    const placed = all.filter(s => s.placed);
-    if (placed.length === 0) return;
-    const head = document.createElement("strong");
-    head.textContent = i18n.t("export_scenarios");
-    scenarioBox.append(head, ...placed.map(s => {
-      const row = document.createElement("label");
-      const input = document.createElement("input");
-      input.type = "checkbox";
-      input.value = s.path;
-      const name = document.createElement("span");
-      name.textContent = s.name;
-      row.append(input, name);
-      return row;
-    }));
-    render();
-  }, () => {});
   void LibraryService.sizes(packable.map(m => m.dir_path)).then(s => {
     modBytes = Object.values(s).reduce((a, b) => a + b, 0);
     render();

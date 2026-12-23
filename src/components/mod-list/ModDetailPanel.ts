@@ -1,6 +1,9 @@
 import { formatDate, workshopUrl } from "../../services/workshopRecords";
+import { gameErrors, type ModError } from "../../services/gameErrors";
+import { needsNewerGame } from "../../services/gameVersion";
 import { openModPage } from "../../services/libraryService";
-import type { Replacement } from "../../ui/replaceMod";
+import type { Replacement } from "../../services/replacements";
+import { windowManager } from "../../services/windowManager";
 import { UPDATE_ICON } from "../../ui/sourceIcons";
 import { workshopStatus } from "./workshopStatus";
 import { convertFileSrc } from "@tauri-apps/api/core";
@@ -28,6 +31,8 @@ export class ModDetailPanel {
     workshopStatus.subscribe(() => {
       if (this.currentMod) this.showMod(modStore.findMod(this.currentMod.package_id) ?? this.currentMod);
     });
+
+    gameErrors.subscribe(() => this.refresh());
 
     // Store değişikliklerini dinle -> eğer bir mod seçiliyse paneli güncelle
     modStore.subscribeActiveMods(() => {
@@ -123,11 +128,14 @@ export class ModDetailPanel {
     const body = document.createElement("div");
     body.className = "detail-body p-3 space-y-3 flex-1 min-h-0";
 
+    const error = gameErrors.of(mod);
+    if (error) body.appendChild(this.createErrorSection(mod, error));
+
     // Yazar
     const authorSection = this.createSection("detail_author");
     authorSection.value.className = "text-slate-300 text-sm";
     authorSection.value.textContent = mod.author || i18n.t("detail_unknown");
-    body.appendChild(authorSection.section);
+    if (!mod.scenario) body.appendChild(authorSection.section);
 
     // Açıklama
     const descriptionSection = this.createSection("detail_description");
@@ -140,15 +148,17 @@ export class ModDetailPanel {
     }
     body.appendChild(descriptionSection.section);
 
+    if (mod.scenario) this.addScenarioSections(body, mod.scenario);
+
     // Package ID
     const packageSection = this.createSection("detail_package_id");
     packageSection.value.className = "font-mono text-[11px] text-slate-400 break-all select-all";
     packageSection.value.textContent = mod.package_id;
-    body.appendChild(packageSection.section);
+    if (!mod.scenario) body.appendChild(packageSection.section);
 
     if (mod.workshop_id) body.appendChild(this.createWorkshopSection(mod, mod.workshop_id));
     const replacement = workshopStatus.replacement(mod);
-    if (replacement) body.appendChild(this.createReplacementSection(mod, replacement));
+    if (replacement) body.appendChild(this.createReplacementSection(replacement));
 
     // Desteklenen sürümler
     const supportedSection = this.createSection("detail_supported");
@@ -163,7 +173,14 @@ export class ModDetailPanel {
     } else {
       supportedSection.value.textContent = i18n.t("detail_no_info");
     }
-    body.appendChild(supportedSection.section);
+    const game = modStore.getGameVersion();
+    if (!mod.isDlc && needsNewerGame(supportedVersions, game)) {
+      const note = document.createElement("p");
+      note.className = "text-xs text-slate-400";
+      note.textContent = i18n.t("launch_newer_hint").replace("{game}", game);
+      supportedSection.value.appendChild(note);
+    }
+    if (!mod.scenario) body.appendChild(supportedSection.section);
 
     // Bağımlılıklar
     const dependenciesSection = this.createSection("detail_dependencies");
@@ -288,27 +305,59 @@ export class ModDetailPanel {
     return section;
   }
 
-  private createReplacementSection(mod: ModMetadata, next: Replacement): HTMLElement {
+  /** "Yazarı bırakmış, devamı: X"; tıklayınca devamının Atölye sayfası açılır. */
+  private createReplacementSection(next: Replacement): HTMLElement {
     const { section, value } = this.createSection("detail_replacement");
-    value.className = "text-slate-300 text-xs leading-relaxed";
-    const text = document.createElement("div");
-    text.textContent = i18n.t("replace_by").replace("{name}", next.name).replace("{author}", next.author);
-    const actions = document.createElement("div");
-    actions.className = "detail-replace";
-    const button = (label: string, run: () => void) => {
-      const b = document.createElement("button");
-      b.type = "button";
-      b.className = "lib-act";
-      b.textContent = i18n.t(label);
-      b.addEventListener("click", run);
-      actions.append(b);
-      return b;
-    };
-    const working = workshopStatus.isWorking(mod);
-    button(working ? "validate_downloading" : "replace_action", () => void workshopStatus.replace(mod)).disabled = working;
-    button("detail_workshop_open", () => void openModPage("", next.id));
-    value.append(text, actions);
+    const link = document.createElement("button");
+    link.type = "button";
+    link.className = "detail-replacement";
+    link.textContent = i18n.t("replace_by").replace("{name}", next.name).replace("{author}", next.author);
+    link.title = i18n.t("open_mod_page");
+    link.addEventListener("click", () => void openModPage("", next.id));
+    value.append(link);
     return section;
+  }
+
+  private createErrorSection(mod: ModMetadata, error: ModError): HTMLElement {
+    const { section, value } = this.createSection("detail_errors");
+    value.className = "detail-errors";
+    value.dataset.level = error.level;
+    for (const kind of error.kinds) {
+      const line = document.createElement("p");
+      const name = document.createElement("strong");
+      name.textContent = `${i18n.t(`issue_${kind}`)}. `;
+      line.append(name, i18n.t(`issue_${kind}_help`));
+      value.append(line);
+    }
+    const show = document.createElement("button");
+    show.type = "button";
+    show.className = "lib-act";
+    show.textContent = i18n.t("detail_errors_open");
+    show.addEventListener("click", () => void windowManager.open("settings", `reports:${mod.package_id}`));
+    value.append(show);
+    return section;
+  }
+
+  /** Senaryonun yapıldığı sürüm bilgidir; eksik içerik ise oyunda o parçanın gelmeyeceğini söyler. */
+  private addScenarioSections(body: HTMLElement, scenario: NonNullable<ModMetadata["scenario"]>): void {
+    if (scenario.missing.length > 0) {
+      const { section, value } = this.createSection("scenario_missing_title");
+      value.className = "text-slate-300 text-xs leading-relaxed";
+      const names = document.createElement("p");
+      names.className = "font-mono text-[11px] text-rust-light break-words select-all";
+      names.textContent = scenario.missing.join(", ");
+      const help = document.createElement("p");
+      help.className = "mt-1 text-slate-400";
+      help.textContent = i18n.t("scenario_missing_help");
+      value.append(names, help);
+      body.append(section);
+    }
+    if (scenario.gameVersion) {
+      const { section, value } = this.createSection("scenario_version");
+      value.className = "text-slate-300 text-sm";
+      value.textContent = scenario.gameVersion.split(".").slice(0, 2).join(".");
+      body.append(section);
+    }
   }
 
   /** Bu moda bağımlı modları listeler; satıra tıklayınca o modun detayı açılır. */

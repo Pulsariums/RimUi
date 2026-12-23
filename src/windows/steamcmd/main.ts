@@ -2,10 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { openModPage, type LibraryItem } from "../../services/libraryService";
 import { formatDate, installedTime } from "../../services/workshopRecords";
 import { LINK_ICON } from "../../ui/sourceIcons";
-import { approveDownloads } from "../../ui/downloadGuard";
 import { LibraryView } from "./library";
-import { ScenarioView } from "./scenarios";
-import { placeIfScenario } from "../../services/scenarioService";
 import "../../styles.css";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { listen, emit } from "@tauri-apps/api/event";
@@ -37,8 +34,6 @@ interface DownloadRunSummary {
 }
 
 interface DownloadManagerHooks {
-  /** Çalışmayacak indirmeleri sorar; kalan kimlikleri döndürür. */
-  approve: (ids: string[]) => Promise<string[]>;
   /** Tek bir modu indirir. Abort edilirse sonuç yok sayılır. */
   download(id: string, signal: AbortSignal): Promise<void>;
   /** Kuyruk/durum rozetlerini yeniden çizer. */
@@ -148,15 +143,6 @@ class DownloadManager {
     this.running = true;
     this.hooks.onChange();
     const summary: DownloadRunSummary = { success: 0, error: 0, cancelled: 0, failed: [] };
-    const targets = await this.hooks.approve(requested);
-    for (const id of requested.filter(id => !targets.includes(id))) {
-      const item = this.queue.get(id);
-      if (!item) continue;
-      Object.assign(item, { status: "cancelled", error: i18n.t("guard_skipped") });
-      summary.cancelled++;
-      summary.failed.push(item);
-    }
-
     const limit = this.effectiveConcurrency();
     let methodAborted = false;
     let aborted = false;
@@ -164,8 +150,8 @@ class DownloadManager {
 
     // Sıradaki canlı satırı verir; tamamlanmışları atlar, bekleyen iptalleri işaretler.
     const nextId = (): string | null => {
-      while (cursor < targets.length) {
-        const id = targets[cursor++];
+      while (cursor < requested.length) {
+        const id = requested[cursor++];
         const item = this.queue.get(id);
         if (!item) continue;
         if (item.status === "done") continue;
@@ -241,7 +227,7 @@ class DownloadManager {
       }
     };
 
-    const workerCount = Math.min(limit, targets.length);
+    const workerCount = Math.min(limit, requested.length);
     await Promise.all(Array.from({ length: workerCount }, () => worker()));
 
     this.running = false;
@@ -295,7 +281,6 @@ class DownloadManager {
 
 class SteamCmdApp {
   private readonly library = new LibraryView(() => this.renderUpdates(), (items) => void this.update(items));
-  private readonly scenarios = new ScenarioView(this.library.handlers);
   private results: WorkshopItem[] = [];
   private downloads: DownloadManager;
   private searching = false;
@@ -320,7 +305,6 @@ class SteamCmdApp {
 
   constructor() {
     this.downloads = new DownloadManager({
-      approve: approveDownloads,
       download: (id, signal) => this.downloadWithMethod(id, signal),
       onChange: () => {
         this.renderQueue();
@@ -412,7 +396,6 @@ class SteamCmdApp {
     if (tab === "browse") this.ensureBrowseLoaded();
     if (tab === "installed") void this.library.load();
     if (tab === "updates") void this.library.load();
-    if (tab === "scenarios") void this.scenarios.load();
     if (tab === "queue") {
       this.renderQueue();
       this.updateRunControls();
@@ -612,8 +595,6 @@ class SteamCmdApp {
       // Otomatik kurulduysa yeni yolu kalıcı yap
       void this.syncSteamcmdPath();
     }
-    const scenario = await placeIfScenario(modId);
-    if (scenario) Toast.show(i18n.t("scenario_placed").replace("{name}", scenario), "success");
   }
 
   /**

@@ -32,7 +32,6 @@
       <!-- Sekme Çubuğu -->
       <div id="scmd-tabs" class="flex items-center gap-1 px-3 py-1.5 border-b border-slate-900 bg-slate-950 shrink-0">
         <button class="scmd-tab active" data-tab="installed" data-i18n="scmd_tab_installed">KÜTÜPHANE</button>
-        <button class="scmd-tab" data-tab="scenarios" data-i18n="scmd_tab_scenarios">SENARYOLAR</button>
         <button class="scmd-tab" data-tab="browse" data-i18n="scmd_tab_browse">KEŞFET</button>
         <button class="scmd-tab" data-tab="queue"><span data-i18n="scmd_tab_queue">KUYRUK</span> <span id="queue-badge" class="scmd-badge">0</span></button>
         <button class="scmd-tab" data-tab="updates"><span data-i18n="scmd_tab_updates">GÜNCELLEMELER</span> <span id="updates-badge" class="scmd-badge" hidden>0</span></button>
@@ -111,16 +110,6 @@
           <div id="updates-list" class="lib-list"></div>
         </div>
 
-        <div id="tab-scenarios" class="scmd-panel hidden">
-          <div class="lib-bar">
-            <input id="scenario-search" type="search" class="lib-search" data-i18n="scenario_search" autocomplete="off" />
-            <button id="scenario-add" type="button" class="lib-act" data-i18n="scenario_add">DOSYADAN EKLE</button>
-            <button id="scenario-place-all" type="button" class="lib-act is-primary" data-i18n="scenario_place_all" hidden>HEPSİNİ TAŞI</button>
-            <span id="scenario-count" class="lib-count"></span>
-          </div>
-          <div id="scenario-list" class="lib-list"></div>
-        </div>
-
         <div id="tab-installed" class="scmd-panel">
           <div class="lib-bar">
             <input id="lib-search" type="search" class="lib-search" data-i18n="updates_search_placeholder" autocomplete="off" />
@@ -131,7 +120,6 @@
               <option value="removed" data-i18n="lib_filter_removed">Atölyeden kalkanlar</option>
               <option value="duplicate" data-i18n="lib_filter_duplicate">Kopyalar</option>
               <option value="newer" data-i18n="lib_filter_newer">Oyundan yeni olanlar</option>
-              <option value="scenario" data-i18n="lib_filter_scenario">Senaryolar</option>
               <option value="broken" data-i18n="lib_filter_broken">Bozuk</option>
               <option value="workshop" data-i18n="lib_filter_workshop">Atölye</option>
               <option value="local" data-i18n="lib_filter_local">Yerel</option>

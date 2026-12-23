@@ -72,6 +72,8 @@ type ProbeResult<T> = { ok: true; data: T } | { ok: false; error: string };
 class SettingsApp {
   private history: HistoryInfo | null = null;
   private activeTab = "";
+  /** Hatalar sekmesi bu modun son oyundaki kartıyla açılır. */
+  private focusedMod = "";
   private draft: DraftSettings;
   private base: DraftSettings;
   private fieldErrors: Record<string, string> = {};
@@ -514,7 +516,8 @@ class SettingsApp {
         break;
 
       case "reports":
-        void renderReports(content);
+        void renderReports(content, this.focusedMod);
+        this.focusedMod = "";
         break;
 
       case "about":
@@ -1005,6 +1008,16 @@ class SettingsApp {
       const field = event.payload?.field;
       if (!field || field === "rimworld_exe_path") void this.focusExeField();
     }).catch(() => {});
+    const openReport = (tab: string) => {
+      if (!tab.startsWith("reports:")) return false;
+      this.focusedMod = tab.slice("reports:".length);
+      this.showTab("reports");
+      return true;
+    };
+    void listen<{ label: string; tab: string }>("open-tab", ({ payload }) => {
+      if (payload.label === "settings") openReport(payload.tab);
+    }).catch(() => {});
+    if (openReport(decodeURIComponent(location.hash.slice(1)))) return;
     const hash = location.hash.toLowerCase();
     if (hash.includes("exe") || hash.includes("paths")) void this.focusExeField();
   }
