@@ -251,4 +251,14 @@ export class ModService {
   static async launchGame(exePath: string): Promise<void> {
     return safeInvoke<void>("launch_game", { path: exePath });
   }
+
+  /** Oyun güncellenince açılış dosyası değiştiyse yenisini, yoksa verileni döndürür. */
+  static async currentGameExe(path: string): Promise<string> {
+    return invoke<string>("current_game_exe", { path });
+  }
+
+  /** Kurulu oyunun tam sürümü ("1.7.5028 rev893"); okunamazsa `null`. */
+  static async installedVersion(modsDir: string): Promise<string | null> {
+    return invoke<string | null>("installed_game_version", { modsDir }).catch(() => null);
+  }
 }

@@ -604,7 +604,10 @@ body {
 /* Oyuna yazılmamış değişiklik var. */
 #btn-save-main:not(:disabled) { border-color: var(--color-rust-light); color: var(--color-rust-light); }
 .cmd-btn-primary { background: var(--color-rust); border-color: var(--color-rust); color: #fff; }
-.cmd-btn-primary:hover { background: color-mix(in srgb, var(--color-rust) 86%, #000); color: #fff; }
+.cmd-btn-primary.is-starting:disabled { background: var(--color-rust); border-color: var(--color-rust); color: #fff; cursor: progress; }
+.is-starting svg { animation: starting 1s ease-in-out infinite alternate; }
+@keyframes starting { to { opacity: .3; } }
+.cmd-btn-primary:hover:not(:disabled) { background: color-mix(in srgb, var(--color-rust) 86%, #000); color: #fff; }
 
 /* İkisi her dilde aynı genişliktedir: geniş olan ölçüyü belirler. */
 .cmd-pair { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 8px; }

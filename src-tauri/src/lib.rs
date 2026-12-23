@@ -1,6 +1,7 @@
 mod child_env;
 pub mod data_store;
 pub mod mod_engine;
+mod game;
 mod library;
 mod scenarios;
 mod net;
@@ -269,33 +270,6 @@ async fn save_mods_config(path: String, config: ModsConfig) -> Result<(), String
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 #[tauri::command]
-async fn launch_game(path: String) -> Result<(), String> {
-    tokio::task::spawn_blocking(move || {
-        // IS-02: yalnız doğrulanmış RimWorld kurulum dizinindeki exe çalıştırılır.
-        let exe = safe_path::launch_guard(&path)?;
-        log_doctor::reports::archive();
-        // Linux'ta Windows sürümü (Proton) doğrudan çalışmaz; Steam üzerinden başlatılır.
-        let proton = cfg!(target_os = "linux") && exe.extension().is_some_and(|e| e.eq_ignore_ascii_case("exe"));
-        let mut cmd = if proton {
-            let mut cmd = child_env::command("xdg-open");
-            cmd.arg("steam://rungameid/294100");
-            cmd
-        } else {
-            let mut cmd = child_env::command(&exe);
-            if let Some(dir) = exe.parent() {
-                cmd.current_dir(dir);
-            }
-            cmd
-        };
-        cmd.spawn()
-            .map_err(|e| format!("Oyun başlatılamadı: {}", e))?;
-        Ok(())
-    })
-    .await
-    .map_err(|e| format!("Task join error: {}", e))?
-}
-
-#[tauri::command]
 async fn workshop_search(query: String, page: u32, section: String, sort: String) -> Result<Vec<WorkshopItem>, String> {
     workshop::search_workshop(&query, page, &section, &sort).await
 }
@@ -368,7 +342,11 @@ pub fn run() {
             workshop_records::workshop_records,
             workshop_resolve,
             translate_text,
-            launch_game,
+            game::launch_game,
+            game::watch_game,
+            game::current_game_exe,
+            game::check_game_exe,
+            game::installed_game_version,
             library::library_list,
             scenarios::scenario_list,
             scenarios::scenario_apply,

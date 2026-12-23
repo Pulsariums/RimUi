@@ -50,6 +50,7 @@ class App {
   private applyCount = 0;
   /** BAŞLAT'a art arda basılınca oyun iki kez açılmasın. */
   private launching = false;
+  private gameState: "closed" | "starting" | "running" = "closed";
   /** İlk tarama bitmeden aktif ID'leri hayalete çevirme. */
   private libraryReady = false;
   /** Pencere kapatma akışı bir kez çalışsın (IS-26) */
@@ -266,6 +267,7 @@ class App {
 
     new ModList("ui-active-shelves", "ui-library-shelves", this.detailPanel);
     setupSuspectBar();
+    this.setupGameState();
 
     // Dil değişince tüm arayüz metinlerini güncelle + başlangıçta uygula
     document.addEventListener('lang-changed', () => {
@@ -323,6 +325,7 @@ class App {
     const needsMods = !this.isUsablePath(settings.rimworld_mods_path);
     const needsConfig = !this.isUsablePath(settings.rimworld_config_path);
     const needsExe = !this.isUsablePath(settings.rimworld_exe_path);
+    if (!needsExe) await this.followGameExe();
     if (!needsMods && !needsConfig && !needsExe) return;
 
     try {
@@ -343,6 +346,15 @@ class App {
     } catch (err) {
       console.warn("[main.ts] RimWorld yolu tespiti basarisiz:", err);
     }
+  }
+
+  /** Oyun güncellenince açılış dosyasının adı değişebilir (1.7: `RimWorld.exe`); ayar onu izler. */
+  private async followGameExe(): Promise<string> {
+    const settings = settingsStore.getSettings();
+    const path = settings.rimworld_exe_path;
+    const now = path ? await ModService.currentGameExe(path).catch(() => path) : path;
+    if (now && now !== path) settingsStore.setSettings({ ...settings, rimworld_exe_path: now });
+    return now || path;
   }
 
   /** Boş veya mutlak yol biçiminde olmayan değerleri geçersiz sayar. */
@@ -889,12 +901,13 @@ class App {
     }
 
     // Sıra olduğu gibi yazılır; sıralama yalnız SIRALA'da yapılır.
-    let currentVersion: string | undefined;
+    // Dosyadaki sürüm kurulu oyununkinden farklıysa oyun mod listesini sıfırlar.
+    let currentVersion = (await ModService.installedVersion(settings.rimworld_mods_path || "")) ?? undefined;
     let currentKnownExpansions: string[] = [];
 
     try {
       const currentConfig = await ModService.readModsConfig(settings.rimworld_config_path);
-      currentVersion = currentConfig.version;
+      currentVersion ??= currentConfig.version;
       currentKnownExpansions = currentConfig.known_expansions || [];
     } catch {
       console.warn("Mevcut ModsConfig.xml okunamadi, varsayilan degerlerle kaydediliyor");
@@ -962,13 +975,21 @@ class App {
     }
   }
 
+  /** Oyun güncellendi ama dosyada hâlâ eski sürüm yazıyor: bu hâliyle açılırsa liste sıfırlanır. */
+  private async isConfigVersionStale(): Promise<boolean> {
+    const settings = settingsStore.getSettings();
+    const minor = (v?: string | null) => v?.match(/^\d+\.\d+/)?.[0];
+    const installed = minor(await ModService.installedVersion(settings.rimworld_mods_path || ""));
+    const config = await ModService.readModsConfig(settings.rimworld_config_path || "").catch(() => null);
+    return !!installed && !!config && minor(config.version) !== installed;
+  }
+
   /** BAŞLAT: eksik bağımlılığı sorar, gerekiyorsa oyuna yazar ve oyunu açar. */
   private async handleLaunch(): Promise<void> {
-    if (this.launching) return;
+    if (this.launching || this.gameState !== "closed") return;
     this.launching = true;
-    let started = false;
     try {
-      const exe = settingsStore.getSettings().rimworld_exe_path;
+      const exe = await this.followGameExe();
       if (!exe) {
         Toast.show(i18n.t("toast_exe_path_missing"), "error");
         return;
@@ -979,22 +1000,51 @@ class App {
         if (choice === "cancel") return;
         if (choice === "add") this.addInstalledDependencies();
       }
+      this.setGameState("starting");
       // Default'ta sıra kullanıcınındır; ihlal yalnız bildirilir.
       if (!this.isPresetSelected()) {
         const issues = await this.findOrderIssues();
         if (issues.length > 0) Toast.show(i18n.t("toast_order_issues").replace("{n}", String(issues.length)), "warning");
       }
-      if (this.isGamePending() && !(await this.handleApplyToGame())) return;
-      try {
-        await ModService.launchGame(exe);
-        started = true;
-      } catch (err) {
-        Toast.show(i18n.t("toast_launch_failed") + " " + err, "error");
+      if ((this.isGamePending() || (await this.isConfigVersionStale())) && !(await this.handleApplyToGame())) {
+        this.setGameState("closed");
+        return;
       }
+      // Bundan sonrasını "game-state" olayı bildirir.
+      await ModService.launchGame(exe);
+    } catch (err) {
+      this.setGameState("closed");
+      Toast.show(i18n.t("toast_launch_failed") + " " + err, "error");
     } finally {
-      // Oyun penceresi gelene kadar ikinci tık yeni bir oyun açmasın.
-      window.setTimeout(() => { this.launching = false; }, started ? 3000 : 0);
+      this.launching = false;
     }
+  }
+
+  /** Yalnız BAŞLAT düğmesi değişir; oyun açılırken ve açıkken listeler, preset'ler ve KAYDET çalışır. */
+  private setGameState(state: "closed" | "starting" | "running"): void {
+    this.gameState = state;
+    const button = document.getElementById("btn-launch-game") as HTMLButtonElement | null;
+    const label = button?.querySelector("span");
+    if (!button || !label) return;
+    const [text, title] = { closed: ["launch", "launch_title"], starting: ["launch_starting", "launch_title"], running: ["launch_running", "launch_running_title"] }[state];
+    label.dataset.i18n = text;
+    label.textContent = i18n.t(text);
+    button.dataset.i18nTitle = title;
+    button.title = i18n.t(title);
+    button.disabled = state !== "closed";
+    button.classList.toggle("is-starting", state === "starting");
+  }
+
+  private setupGameState(): void {
+    void listen<{ state: "running" | "closed"; failed: boolean }>("game-state", ({ payload }) => {
+      this.setGameState(payload.state);
+      if (payload.failed) Toast.show(i18n.t("toast_launch_closed"), "error");
+      // Kapanan oyunun kaydı kartlardaki hata işaretlerini günceller.
+      if (payload.state === "closed") void this.refreshErrors();
+    }).catch(() => {});
+    const watch = () => { void invoke("watch_game").catch(() => {}); };
+    window.addEventListener("focus", watch);
+    watch();
   }
 
   /**

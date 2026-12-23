@@ -17,8 +17,8 @@ const MAX_FILE_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_SHARED_TYPE: usize = 2;
 
 /// Oyunun, motorun ve ortak kütüphanelerin kök ad alanları.
-const GAME_NAMESPACES: [&str; 22] = [
-    "Verse", "RimWorld", "UnityEngine", "UnityEngineInternal", "Unity", "System", "Mono", "MonoMod", "HarmonyLib",
+const GAME_NAMESPACES: [&str; 24] = [
+    "Verse", "RimWorld", "Waylith", "Brutal", "UnityEngine", "UnityEngineInternal", "Unity", "System", "Mono", "MonoMod", "HarmonyLib",
     "Harmony", "HarmonyMod", "Ludeon", "LudeonTK", "Steamworks", "Microsoft", "TMPro", "NVorbis", "NAudio",
     "DelaunatorSharp", "KTrie", "Iced", "RuntimeAudioClipLoader",
 ];
@@ -199,10 +199,10 @@ fn classify(line: &str) -> Option<Kind> {
     if has(&["Disk full", "not enough space on the disk", "No space left on device"]) {
         return Some(Kind::Disk);
     }
-    if has(&["DXGI_ERROR_DEVICE", "device removed", "Device removed", "Failed to present D3D11", "D3D error was 80070005", "D3D error was 887a"]) {
+    if has(&["DXGI_ERROR_DEVICE", "device removed", "Device removed", "Failed to present D3D11", "D3D error was 80070005", "D3D error was 887a", "VK_ERROR_", "VkResultError"]) {
         return Some(Kind::Graphics);
     }
-    if line.starts_with("Crash!!!") || has(&["Native Crash Reporting", "Caught fatal signal", "Unhandled Exception: 0x", "caused an Access Violation"]) {
+    if line.starts_with("Crash!!!") || line.starts_with("== Exception ==") || has(&["Native Crash Reporting", "Caught fatal signal", "Unhandled Exception: 0x", "caused an Access Violation"]) {
         return Some(Kind::NativeCrash);
     }
     if has(&["Could not load file or assembly"]) {
@@ -552,7 +552,7 @@ pub fn analyze(text: &str, truncated: bool, mods: &[ModRef]) -> Analysis {
         }
         let block = &lines[at..end];
         // Geliştirici kipinin çıktısında önem derecesi yazar: bilgi satırı hata değildir.
-        if block.iter().any(|l| l.starts_with("Verse.Log:Message ")) {
+        if block.iter().any(|l| l.starts_with("Verse.Log:Message ") || l.trim_start().starts_with("at Verse.Log.Message(")) {
             at = end;
             continue;
         }

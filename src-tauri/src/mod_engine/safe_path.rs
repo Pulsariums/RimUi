@@ -334,11 +334,7 @@ pub fn launch_guard(path: &str) -> Result<PathBuf, String> {
         return Err(format!("{INVALID}: dosya değil"));
     }
 
-    let file_name = canonical
-        .file_name()
-        .map(|n| n.to_string_lossy().to_ascii_lowercase())
-        .ok_or_else(|| INVALID.to_string())?;
-    if !["rimworldwin64.exe", "rimworldwin.exe", "rimworldlinux"].contains(&file_name.as_str()) {
+    if !crate::game::is_exe_name(&canonical) {
         return Err(format!("{INVALID}: RimWorld çalıştırılabilir dosyası değil"));
     }
 
@@ -349,7 +345,7 @@ pub fn launch_guard(path: &str) -> Result<PathBuf, String> {
         .file_name()
         .map(|n| n.to_string_lossy().eq_ignore_ascii_case("RimWorld"))
         .unwrap_or(false);
-    let has_game_data = ["RimWorldWin64_Data", "RimWorldWin_Data", "RimWorldLinux_Data"]
+    let has_game_data = ["Data/Core", "RimWorldWin64_Data", "RimWorldWin_Data", "RimWorldLinux_Data"]
         .iter()
         .any(|name| parent.join(name).is_dir());
     if !has_game_data && !(parent_is_install_dir && parent.join("Mods").is_dir()) {

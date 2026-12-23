@@ -650,13 +650,6 @@ fn scan_game_candidates() -> Vec<PathBuf> {
 // Aday doğrulama ve birleştirme
 // ---------------------------------------------------------------------------
 
-/// Oyun dosyaları, bu sistemde öncelikli olan başta.
-const GAME_EXES: [&str; 3] = if cfg!(target_os = "linux") {
-    ["RimWorldLinux", "RimWorldWin64.exe", "RimWorldWin.exe"]
-} else {
-    ["RimWorldWin64.exe", "RimWorldWin.exe", "RimWorldLinux"]
-};
-
 /// Klasör geçerli bir RimWorld kurulumu mu? (`Mods` alt klasörü veya oyun çalıştırılabilir dosyası)
 fn is_game_dir(dir: &Path) -> bool {
     if !dir.is_dir() {
@@ -665,17 +658,7 @@ fn is_game_dir(dir: &Path) -> bool {
     if dir.join("Mods").is_dir() {
         return true;
     }
-    GAME_EXES
-        .iter()
-        .any(|name| dir.join(name).is_file())
-}
-
-/// Kurulum klasöründeki çalıştırılabilir dosya.
-fn find_game_exe(game_dir: &Path) -> Option<PathBuf> {
-    GAME_EXES
-        .iter()
-        .map(|name| game_dir.join(name))
-        .find(|path| path.is_file())
+    crate::game::find_exe(dir).is_some()
 }
 
 /// Öncelik sırasıyla tüm oyun klasörü adayları.
@@ -884,13 +867,13 @@ pub fn detect_rimworld_paths() -> DetectedPaths {
     // Çalıştırılabilir dosya.
     if let Some(game) = detected.game_path.clone() {
         detected.exe_path =
-            find_game_exe(Path::new(&game)).map(|path| path.to_string_lossy().into_owned());
+            crate::game::find_exe(Path::new(&game)).map(|path| path.to_string_lossy().into_owned());
     }
     detected.executable_path = detected.exe_path.clone();
     if detected.executable_path.is_none() {
         if let Some(mods_path) = detected.mods_path.clone() {
             if let Some(parent) = Path::new(&mods_path).parent() {
-                if let Some(exe) = find_game_exe(parent) {
+                if let Some(exe) = crate::game::find_exe(parent) {
                     detected.executable_path = Some(exe.to_string_lossy().into_owned());
                 }
             }

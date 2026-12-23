@@ -77,6 +77,7 @@ class SettingsApp {
   private draft: DraftSettings;
   private base: DraftSettings;
   private fieldErrors: Record<string, string> = {};
+  private checkedPaths: Record<string, string> = {};
   private fieldWarnings: Record<string, string> = {};
   private tabSwitching = false;
   private saving = false;
@@ -194,6 +195,12 @@ class SettingsApp {
     const dirty = this.isDirty();
     bar.classList.toggle("hidden", !dirty);
     bar.classList.toggle("flex", dirty);
+    // Hata, denetlenen değere aittir; değer değişince söner.
+    const paths = this.draft as unknown as Record<string, string>;
+    const stale = Object.keys(this.fieldErrors).filter((key) => paths[key] !== this.checkedPaths[key]);
+    if (stale.length === 0) return;
+    stale.forEach((key) => delete this.fieldErrors[key]);
+    this.renderFieldErrors();
   }
 
   // ============================================================
@@ -785,17 +792,9 @@ class SettingsApp {
     }
   }
 
-  private validateExePath(path: string): string {
-    const parts = path.split(/[\\/]/).filter(Boolean);
-    const file = (parts[parts.length - 1] || "").toLowerCase();
-    if (file === "rimworldlinux") return "";
-    if (!file.endsWith(".exe")) return i18n.t("settings_err_exe_ext");
-    if (file !== "rimworldwin64.exe" && file !== "rimworldwin.exe") {
-      return i18n.t("settings_err_exe_name");
-    }
-    const parent = (parts[parts.length - 2] || "").toLowerCase();
-    if (parent !== "rimworld") return i18n.t("settings_err_exe_folder");
-    return "";
+  private async validateExePath(path: string): Promise<string> {
+    if ((await this.probe("check_game_exe", { path })).ok) return "";
+    return i18n.t(/[\\/]RimWorld(Win64|Win|Linux64|Linux)?(\.exe)?$/i.test(path) ? "settings_err_exe_folder" : "settings_err_exe_name");
   }
 
   /** Her yol için gerçek doğrulama (IS-53). Hatalı alan kaydı engeller. */
@@ -835,7 +834,7 @@ class SettingsApp {
 
     const exe = d.rimworld_exe_path.trim();
     if (exe) {
-      const problem = this.validateExePath(exe);
+      const problem = await this.validateExePath(exe);
       if (problem) errors.rimworld_exe_path = problem;
     }
 
@@ -904,6 +903,7 @@ class SettingsApp {
   }
 
   private async saveDraftValidated(): Promise<boolean> {
+    this.checkedPaths = { ...(this.draft as unknown as Record<string, string>) };
     const errors = await this.validateDraft();
     const warnings = { ...this.fieldWarnings };
     this.fieldErrors = errors;
@@ -916,6 +916,7 @@ class SettingsApp {
       const firstInvalid = document.querySelector<HTMLInputElement>("[aria-invalid='true']");
       firstInvalid?.focus();
       Toast.show(i18n.t("settings_warn_fields"), "error");
+      this.setStatus("");
       return false;
     }
 

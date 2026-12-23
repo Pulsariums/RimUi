@@ -1,4 +1,5 @@
-//! RimWorld'ün hata kayıtlarını bulur: `Player.log`, `Player-prev.log` ve Unity çökme klasörleri.
+//! RimWorld'ün hata kayıtlarını bulur: `Player.log`, `Player-prev.log` (1.7'den beri `Logs` klasöründe)
+//! ve çökme kayıtları.
 //! Oyun yalnız son iki oturumu tutar; öncekiler uygulama verisindeki `logs` klasöründe ZIP olarak saklanır.
 
 use crate::mod_engine::safe_path;
@@ -44,20 +45,25 @@ fn report(path: PathBuf, kind: ReportKind) -> Option<Report> {
 
 /// Oyunun kayıt klasörleri: yerel kurulum ve Linux'ta Proton önekleri.
 fn log_dirs() -> Vec<PathBuf> {
-    let mut dirs: Vec<PathBuf> = safe_path::mods_config_path()
+    let mut roots: Vec<PathBuf> = safe_path::mods_config_path()
         .and_then(|config| Some(config.parent()?.parent()?.to_path_buf()))
         .into_iter()
         .collect();
     if cfg!(target_os = "linux") {
         for root in crate::path_detect::steam_library_roots() {
             for base in [root.clone(), root.join("steamapps")] {
-                dirs.push(
+                roots.push(
                     base.join("compatdata/294100/pfx/drive_c/users/steamuser/AppData/LocalLow").join(GAME_DIR),
                 );
             }
         }
     }
-    dirs
+    roots.into_iter().flat_map(|root| [root.join("Logs"), root]).collect()
+}
+
+/// Oyun `time`'dan sonra kayda yazdı mı?
+pub fn written_since(time: std::time::SystemTime) -> bool {
+    log_dirs().iter().any(|d| d.join("Player.log").metadata().and_then(|m| m.modified()).is_ok_and(|m| m >= time))
 }
 
 fn live() -> Vec<Report> {
@@ -103,7 +109,9 @@ const MODS_ENTRY: &str = "mods.txt";
 /// Oyunun o kaydı yazarken kullandığı liste: ayar dosyası kayıttan eskiyse odur.
 /// Kayıttan sonra değiştiyse o günkü liste artık bilinmez.
 fn used_mods(report: &Report) -> Option<Vec<String>> {
-    let config = Path::new(&report.id).parent()?.join("Config/ModsConfig.xml");
+    let dir = Path::new(&report.id).parent()?;
+    let root = if dir.ends_with("Logs") { dir.parent()? } else { dir };
+    let config = root.join("Config/ModsConfig.xml");
     if crate::library::modified_ms(&config) > report.modified_ms {
         return None;
     }
@@ -195,10 +203,47 @@ fn collect(dirs: &[PathBuf], crash_roots: &[PathBuf]) -> Vec<Report> {
             reports.extend(file.and_then(|p| report(p, ReportKind::Crash)));
         }
     }
+    // 1.7 çökmeyi `crash-<zaman>.txt` olarak yazar.
+    for dir in dirs.iter().chain(crash_roots) {
+        for path in std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path()) {
+            let name = path.file_name().unwrap_or_default().to_string_lossy().to_lowercase();
+            if name.starts_with("crash-") && name.ends_with(".txt") {
+                reports.extend(report(path, ReportKind::Crash));
+            }
+        }
+    }
     let mut seen = std::collections::HashSet::new();
     reports.retain(|r| seen.insert(std::fs::canonicalize(&r.id).unwrap_or_else(|_| PathBuf::from(&r.id))));
     reports.sort_by_key(|r| std::cmp::Reverse(r.modified_ms));
+    // Eski sürümün geride kalan `Player.log`'u son oyun değildir.
+    for old in reports.iter_mut().filter(|r| r.kind == ReportKind::Current).skip(1) {
+        old.kind = ReportKind::Previous;
+    }
     reports
+}
+
+/// 1.7 her satırın başına önem derecesini yazar ve kayıtları boş satırla ayırmaz. Eski biçime çevrilir:
+/// derece kalkar, araya boş satır girer, bilgi satırları işaretlenir.
+fn plain(text: String) -> String {
+    if !text.lines().any(|l| l.starts_with("INFO ")) {
+        return text;
+    }
+    let level = regex::Regex::new(r"^(INFO|DEBUG|TRACE|WARN|WARNING|ERROR|FATAL)\s+(?:\[Verse\]\s+)?(.*)$").expect("sabit desen");
+    let mut out = String::with_capacity(text.len() + text.len() / 8);
+    for line in text.lines() {
+        match level.captures(line) {
+            Some(c) => {
+                out.push('\n');
+                out.push_str(&c[2]);
+                if matches!(&c[1], "INFO" | "DEBUG" | "TRACE") {
+                    out.push_str("\nVerse.Log:Message (string)");
+                }
+            }
+            None => out.push_str(line),
+        }
+        out.push('\n');
+    }
+    out
 }
 
 /// Kaydı okur. Dosya sınırdan büyükse ortası atlanır ve ikinci değer `true` olur.
@@ -208,9 +253,9 @@ pub fn read(path: &Path) -> std::io::Result<(String, bool)> {
         let mut bytes = Vec::new();
         zip.by_index(0)?.take(HEAD_BYTES + TAIL_BYTES + 1024).read_to_end(&mut bytes)?;
         let truncated = path.file_stem().is_some_and(|n| n.to_string_lossy().ends_with("-cut"));
-        return Ok((String::from_utf8_lossy(&bytes).into_owned(), truncated));
+        return Ok((plain(String::from_utf8_lossy(&bytes).into_owned()), truncated));
     }
-    read_limited(path, HEAD_BYTES, TAIL_BYTES)
+    read_limited(path, HEAD_BYTES, TAIL_BYTES).map(|(text, truncated)| (plain(text), truncated))
 }
 
 fn read_limited(path: &Path, head: u64, tail: u64) -> std::io::Result<(String, bool)> {
@@ -292,5 +337,25 @@ mod tests {
         let (text, truncated) = read_limited(&dir.join("Player.log"), 5, 3).unwrap();
         assert_eq!((text.as_str(), truncated), ("basla\n\nson", true));
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn reads_the_log_of_the_new_engine() {
+        let root = std::env::temp_dir().join(format!("rimui_newlog_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("Logs")).unwrap();
+        std::fs::write(root.join("Player.log"), "eski").unwrap();
+        std::fs::File::options().write(true).open(root.join("Player.log")).unwrap().set_modified(UNIX_EPOCH + std::time::Duration::from_secs(1000)).unwrap();
+        std::fs::write(root.join("Logs/Player.log"), "INFO RimWorld 1.7.5028 rev893\nINFO Exception yazan bilgi\nERROR [Verse] Exception while ticking: x\n   at A.B.C(Int32 i) [0x1C]\nWARN [Mod] uyari\n").unwrap();
+        std::fs::write(root.join("Logs/crash-20261028-190825.txt"), "== Exception ==").unwrap();
+        let found = collect(&[root.join("Logs"), root.clone()], &[root.join("Crashes")]);
+        let of = |kind| found.iter().filter(|r| r.kind == kind).map(|r| r.id.clone()).collect::<Vec<_>>();
+        assert_eq!(of(ReportKind::Current), [root.join("Logs/Player.log").to_string_lossy()]);
+        assert_eq!((of(ReportKind::Previous).len(), of(ReportKind::Crash).len()), (1, 1));
+        let (text, _) = read(&root.join("Logs/Player.log")).unwrap();
+        let result = crate::log_doctor::analyze(&text, false, &[]);
+        assert_eq!(result.game_version.as_deref(), Some("1.7.5028"));
+        assert_eq!(result.issues.iter().map(|i| i.message.as_str()).collect::<Vec<_>>(), ["Exception while ticking: x"]);
+        std::fs::remove_dir_all(root).unwrap();
     }
 }
