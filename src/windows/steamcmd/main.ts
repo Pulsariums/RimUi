@@ -41,7 +41,7 @@ interface DownloadManagerHooks {
   /** Bir satır işlenmeye başladı (ilerleme çubuğunu sıfırlar). */
   onItemStart(item: QueueItem): void;
   /** Başarılı bir indirme bitti. */
-  onCompleted(): void;
+  onCompleted(item: QueueItem): void;
   /** Sıra bitti; özet kalıcı panelde gösterilir. */
   onFinished(summary: DownloadRunSummary): void;
 }
@@ -57,10 +57,22 @@ function readConcurrencySetting(): number {
   return Number.isFinite(n) ? Math.max(1, Math.min(100, Math.trunc(n))) : 3;
 }
 
+/** Sık gelen istekleri birleştirir: `run` en çok `ms`'de bir çalışır, sonuncu istek kaybolmaz. */
+function throttled(run: () => void, ms: number): { (): void; flush(): void } {
+  let timer: number | undefined;
+  const flush = () => {
+    window.clearTimeout(timer);
+    timer = undefined;
+    run();
+  };
+  return Object.assign(() => { timer ??= window.setTimeout(flush, ms); }, { flush });
+}
+
 /**
  * Tek indirme yöneticisi (IS-49).
  *
  * Toplu indirme, tek güncelleme ve "hemen kur" aynı kuyruktan geçer.
+ * - Sıra canlıdır: indirme sürerken onaylanan satırlar kuyruğun sonuna girer.
  * - İptal: satır `cancelled` olur ve SteamCMD durdurulur. Steam istemcisinin
  *   indirmesi durdurulamaz; onun sonucu yok sayılır.
  * - Eşzamanlılık: yalnız SteamCMD yolunda N satır paralel işlenir; Steam
@@ -72,6 +84,9 @@ class DownloadManager {
   private hooks: DownloadManagerHooks;
   private activeJobs = new Map<string, AbortController>();
   private running = false;
+  /** Onaylanmış, sırasını bekleyen satırlar. */
+  private wanted = new Set<string>();
+  private summary: DownloadRunSummary = { success: 0, error: 0, cancelled: 0, failed: [] };
 
   constructor(hooks: DownloadManagerHooks) {
     this.hooks = hooks;
@@ -97,22 +112,28 @@ class DownloadManager {
     return readConcurrencySetting();
   }
 
-  /** Satırı kuyruğa ekler. Hata/iptal satırı yeniden kuyruğa alınır. */
+  /** Satırı kuyruğa ekler. Bitmiş, hatalı veya iptal edilmiş satır yeniden sıraya girer. */
   public add(item: Omit<QueueItem, "status" | "progress">): boolean {
     const existing = this.queue.get(item.id);
-    if (existing) {
-      if (existing.status === "error" || existing.status === "cancelled") {
-        existing.status = "queued";
-        existing.progress = 0;
-        existing.error = undefined;
-        existing.cancelRequested = false;
-        this.hooks.onChange();
-      }
-      return false;
-    }
+    if (existing && !["done", "error", "cancelled"].includes(existing.status)) return false;
+    // İptal edilen iş henüz kapanmadıysa sonucu yeni satıra yazılmasın.
+    if (this.isActive(item.id)) return false;
     this.queue.set(item.id, { ...item, status: "queued", progress: 0 });
     this.hooks.onChange();
-    return true;
+    return !existing;
+  }
+
+  /** Bekliyor, iniyor veya sırada mı? */
+  public isPending(id: string): boolean {
+    const status = this.queue.get(id)?.status;
+    return status === "queued" || status === "connecting" || status === "downloading";
+  }
+
+  /** Eklenmiş ama başlatılmamış ya da hata vermiş satırlar. */
+  public idle(): string[] {
+    return [...this.queue.values()]
+      .filter((i) => (i.status === "queued" || i.status === "error") && !this.wanted.has(i.id) && !this.isActive(i.id))
+      .map((i) => i.id);
   }
 
   public remove(id: string): boolean {
@@ -130,109 +151,83 @@ class DownloadManager {
     return true;
   }
 
-  /** Verilen satırları (yoksa bekleyenleri) eşzamanlılık sınırı kadar paralel işler. */
-  public async start(ids?: string[]): Promise<void> {
-    if (this.running) return;
-
-    const requested = (ids ?? [...this.queue.values()].filter((i) => i.status !== "done").map((i) => i.id)).filter((id) => {
+  /** Verilen satırları (yoksa bekleyenleri) onaylar; indirme sürüyorsa sıraya katılırlar. */
+  public start(ids: string[] = this.idle()): void {
+    for (const id of ids) {
       const item = this.queue.get(id);
-      return !!item && item.status !== "done";
-    });
-    if (requested.length === 0) return;
-
-    this.running = true;
+      if (!item || item.status === "done" || this.isActive(id)) continue;
+      Object.assign(item, { status: "queued", progress: 0, error: undefined, cancelRequested: false });
+      this.wanted.add(id);
+    }
+    if (this.wanted.size === 0) return;
+    if (!this.running) {
+      this.running = true;
+      this.summary = { success: 0, error: 0, cancelled: 0, failed: [] };
+    }
     this.hooks.onChange();
-    const summary: DownloadRunSummary = { success: 0, error: 0, cancelled: 0, failed: [] };
-    const limit = this.effectiveConcurrency();
-    let methodAborted = false;
-    let aborted = false;
-    let cursor = 0;
+    this.pump();
+  }
 
-    // Sıradaki canlı satırı verir; tamamlanmışları atlar, bekleyen iptalleri işaretler.
-    const nextId = (): string | null => {
-      while (cursor < requested.length) {
-        const id = requested[cursor++];
-        const item = this.queue.get(id);
-        if (!item) continue;
-        if (item.status === "done") continue;
-        if (item.status === "cancelled" || item.cancelRequested) {
-          item.status = "cancelled";
-          item.cancelRequested = true;
-          if (!item.error) item.error = i18n.t("scmd_cancelled");
-          summary.cancelled++;
-          summary.failed.push(item);
-          this.hooks.onChange();
-          continue;
-        }
-        return id;
-      }
-      return null;
-    };
-
-    const worker = async (): Promise<void> => {
-      while (!aborted) {
-        const id = nextId();
-        if (!id) return;
-        const item = this.queue.get(id);
-        if (!item) return;
-
-        const controller = new AbortController();
-        item.status = "connecting";
-        item.progress = 0;
-        item.error = undefined;
-        item.cancelRequested = false;
-        this.activeJobs.set(id, controller);
-        this.hooks.onChange();
-        this.hooks.onItemStart(item);
-
-        try {
-          await this.hooks.download(item.id, controller.signal);
-          if (item.cancelRequested) {
-            // Backend iptal edilemiyorsa dönen sonuç yok sayılır.
-            item.status = "cancelled";
-            item.error = i18n.t("scmd_cancelled_ignored");
-            summary.cancelled++;
-            summary.failed.push(item);
-          } else {
-            item.status = "done";
-            item.progress = 100;
-            item.error = undefined;
-            summary.success++;
-            this.hooks.onCompleted();
-          }
-        } catch (err) {
-          if (err instanceof MethodCancelledError) {
-            // Yöntem seçimi iptal edildi: satır "Sırada" kalır, havuz durur.
-            item.status = "queued";
-            item.progress = 0;
-            item.error = undefined;
-            item.cancelRequested = false;
-            methodAborted = true;
-            aborted = true;
-          } else if (item.cancelRequested) {
-            item.status = "cancelled";
-            item.error = i18n.t("scmd_cancelled");
-            summary.cancelled++;
-            summary.failed.push(item);
-          } else {
-            item.status = "error";
-            item.error = String(err).slice(0, 300);
-            summary.error++;
-            summary.failed.push(item);
-          }
-        } finally {
-          this.activeJobs.delete(id);
-        }
-        this.hooks.onChange();
-      }
-    };
-
-    const workerCount = Math.min(limit, requested.length);
-    await Promise.all(Array.from({ length: workerCount }, () => worker()));
-
+  /** Boş yer oldukça sıradakini başlatır; iş kalmadıysa çalışmayı kapatır. */
+  private pump(): void {
+    while (this.activeJobs.size < this.effectiveConcurrency()) {
+      const item = this.next();
+      if (!item) break;
+      void this.run(item);
+    }
+    if (this.activeJobs.size > 0 || !this.running) return;
     this.running = false;
     this.hooks.onChange();
-    if (!methodAborted) this.hooks.onFinished(summary);
+    const { success, error, cancelled } = this.summary;
+    if (success + error + cancelled > 0) this.hooks.onFinished(this.summary);
+  }
+
+  /** Sıradaki canlı satır; beklerken iptal edilenleri sayıp geçer. */
+  private next(): QueueItem | null {
+    for (const id of this.wanted) {
+      this.wanted.delete(id);
+      const item = this.queue.get(id);
+      if (!item || item.status === "done") continue;
+      if (!item.cancelRequested) return item;
+      this.fail(item, "cancelled", i18n.t("scmd_cancelled"));
+    }
+    return null;
+  }
+
+  private fail(item: QueueItem, status: "error" | "cancelled", message: string): void {
+    item.status = status;
+    item.error = message;
+    this.summary[status]++;
+    this.summary.failed.push(item);
+  }
+
+  private async run(item: QueueItem): Promise<void> {
+    const controller = new AbortController();
+    this.activeJobs.set(item.id, controller);
+    item.status = "connecting";
+    this.hooks.onChange();
+    this.hooks.onItemStart(item);
+    try {
+      await this.hooks.download(item.id, controller.signal);
+      // Backend iptal edilemiyorsa dönen sonuç yok sayılır.
+      if (item.cancelRequested) this.fail(item, "cancelled", i18n.t("scmd_cancelled_ignored"));
+      else {
+        item.status = "done";
+        item.progress = 100;
+        this.summary.success++;
+        this.hooks.onCompleted(item);
+      }
+    } catch (err) {
+      if (err instanceof MethodCancelledError) {
+        // Yöntem seçilmedi: satırlar "Sırada" kalır, çalışma durur.
+        Object.assign(item, { status: "queued", progress: 0, cancelRequested: false });
+        this.wanted.clear();
+      } else if (item.cancelRequested) this.fail(item, "cancelled", i18n.t("scmd_cancelled"));
+      else this.fail(item, "error", String(err).slice(0, 300));
+    }
+    this.activeJobs.delete(item.id);
+    this.hooks.onChange();
+    this.pump();
   }
 
   /** Tek satırı iptal eder. */
@@ -264,25 +259,34 @@ class DownloadManager {
       this.hooks.onChange();
     }
   }
-
-  /** Tek satırı yeniden dener. */
-  public async retry(id: string): Promise<void> {
-    if (this.running) return;
-    const item = this.queue.get(id);
-    if (!item) return;
-    item.status = "queued";
-    item.progress = 0;
-    item.error = undefined;
-    item.cancelRequested = false;
-    this.hooks.onChange();
-    await this.start([id]);
-  }
 }
 
 class SteamCmdApp {
-  private readonly library = new LibraryView(() => this.renderUpdates(), (items) => void this.update(items));
+  private readonly library = new LibraryView(() => this.renderUpdates(), (items) => this.update(items));
   private results: WorkshopItem[] = [];
   private downloads: DownloadManager;
+  /** İnmiş ama kütüphane listesi henüz yenilenmemiş modlar; yeniden güncellenecek sanılmasınlar. */
+  private readonly installed = new Set<string>();
+  private readonly queueRows = new Map<string, { el: HTMLElement; html: string }>();
+  /** Yüzlerce satır aynı anda değişebilir; ekran saniyede birkaç kez, tek seferde güncellenir. */
+  private readonly showChanges = throttled(() => {
+    this.renderQueue();
+    this.updateBadge();
+    this.updateRunControls();
+    this.syncUpdateButtons();
+    if (this.detailId) this.updateDetailQueueButton(this.detailId);
+  }, 150);
+  /** Biten her mod için bütün kütüphaneyi yeniden okumak indirmeyi de arayüzü de yavaşlatır. */
+  private readonly announceDownloads = throttled(() => {
+    const seen = [...this.installed];
+    void this.library.load().then(() => {
+      seen.forEach(id => this.installed.delete(id));
+      this.syncUpdateButtons();
+      this.updateRunControls();
+    });
+    // Ana pencere kütüphanesini arka planda tazeler.
+    emit("mods-library-changed", {}).catch(() => {});
+  }, 10_000);
   private searching = false;
   private updatesQuery = "";
   private page = 1;
@@ -306,14 +310,7 @@ class SteamCmdApp {
   constructor() {
     this.downloads = new DownloadManager({
       download: (id, signal) => this.downloadWithMethod(id, signal),
-      onChange: () => {
-        this.renderQueue();
-        this.updateBadge();
-        this.updateRunControls();
-        if (this.detailId) this.updateDetailQueueButton(this.detailId);
-        // Güncelleme sekmesindeki satır düğmeleri de çalışma sırasında kilitlenir.
-        if (!document.getElementById("tab-updates")?.classList.contains("hidden")) this.renderUpdates();
-      },
+      onChange: () => this.showChanges(),
       onItemStart: (item) => {
         // Yeni çalışma başlarken önceki özet paneli bayatlamasın.
         document.getElementById("queue-summary")?.classList.add("hidden");
@@ -325,8 +322,14 @@ class SteamCmdApp {
           this.showProgressBar(true, `${i18n.t("scmd_st_connecting")} ${item.title || item.id}`, "connecting");
         }
       },
-      onCompleted: () => this.onDownloaded(),
-      onFinished: (summary) => this.renderSummary(summary)
+      onCompleted: (item) => {
+        this.installed.add(item.id);
+        this.announceDownloads();
+      },
+      onFinished: (summary) => {
+        this.announceDownloads.flush();
+        this.renderSummary(summary);
+      }
     });
 
     this.setupTitleBar();
@@ -394,8 +397,12 @@ class SteamCmdApp {
       p.classList.toggle("hidden", p.id !== `tab-${tab}`);
     });
     if (tab === "browse") this.ensureBrowseLoaded();
-    if (tab === "installed") void this.library.load();
-    if (tab === "updates") void this.library.load();
+    if (tab === "installed" || tab === "updates") {
+      // Gizliyken çizilmeyen liste önce eldeki bilgiyle görünür.
+      this.library.render();
+      this.renderUpdates();
+      void this.library.load();
+    }
     if (tab === "queue") {
       this.renderQueue();
       this.updateRunControls();
@@ -430,7 +437,7 @@ class SteamCmdApp {
     document.getElementById("ws-prev")?.addEventListener("click", () => void this.prevPage());
     document.getElementById("ws-next")?.addEventListener("click", () => void this.nextPage());
 
-    document.getElementById("btn-download-queue")?.addEventListener("click", () => void this.downloadQueue());
+    document.getElementById("btn-download-queue")?.addEventListener("click", () => this.downloadQueue());
     document.getElementById("btn-clear-queue")?.addEventListener("click", () => {
       if (this.busy) {
         this.toast(i18n.t("scmd_busy"), "warning");
@@ -441,11 +448,17 @@ class SteamCmdApp {
       this.renderQueue();
       this.updateBadge();
     });
+    document.getElementById("queue-list")?.addEventListener("click", (e) => {
+      const { rm, cancel, retry } = (e.target as HTMLElement).closest<HTMLElement>("button")?.dataset ?? {};
+      if (rm) this.downloads.remove(rm);
+      if (cancel) this.downloads.cancel(cancel);
+      if (retry) this.downloads.start([retry]);
+    });
     document.getElementById("btn-stop-queue")?.addEventListener("click", () => {
       this.downloads.stopAll();
       this.toast(i18n.t("scmd_stopped"), "info");
     });
-    document.getElementById("btn-update-all")?.addEventListener("click", () => void this.update(this.library.updates().filter(u => !u.newerGame).map(u => u.item)));
+    document.getElementById("btn-update-all")?.addEventListener("click", () => this.update(this.library.updates().filter(u => !u.newerGame && !this.isHandled(u.item.workshop_id)).map(u => u.item)));
     document.getElementById("btn-check-updates")?.addEventListener("click", (e) => void this.checkUpdates(e.currentTarget as HTMLButtonElement));
     const updatesSearch = document.getElementById("updates-search") as HTMLInputElement | null;
     updatesSearch?.addEventListener("input", () => {
@@ -922,18 +935,14 @@ class SteamCmdApp {
         version: d.version
       });
     });
-    footEl.querySelector("#detail-install")?.addEventListener("click", async () => {
-      if (this.busy) {
-        this.toast(i18n.t("scmd_busy"), "warning");
-        return;
-      }
+    footEl.querySelector("#detail-install")?.addEventListener("click", () => {
       this.addToQueue(id, {
         title: d.title,
         author: d.author,
         preview_url: d.preview_url,
         version: d.version
       });
-      await this.downloads.start([id]);
+      this.downloads.start([id]);
     });
     footEl.querySelector("#detail-open")?.addEventListener("click", () => {
       openUrl(`https://steamcommunity.com/sharedfiles/filedetails/?id=${id}`).catch(() => {});
@@ -976,57 +985,58 @@ class SteamCmdApp {
     });
   }
 
+  /** Yalnız değişen satırlara dokunur: uzun kuyrukta kaydırma ve düğmeler yerinde kalır. */
   private renderQueue() {
     const el = document.getElementById("queue-list");
     if (!el) return;
     if (this.queue.size === 0) {
+      this.queueRows.clear();
       el.innerHTML = `<div class="scmd-empty">${i18n.t("scmd_empty_queue")}</div>`;
       return;
     }
-    el.innerHTML = [...this.queue.values()]
-      .map((item, i) => {
-        const busy = item.status === "connecting" || item.status === "downloading";
-        const active = this.downloads.isActive(item.id);
-        const canRetry = item.status === "error" || item.status === "cancelled";
-        const action = active
-          ? `<button class="ws-btn ws-btn-danger" data-cancel="${item.id}">${i18n.t("scmd_cancel")}</button>`
-          : canRetry
-            ? `<button class="ws-btn ws-btn-primary" data-retry="${item.id}">${i18n.t("btn_retry")}</button>`
-            : "";
-        const rmBtn = active ? "" : `<button class="ws-btn ws-btn-danger" data-rm="${item.id}" title="${i18n.t("scmd_remove_title")}">✕</button>`;
-        return `
-        <div class="ws-queue-row">
-          <span class="ws-queue-idx">${i + 1}</span>
-          ${item.preview_url ? `<img src="${item.preview_url}" />` : ""}
-          <div class="flex-1 min-w-0">
-            <div class="ws-card-title truncate">${this.escapeHtml(item.title) || item.id}</div>
-            <div class="ws-card-author">${item.id}${busy ? ` · %${Math.round(item.progress)}` : ""}</div>
-            ${item.error ? `<div class="ws-queue-err" title="${this.escapeAttr(item.error)}">${this.escapeHtml(item.error)}</div>` : ""}
-          </div>
-          ${this.statusLabel(item)}
-          ${action}
-          ${rmBtn}
-        </div>`;
-      })
-      .join("");
-    el.querySelectorAll<HTMLElement>("[data-rm]").forEach((b) =>
-      b.addEventListener("click", () => {
-        this.downloads.remove(b.dataset.rm || "");
-        this.renderQueue();
-        this.updateBadge();
-        this.updateRunControls();
-      })
-    );
-    el.querySelectorAll<HTMLElement>("[data-cancel]").forEach((b) =>
-      b.addEventListener("click", () => {
-        this.downloads.cancel(b.dataset.cancel || "");
-      })
-    );
-    el.querySelectorAll<HTMLElement>("[data-retry]").forEach((b) =>
-      b.addEventListener("click", () => {
-        void this.downloads.retry(b.dataset.retry || "");
-      })
-    );
+    if (this.queueRows.size === 0) el.replaceChildren();
+    for (const [id, row] of this.queueRows) {
+      if (this.queue.has(id)) continue;
+      row.el.remove();
+      this.queueRows.delete(id);
+    }
+    const added = document.createDocumentFragment();
+    let index = 0;
+    for (const item of this.queue.values()) {
+      const html = this.queueRowHtml(item, ++index);
+      let row = this.queueRows.get(item.id);
+      if (row?.html === html) continue;
+      if (!row) {
+        const div = document.createElement("div");
+        div.className = "ws-queue-row";
+        row = { el: div, html };
+        this.queueRows.set(item.id, row);
+        added.append(div);
+      }
+      row.html = html;
+      row.el.innerHTML = html;
+    }
+    el.append(added);
+  }
+
+  private queueRowHtml(item: QueueItem, index: number): string {
+    const active = this.downloads.isActive(item.id);
+    const downloading = item.status === "connecting" || item.status === "downloading";
+    const canRetry = item.status === "error" || item.status === "cancelled";
+    const action = active
+      ? `<button class="ws-btn ws-btn-danger" data-cancel="${item.id}">${i18n.t("scmd_cancel")}</button>`
+      : `${canRetry ? `<button class="ws-btn ws-btn-primary" data-retry="${item.id}">${i18n.t("btn_retry")}</button>` : ""}
+         <button class="ws-btn ws-btn-danger" data-rm="${item.id}" title="${i18n.t("scmd_remove_title")}">✕</button>`;
+    return `
+      <span class="ws-queue-idx">${index}</span>
+      ${item.preview_url ? `<img src="${item.preview_url}" />` : ""}
+      <div class="flex-1 min-w-0">
+        <div class="ws-card-title truncate">${this.escapeHtml(item.title) || item.id}</div>
+        <div class="ws-card-author">${item.id}${downloading ? ` · %${Math.round(item.progress)}` : ""}</div>
+        ${item.error ? `<div class="ws-queue-err" title="${this.escapeAttr(item.error)}">${this.escapeHtml(item.error)}</div>` : ""}
+      </div>
+      ${this.statusLabel(item)}
+      ${action}`;
   }
 
   private statusLabel(item: QueueItem): string {
@@ -1045,9 +1055,9 @@ class SteamCmdApp {
   private updateRunControls() {
     const running = this.busy;
     const downloadBtn = document.getElementById("btn-download-queue") as HTMLButtonElement | null;
-    if (downloadBtn) downloadBtn.disabled = running;
+    if (downloadBtn) downloadBtn.disabled = this.downloads.idle().length === 0;
     const updateAllBtn = document.getElementById("btn-update-all") as HTMLButtonElement | null;
-    if (updateAllBtn) updateAllBtn.disabled = running || this.library.updates().every(u => u.newerGame);
+    if (updateAllBtn) updateAllBtn.disabled = this.library.updates().every(u => u.newerGame || this.isHandled(u.item.workshop_id));
     const clearBtn = document.getElementById("btn-clear-queue") as HTMLButtonElement | null;
     if (clearBtn) {
       clearBtn.disabled = running;
@@ -1059,15 +1069,9 @@ class SteamCmdApp {
     stopBtn?.classList.toggle("hidden", !running);
   }
 
-  private async downloadQueue() {
-    if (this.busy) return;
-    const pending = [...this.queue.values()].filter((i) => i.status !== "done");
-    if (pending.length === 0) {
-      this.toast(i18n.t("scmd_empty_queue"), "info");
-      return;
-    }
+  private downloadQueue() {
     this.dismissSummary(false);
-    await this.downloads.start();
+    this.downloads.start();
   }
 
   private closeDetail() {
@@ -1180,29 +1184,30 @@ class SteamCmdApp {
     button.disabled = false;
   }
 
-  /** Verilen kurulu modları kuyruğa ekleyip yeniden indirir. */
-  private async update(items: LibraryItem[]) {
+  /** Güncelleme isteği onaydır: modlar kuyruğa girer ve kuyruk kendiliğinden başlar. */
+  private update(items: LibraryItem[]) {
     if (items.length === 0) return;
-    if (this.busy) {
-      this.toast(i18n.t("scmd_busy"), "warning");
-      return;
-    }
     for (const i of items) {
       this.downloads.add({ id: i.workshop_id, title: i.name, author: i.author, preview_url: "", version: i.supported_versions[i.supported_versions.length - 1] ?? "" });
     }
-    this.switchTab("queue");
-    try {
-      await this.downloads.start([...new Set(items.map(i => i.workshop_id))]);
-    } catch (err) {
-      this.toast(`${i18n.t("scmd_update_start_failed")}: ${err}`, "error");
-    }
+    this.downloads.start([...new Set(items.map(i => i.workshop_id))].filter(id => this.downloads.isPending(id)));
+    // Tek mod güncellenirken listede kalınır; düğmesi sırada olduğunu gösterir.
+    if (items.length > 1) this.switchTab("queue");
   }
 
-  private onDownloaded() {
-    // Yeni indirilen modları Kurulu listesine yansıt
-    void this.library.load();
-    // Ana pencereye haber ver → kütüphane arka planda sessizce tazelenir
-    emit("mods-library-changed", {}).catch(() => {});
+  private isHandled(id: string): boolean {
+    return this.installed.has(id) || this.downloads.isPending(id);
+  }
+
+  /** Güncelleme satırlarındaki düğme, mod kuyruktayken bunu söyler. */
+  private syncUpdateButtons() {
+    document.querySelectorAll<HTMLButtonElement>("#updates-list [data-update]").forEach((b) => {
+      const id = b.dataset.update ?? "";
+      const label = i18n.t(this.installed.has(id) ? "scmd_st_done" : this.downloads.isPending(id) ? "scmd_queued" : "scmd_update");
+      if (b.textContent === label) return;
+      b.disabled = this.isHandled(id);
+      b.textContent = label;
+    });
   }
 
   private renderUpdates() {
@@ -1219,6 +1224,8 @@ class SteamCmdApp {
     const status = document.getElementById("updates-status");
     if (status) status.textContent = i18n.t("updates_status").replace("{n}", String(updates.filter(u => !u.newerGame).length)).replace("{all}", String(tracked));
     this.updateRunControls();
+    // Görünmeyen yüzlerce satır çizilmez; sekme açılınca çizilir.
+    if (document.getElementById("tab-updates")?.classList.contains("hidden")) return;
 
     const q = this.updatesQuery.trim().toLowerCase();
     const rows = updates.filter(({ item }) => !q || [item.name, item.package_id, item.workshop_id, item.author].some(v => v.toLowerCase().includes(q)));
@@ -1260,12 +1267,12 @@ class SteamCmdApp {
       const update = document.createElement("button");
       update.type = "button";
       update.className = "lib-act";
-      update.textContent = i18n.t("scmd_update");
-      update.disabled = this.busy;
-      update.addEventListener("click", () => void this.update([item]));
+      update.dataset.update = item.workshop_id;
+      update.addEventListener("click", () => this.update([item]));
       row.append(info, page, update);
       return row;
     }));
+    this.syncUpdateButtons();
   }
 
   private renderAll() {
@@ -1288,7 +1295,7 @@ class SteamCmdApp {
     if (item && !item.cancelRequested && item.status !== "cancelled") {
       item.status = "downloading";
       item.progress = payload.progress;
-      this.renderQueue();
+      this.showChanges();
     }
 
     const bar = document.getElementById("steamcmd-progress");
@@ -1335,9 +1342,10 @@ class SteamCmdApp {
   private renderSummary(summary: DownloadRunSummary) {
     const el = document.getElementById("queue-summary");
     if (!el) return;
-    const failedNames = summary.failed.map(
+    const failedNames = summary.failed.slice(0, 12).map(
       (f) => this.escapeHtml(f.title || f.id)
     );
+    if (summary.failed.length > failedNames.length) failedNames.push(`+${summary.failed.length - failedNames.length}`);
     const label = i18n.t("scmd_summary")
       .replace("{ok}", String(summary.success))
       .replace("{err}", String(summary.error))

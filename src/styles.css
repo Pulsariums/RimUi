@@ -887,6 +887,7 @@ body {
   border: 1px solid color-mix(in srgb, var(--color-slate-600) 35%, transparent);
   border-radius: 2px;
 }
+#queue-list > .ws-queue-row { content-visibility: auto; contain-intrinsic-height: 52px; }
 .ws-queue-row > img { width: 42px; height: 42px; object-fit: cover; border-radius: 2px; }
 .ws-queue-idx { font-size: 12px; color: var(--color-slate-500); font-family: var(--font-mono); min-width: 16px; }
 .scmd-empty {

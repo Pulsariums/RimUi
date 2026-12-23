@@ -625,9 +625,16 @@ class App {
 
   /** Tazelemeler sıraya girer: bekleyen, kendinden önceki değişikliği de görmüş olur. */
   private libraryRefresh: Promise<void> = Promise.resolve();
+  private waitingRefresh: Promise<void> | null = null;
   private refreshLibraryQuiet(busyEl?: HTMLElement | null): Promise<void> {
-    this.libraryRefresh = this.libraryRefresh.then(() => this.runLibraryRefresh(busyEl));
-    return this.libraryRefresh;
+    // Sırada henüz başlamamış bir tazeleme varsa bu değişikliği o da görür; istekler birikmez.
+    if (this.waitingRefresh && !busyEl) return this.waitingRefresh;
+    const next = this.libraryRefresh.then(() => {
+      if (this.waitingRefresh === next) this.waitingRefresh = null;
+      return this.runLibraryRefresh(busyEl);
+    });
+    this.libraryRefresh = this.waitingRefresh = next;
+    return next;
   }
 
   private async runLibraryRefresh(busyEl?: HTMLElement | null): Promise<void> {

@@ -173,7 +173,9 @@ export class LibraryView {
       .sort(order[sort]);
   }
 
-  private render(): void {
+  /** Sekme gizliyken çizmez; açılınca yeniden çağrılır. */
+  public render(): void {
+    if (byId("tab-installed").classList.contains("hidden")) return;
     const list = byId("lib-list");
     const rows = this.visible();
     const copies = this.copies();
