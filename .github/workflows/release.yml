@@ -41,6 +41,8 @@ jobs:
           Copy-Item src-tauri/target/release/RimUI.exe .
           Copy-Item src-tauri/binaries/steam_api64.dll .
           Compress-Archive RimUI.exe,steam_api64.dll "RimUI-$env:VERSION-windows-x64-portable.zip"
+          # Yeni açılan sürüm GitHub'da hemen görünmeyebilir.
+          foreach ($i in 1..12) { gh release view "v$env:VERSION" *> $null; if ($?) { break }; Start-Sleep 5 }
           gh release upload "v$env:VERSION" "RimUI-$env:VERSION-windows-x64-portable.zip" --clobber
   linux:
     needs: windows
