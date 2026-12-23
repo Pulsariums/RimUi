@@ -1,6 +1,6 @@
 [package]
 name = "tauri-app"
-version = "1.2.7"
+version = "1.2.8"
 description = "RimWorld mod manager"
 authors = ["Pulsarium"]
 edition = "2021"

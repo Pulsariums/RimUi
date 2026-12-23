@@ -985,7 +985,23 @@ class App {
   }
 
   /** BAŞLAT: eksik bağımlılığı sorar, gerekiyorsa oyuna yazar ve oyunu açar. */
+  /** Açık oyunu zorla kapatır. Düğmeyi eski hâline "game-state" olayı döndürür. */
+  private async handleCloseGame(): Promise<void> {
+    if (!(await this.confirm(i18n.t("close_game_title"), i18n.t("close_game_message"), i18n.t("close_game_confirm")))) return;
+    // Onay beklerken oyun kendisi kapanmış olabilir.
+    if (this.gameState !== "running") return;
+    const button = document.getElementById("btn-launch-game") as HTMLButtonElement | null;
+    if (button) button.disabled = true;
+    try {
+      await invoke("close_game");
+    } catch (err) {
+      if (button) button.disabled = false;
+      Toast.show(String(err), "error");
+    }
+  }
+
   private async handleLaunch(): Promise<void> {
+    if (this.gameState === "running") return this.handleCloseGame();
     if (this.launching || this.gameState !== "closed") return;
     this.launching = true;
     try {
@@ -1031,7 +1047,7 @@ class App {
     label.textContent = i18n.t(text);
     button.dataset.i18nTitle = title;
     button.title = i18n.t(title);
-    button.disabled = state !== "closed";
+    button.disabled = state === "starting";
     button.classList.toggle("is-starting", state === "starting");
   }
 
@@ -1412,7 +1428,7 @@ class App {
         i18n.t('profile_delete_btn'),
         () => {
           menu.remove();
-          this.showConfirmPopup(presetName);
+          void this.showConfirmPopup(presetName);
         },
         true
       );
@@ -1533,55 +1549,60 @@ class App {
     });
   }
 
-  /** IS-42 — Silme onayı; Default paket menüde hiç görünmez. Silme sonrası sıradaki paket seçilir. */
-  private showConfirmPopup(profileName: string) {
-    const overlay = document.createElement("div");
-    overlay.className = "industrial-popup-overlay";
-    overlay.innerHTML = `
-      <div class="industrial-popup" role="dialog" aria-modal="true">
-        <h3>${i18n.t('popup_delete_title')}</h3>
-        <p id="confirm-message" class="text-[11px] font-mono text-slate-400 mb-4"></p>
-        <div class="industrial-popup-actions">
-          <button type="button" class="btn-cancel" id="confirm-cancel">${i18n.t('popup_cancel')}</button>
-          <button type="button" class="btn-confirm" id="confirm-yes">${i18n.t('popup_delete_yes')}</button>
-        </div>
-      </div>`;
-    document.body.appendChild(overlay);
-
-    const messageEl = overlay.querySelector("#confirm-message");
-    if (messageEl) messageEl.textContent = i18n.t('popup_delete_confirm').replace('{name}', profileName);
-
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
+  /** Geri alınamayan bir işten önce sorar; Esc ve İPTAL vazgeçer. */
+  private confirm(title: string, message: string, yes: string): Promise<boolean> {
+    return new Promise(resolve => {
+      const overlay = document.createElement("div");
+      overlay.className = "industrial-popup-overlay";
+      overlay.innerHTML = `
+        <div class="industrial-popup" role="dialog" aria-modal="true">
+          <h3></h3>
+          <p id="confirm-message" class="text-[11px] font-mono text-slate-400 mb-4"></p>
+          <div class="industrial-popup-actions">
+            <button type="button" class="btn-cancel" id="confirm-cancel">${i18n.t('popup_cancel')}</button>
+            <button type="button" class="btn-confirm" id="confirm-yes"></button>
+          </div>
+        </div>`;
+      overlay.querySelector("h3")!.textContent = title;
+      overlay.querySelector("#confirm-message")!.textContent = message;
+      const confirm = overlay.querySelector<HTMLButtonElement>("#confirm-yes")!;
+      confirm.textContent = yes;
+      const onKey = (e: KeyboardEvent) => {
+        if (e.key !== "Escape") return;
         e.preventDefault();
-        close();
-      }
-    };
-    const close = () => {
-      document.removeEventListener("keydown", onKey);
-      overlay.remove();
-    };
-    document.addEventListener("keydown", onKey);
-    overlay.querySelector("#confirm-cancel")?.addEventListener("click", close);
-    overlay.querySelector("#confirm-yes")?.addEventListener("click", () => {
-      const removed = profileStore.removeProfile(profileName);
-      close();
-      if (!removed) {
-        Toast.show(i18n.t("toast_preset_delete_failed"), "error");
-        return;
-      }
-      // Silinen paket seçiliyse profileStore bir sonraki/Default paketi seçer.
-      const nextName = profileStore.getSelectedName() || profileStore.getDefaultName();
-      const next = profileStore.getProfiles().find(p => p.name === nextName);
-      if (next) {
-        profileStore.selectProfile(next.name);
-        modStore.loadWorkspaceFromProfile(next);
-        this.updateProfileLabel(next.name);
-      }
-      this.updateApplyButtonState();
-      this.renderPresets(profileStore.getProfileNames());
-      Toast.show(i18n.t("toast_preset_deleted") + " " + profileName, "info");
+        close(false);
+      };
+      const close = (answer: boolean) => {
+        document.removeEventListener("keydown", onKey);
+        overlay.remove();
+        resolve(answer);
+      };
+      document.addEventListener("keydown", onKey);
+      overlay.querySelector("#confirm-cancel")!.addEventListener("click", () => close(false));
+      confirm.addEventListener("click", () => close(true));
+      document.body.appendChild(overlay);
     });
+  }
+
+  /** IS-42 — Silme onayı; Default paket menüde hiç görünmez. Silme sonrası sıradaki paket seçilir. */
+  private async showConfirmPopup(profileName: string): Promise<void> {
+    const message = i18n.t('popup_delete_confirm').replace('{name}', profileName);
+    if (!(await this.confirm(i18n.t('popup_delete_title'), message, i18n.t('popup_delete_yes')))) return;
+    if (!profileStore.removeProfile(profileName)) {
+      Toast.show(i18n.t("toast_preset_delete_failed"), "error");
+      return;
+    }
+    // Silinen paket seçiliyse profileStore bir sonraki/Default paketi seçer.
+    const nextName = profileStore.getSelectedName() || profileStore.getDefaultName();
+    const next = profileStore.getProfiles().find(p => p.name === nextName);
+    if (next) {
+      profileStore.selectProfile(next.name);
+      modStore.loadWorkspaceFromProfile(next);
+      this.updateProfileLabel(next.name);
+    }
+    this.updateApplyButtonState();
+    this.renderPresets(profileStore.getProfileNames());
+    Toast.show(i18n.t("toast_preset_deleted") + " " + profileName, "info");
   }
 
   /** Yeni preset modalı — site tarzı prompt() yerine endüstriyel modal */

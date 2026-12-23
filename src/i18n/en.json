@@ -485,7 +485,7 @@
   "issue_mods_reset": "The game reset the mod list",
   "issue_mods_reset_help": "The game could not start with these mods and restarted with only its own content. Turn off the first mod below and try again.",
   "issue_memory": "Out of memory",
-  "issue_memory_help": "Your computer ran out of memory. Close other programs and use fewer large texture mods.",
+  "issue_memory_help": "Your computer ran out of memory (RAM and page file). Textures turn pink, the game slows down or closes. Close other programs, free up space on the system drive and use fewer large texture mods.",
   "issue_disk": "Disk full",
   "issue_disk_help": "The game could not write files. Free up disk space.",
   "issue_graphics": "Graphics card error",
@@ -698,7 +698,12 @@
   "export_scenario_needs": "The scenario \"{name}\" uses mods that are not in the list: {mods}",
   "export_scenario_unknown": "None of your mods provide this content of the scenario \"{name}\": {names}",
   "launch_starting": "STARTING",
-  "launch_running": "RUNNING",
-  "launch_running_title": "The game is running. You can edit and save; changes apply the next time it starts",
-  "toast_launch_closed": "The game closed before it opened."
+  "launch_running": "CLOSE GAME",
+  "launch_running_title": "The game is running; this force-closes it. You can still edit and save, changes apply on the next start",
+  "toast_launch_closed": "The game closed before it opened.",
+  "issue_old_harmony": "An old Harmony was loaded",
+  "issue_old_harmony_help": "A mod ships its own old Harmony, and the game used it instead of the Harmony mod. Mods that need the new Harmony do not work. Turn off the mod named here; if none is named, move Harmony to the top of the list.",
+  "close_game_title": "Force the game to close?",
+  "close_game_message": "Unsaved progress will be lost.",
+  "close_game_confirm": "CLOSE"
 }

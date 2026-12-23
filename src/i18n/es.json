@@ -485,7 +485,7 @@
   "issue_mods_reset": "El juego restableció la lista",
   "issue_mods_reset_help": "El juego no pudo iniciar con estos mods. Desactiva el primer mod de abajo e inténtalo de nuevo.",
   "issue_memory": "Memoria insuficiente",
-  "issue_memory_help": "La memoria se llenó. Cierra otros programas y usa menos mods de texturas grandes.",
+  "issue_memory_help": "La memoria (RAM y archivo de paginación) se llenó. Las texturas salen rosas y el juego va lento o se cierra. Cierra otros programas, libera espacio en el disco del sistema y usa menos mods de texturas grandes.",
   "issue_disk": "Disco lleno",
   "issue_disk_help": "El juego no pudo escribir archivos. Libera espacio en disco.",
   "issue_graphics": "Error de la tarjeta gráfica",
@@ -698,7 +698,12 @@
   "export_scenario_needs": "El escenario «{name}» usa mods que no están en la lista: {mods}",
   "export_scenario_unknown": "Ninguno de tus mods aporta este contenido del escenario «{name}»: {names}",
   "launch_starting": "ABRIENDO",
-  "launch_running": "ABIERTO",
-  "launch_running_title": "El juego está abierto. Puedes editar y guardar; se aplicará en el próximo inicio",
-  "toast_launch_closed": "El juego se cerró antes de abrirse."
+  "launch_running": "CERRAR JUEGO",
+  "launch_running_title": "El juego está abierto; lo cierra a la fuerza. Puedes editar y guardar, se aplicará en el próximo inicio",
+  "toast_launch_closed": "El juego se cerró antes de abrirse.",
+  "issue_old_harmony": "Se cargó un Harmony antiguo",
+  "issue_old_harmony_help": "Un mod trae su propio Harmony antiguo y el juego lo usó en lugar del mod Harmony. Los mods que necesitan el nuevo no funcionan. Desactiva el mod indicado aquí; si no hay ninguno, pon Harmony al principio de la lista.",
+  "close_game_title": "¿Forzar el cierre del juego?",
+  "close_game_message": "Se perderá el progreso no guardado.",
+  "close_game_confirm": "CERRAR"
 }

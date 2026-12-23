@@ -485,7 +485,7 @@
   "issue_mods_reset": "Das Spiel hat die Modliste zurückgesetzt",
   "issue_mods_reset_help": "Das Spiel konnte mit diesen Mods nicht starten. Deaktivieren Sie den ersten Mod unten und versuchen Sie es erneut.",
   "issue_memory": "Zu wenig Arbeitsspeicher",
-  "issue_memory_help": "Der Arbeitsspeicher war voll. Schließen Sie andere Programme und nutzen Sie weniger große Texturmods.",
+  "issue_memory_help": "Der Speicher (RAM und Auslagerungsdatei) war voll. Texturen werden pink, das Spiel wird langsam oder schließt sich. Andere Programme schließen, Platz auf dem Systemlaufwerk schaffen und weniger große Texturmods nutzen.",
   "issue_disk": "Datenträger voll",
   "issue_disk_help": "Das Spiel konnte keine Dateien schreiben. Schaffen Sie Speicherplatz.",
   "issue_graphics": "Grafikkartenfehler",
@@ -698,7 +698,12 @@
   "export_scenario_needs": "Das Szenario „{name}“ nutzt Mods, die nicht in der Liste sind: {mods}",
   "export_scenario_unknown": "Keiner deiner Mods liefert diese Inhalte des Szenarios „{name}“: {names}",
   "launch_starting": "STARTET",
-  "launch_running": "LÄUFT",
-  "launch_running_title": "Das Spiel läuft. Du kannst ändern und speichern; es gilt ab dem nächsten Start",
-  "toast_launch_closed": "Das Spiel wurde vor dem Öffnen beendet."
+  "launch_running": "SPIEL BEENDEN",
+  "launch_running_title": "Das Spiel läuft; erzwingt das Beenden. Änderungen kannst du speichern, sie gelten ab dem nächsten Start",
+  "toast_launch_closed": "Das Spiel wurde vor dem Öffnen beendet.",
+  "issue_old_harmony": "Ein altes Harmony wurde geladen",
+  "issue_old_harmony_help": "Ein Mod bringt ein eigenes altes Harmony mit, das statt des Harmony-Mods geladen wurde. Mods, die das neue brauchen, funktionieren nicht. Den hier genannten Mod ausschalten; ist keiner genannt, Harmony ganz nach oben setzen.",
+  "close_game_title": "Spiel erzwungen beenden?",
+  "close_game_message": "Nicht gespeicherter Fortschritt geht verloren.",
+  "close_game_confirm": "BEENDEN"
 }

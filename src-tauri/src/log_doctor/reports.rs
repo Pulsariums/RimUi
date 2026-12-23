@@ -222,16 +222,16 @@ fn collect(dirs: &[PathBuf], crash_roots: &[PathBuf]) -> Vec<Report> {
     reports
 }
 
-/// 1.7 her satırın başına önem derecesini yazar ve kayıtları boş satırla ayırmaz. Eski biçime çevrilir:
-/// derece kalkar, araya boş satır girer, bilgi satırları işaretlenir.
+/// 1.7 kaydını eski biçime çevirir. Dosyada her kayıt `2026-12-23 13:21:24.201 ERROR [Verse] …` diye başlar
+/// ve araya boş satır girmez: tarih ve derece kalkar, boş satır eklenir, bilgi satırları işaretlenir.
+/// Yığın satırlarının sonundaki kaynak dosya yolu oyunun derlendiği bilgisayara aittir; kanıt sayılmasın diye atılır.
 fn plain(text: String) -> String {
-    if !text.lines().any(|l| l.starts_with("INFO ")) {
-        return text;
-    }
-    let level = regex::Regex::new(r"^(INFO|DEBUG|TRACE|WARN|WARNING|ERROR|FATAL)\s+(?:\[Verse\]\s+)?(.*)$").expect("sabit desen");
+    let level = regex::Regex::new(r"^(?:\d{4}-\d\d-\d\d [\d:.,]+\s+)?(INFO|DEBUG|TRACE|WARN|WARNING|ERROR|FATAL)\s+(?:\[Verse\]\s+)?(.*)$").expect("sabit desen");
+    let source = regex::Regex::new(r"^(\s+at .+?\)(?: \[0x[0-9A-Fa-f]+\])?) in .+$").expect("sabit desen");
+    let leveled = text.lines().take(400).any(|l| level.is_match(l));
     let mut out = String::with_capacity(text.len() + text.len() / 8);
     for line in text.lines() {
-        match level.captures(line) {
+        match level.captures(line).filter(|_| leveled) {
             Some(c) => {
                 out.push('\n');
                 out.push_str(&c[2]);
@@ -239,9 +239,14 @@ fn plain(text: String) -> String {
                     out.push_str("\nVerse.Log:Message (string)");
                 }
             }
-            None => out.push_str(line),
+            // Mono yığınının sonu farklıdır (`in <özet>:0`); ona dokunulmaz.
+            None => out.push_str(source.captures(line).filter(|_| !line.contains(" in <")).map_or(line, |c| c.get(1).expect("grup").as_str())),
         }
         out.push('\n');
+    }
+    // Yarım kayıt, tamamlanmış hâlinin başı olarak tanınsın.
+    if !text.ends_with('\n') {
+        out.pop();
     }
     out
 }
@@ -346,7 +351,7 @@ mod tests {
         std::fs::create_dir_all(root.join("Logs")).unwrap();
         std::fs::write(root.join("Player.log"), "eski").unwrap();
         std::fs::File::options().write(true).open(root.join("Player.log")).unwrap().set_modified(UNIX_EPOCH + std::time::Duration::from_secs(1000)).unwrap();
-        std::fs::write(root.join("Logs/Player.log"), "INFO RimWorld 1.7.5028 rev893\nINFO Exception yazan bilgi\nERROR [Verse] Exception while ticking: x\n   at A.B.C(Int32 i) [0x1C]\nWARN [Mod] uyari\n").unwrap();
+        std::fs::write(root.join("Logs/Player.log"), "2026-12-23 13:20:30.001  INFO [Verse] RimWorld 1.7.5028 rev893\n2026-12-23 13:20:30.002  INFO [Verse] Exception yazan bilgi\n2026-12-23 13:21:24.201 ERROR [Verse] Exception while ticking: x\n    at A.B.C(Int32 i) [0x1C] in D:\\W\\Mods\\X.cs:12\n2026-12-23 13:21:24.202  WARN [Mod] uyari\n").unwrap();
         std::fs::write(root.join("Logs/crash-20261028-190825.txt"), "== Exception ==").unwrap();
         let found = collect(&[root.join("Logs"), root.clone()], &[root.join("Crashes")]);
         let of = |kind| found.iter().filter(|r| r.kind == kind).map(|r| r.id.clone()).collect::<Vec<_>>();
@@ -356,6 +361,7 @@ mod tests {
         let result = crate::log_doctor::analyze(&text, false, &[]);
         assert_eq!(result.game_version.as_deref(), Some("1.7.5028"));
         assert_eq!(result.issues.iter().map(|i| i.message.as_str()).collect::<Vec<_>>(), ["Exception while ticking: x"]);
+        assert_eq!(result.issues[0].detail, "Exception while ticking: x\n    at A.B.C(Int32 i) [0x1C]");
         std::fs::remove_dir_all(root).unwrap();
     }
 }

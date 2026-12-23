@@ -17,8 +17,8 @@ const MAX_FILE_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_SHARED_TYPE: usize = 2;
 
 /// Oyunun, motorun ve ortak kütüphanelerin kök ad alanları.
-const GAME_NAMESPACES: [&str; 24] = [
-    "Verse", "RimWorld", "Waylith", "Brutal", "UnityEngine", "UnityEngineInternal", "Unity", "System", "Mono", "MonoMod", "HarmonyLib",
+const GAME_NAMESPACES: [&str; 27] = [
+    "Verse", "RimWorld", "Waylith", "RimWorldWaylith", "PrepatcherCompat", "UnityStubs", "Brutal", "UnityEngine", "UnityEngineInternal", "Unity", "System", "Mono", "MonoMod", "HarmonyLib",
     "Harmony", "HarmonyMod", "Ludeon", "LudeonTK", "Steamworks", "Microsoft", "TMPro", "NVorbis", "NAudio",
     "DelaunatorSharp", "KTrie", "Iced", "RuntimeAudioClipLoader",
 ];
@@ -33,6 +33,8 @@ pub enum Kind {
     Disk,
     Graphics,
     NativeCrash,
+    /// Bir modun içindeki eski `0Harmony.dll`, Harmony modununkinden önce yüklenmiş.
+    OldHarmony,
     /// Mod oyunun daha yeni bir sürümü için derlenmiş (RimWorld 1.7 .NET 10 kullanır, öncesi Mono).
     NewerGame,
     /// Mod bu oyun sürümünün kodunu bulamıyor.
@@ -64,7 +66,7 @@ impl Kind {
     fn weight(self) -> u32 {
         match self {
             Kind::ModsReset | Kind::Memory | Kind::Disk | Kind::Graphics | Kind::NativeCrash => 100,
-            Kind::NewerGame | Kind::Outdated | Kind::MissingLibrary | Kind::Startup | Kind::Duplicate | Kind::BadAbout | Kind::DlcFiles | Kind::DlcBlocked => 40,
+            Kind::OldHarmony | Kind::NewerGame | Kind::Outdated | Kind::MissingLibrary | Kind::Startup | Kind::Duplicate | Kind::BadAbout | Kind::DlcFiles | Kind::DlcBlocked => 40,
             Kind::Runtime | Kind::Patch | Kind::Xml => 12,
             Kind::MissingContent => 6,
             Kind::Save | Kind::Texture | Kind::AboutNote | Kind::OddId => 1,
@@ -193,7 +195,7 @@ fn classify(line: &str) -> Option<Kind> {
     if has(&["Resetting mods config"]) {
         return Some(Kind::ModsReset);
     }
-    if has(&["Out of memory", "Could not allocate memory", "OutOfMemoryException", "out of memory!"]) {
+    if has(&["Out of memory", "Could not allocate memory", "OutOfMemoryException", "out of memory!", "Insufficient memory to continue", "OutOfDeviceMemory", "memory refused a "]) {
         return Some(Kind::Memory);
     }
     if has(&["Disk full", "not enough space on the disk", "No space left on device"]) {
@@ -209,11 +211,13 @@ fn classify(line: &str) -> Option<Kind> {
         return Some(Kind::MissingLibrary);
     }
     if has(&["TypeLoadException", "MissingMethodException", "MissingFieldException", "MissingMemberException", "TypeLoadException getting types"])
+        || has(&["changes Waylith doesn't support"])
+        || line.starts_with("Field injection: ")
         || (line.starts_with("Type ") && line.contains(" is not a Def type or could not be found"))
     {
         return Some(Kind::Outdated);
     }
-    if has(&["Error in static constructor of", "Error while instantiating a mod", "The type initializer for", "StaticConstructorOnStartupUtility.CallAll"]) {
+    if has(&["Error in static constructor of", "Error while instantiating a mod", "The type initializer for", "encountered an exception while trying to initialize", "Exception while applying prepatch", "StaticConstructorOnStartupUtility.CallAll"]) {
         return Some(Kind::Startup);
     }
     if line.contains("Patch operation") && line.contains("failed") {
@@ -343,6 +347,7 @@ struct Patterns {
     duplicate: Regex,
     about: Regex,
     digits: Regex,
+    harmony: Regex,
 }
 
 impl Patterns {
@@ -361,6 +366,7 @@ impl Patterns {
             duplicate: re(r"multiple times: (.+?)\. Ignoring"),
             about: re(r"^Mod (.+?) (?:is missing packageId|<packageId>)"),
             digits: re(r"\d+|0x[0-9a-f]+"),
+            harmony: re(r"0Harmony, Version=([\d.]+)"),
         }
     }
 }
@@ -375,7 +381,8 @@ struct Draft {
 fn attribute(kind: Kind, block: &[&str], index: &ModIndex, re: &Patterns) -> (Vec<usize>, Option<String>) {
     // Bu türlerde modun adı satırın içinde açıkça yazar.
     let named = match kind {
-        Kind::AboutNote => return (Vec::new(), None),
+        // Bellek, disk ve ekran kartı bilgisayara aittir: hatayı gören mod suçlu değildir.
+        Kind::AboutNote | Kind::Memory | Kind::Disk | Kind::Graphics | Kind::OldHarmony => return (Vec::new(), None),
         Kind::Duplicate => re.duplicate.captures(block[0]),
         Kind::BadAbout | Kind::OddId => re.about.captures(block[0]),
         _ => None,
@@ -414,7 +421,7 @@ fn attribute(kind: Kind, block: &[&str], index: &ModIndex, re: &Patterns) -> (Ve
         return (found, None);
     }
     // Bozuk XML'in içinde adı geçen sınıf suçlu değildir; sahibi defName ile bulunur.
-    if kind == Kind::Xml {
+    if kind == Kind::Xml || block[0].contains("<defName>") {
         return (found, None);
     }
     // Yığında yukarıdan aşağı ilk mod kodu hatanın çıktığı yerdir.
@@ -444,7 +451,8 @@ fn attribute_missing(drafts: &mut [Draft], mods: &[ModRef], re: &Patterns) {
     let mut wanted: BTreeMap<String, Vec<usize>> = BTreeMap::new();
     for (i, draft) in drafts.iter().enumerate() {
         if draft.suspects.is_empty() && matches!(draft.issue.kind, Kind::MissingContent | Kind::Texture | Kind::Xml) {
-            let pattern = if draft.issue.kind == Kind::Xml { &re.def_name } else { &re.missing };
+            // İsteyen tanımın adı yazıyorsa sahibi onunla bulunur; eksik adın kendisi hiçbir modda geçmez.
+            let pattern = if draft.issue.kind == Kind::Xml || draft.issue.message.contains("<defName>") { &re.def_name } else { &re.missing };
             if let Some(cap) = pattern.captures(&draft.issue.message) {
                 if cap[1].len() >= 4 {
                     wanted.entry(cap[1].to_string()).or_default().push(i);
@@ -525,10 +533,31 @@ fn mark_dlc_files(drafts: &mut [Draft], mods: &[ModRef], re: &Patterns) {
     }
 }
 
+/// Kendi `0Harmony.dll`'ini taşıyan modlar; sürümü okunabilen varsa yalnız o sürümü taşıyanlar.
+fn harmony_carriers(version: Option<&str>, mods: &[ModRef]) -> Vec<usize> {
+    // Sürüm, DLL'in kaynağında UTF-16 yazılıdır.
+    let wanted: Vec<u8> = version.unwrap_or_default().encode_utf16().flat_map(u16::to_le_bytes).collect();
+    let (mut exact, mut all) = (Vec::new(), Vec::new());
+    for (i, m) in mods.iter().enumerate().filter(|(_, m)| !m.package_id.eq_ignore_ascii_case("brrainz.harmony")) {
+        walk(Path::new(&m.dir_path), "dll", 6, &mut |path| {
+            if path.file_name().is_some_and(|n| n.eq_ignore_ascii_case("0Harmony.dll")) {
+                push_unique(&mut all, i);
+                if !wanted.is_empty() && std::fs::read(path).is_ok_and(|d| d.windows(wanted.len()).any(|w| w == wanted)) {
+                    push_unique(&mut exact, i);
+                }
+            }
+        });
+    }
+    if exact.is_empty() { all } else { exact }
+}
+
 pub fn analyze(text: &str, truncated: bool, mods: &[ModRef]) -> Analysis {
     let re = Patterns::new();
     let index = ModIndex::new(mods);
     let lines: Vec<&str> = text.lines().map(|l| l.trim_end()).collect();
+    let version = re.version.captures(text).map(|c| c[1].to_string());
+    // 1.7'den beri oyunun kendisi .NET 10'dur; CoreLib'in adı bir şey söylemez.
+    let new_engine = version.as_deref().and_then(|v| v.split('.').nth(1)?.parse::<u32>().ok()).is_some_and(|minor| minor >= 7);
     let mut drafts: Vec<Draft> = Vec::new();
     let mut seen: HashMap<(Kind, String), usize> = HashMap::new();
 
@@ -565,12 +594,19 @@ pub fn analyze(text: &str, truncated: bool, mods: &[ModRef]) -> Analysis {
                 kind = Kind::Outdated;
             }
         }
-        if kind == Kind::Outdated && block.iter().any(|l| l.contains("System.Private.CoreLib")) {
+        // Harmony kendi modunda yenidir; aranan sınıf onda yoksa oyun başka bir kopyayı kullanmıştır.
+        if matches!(kind, Kind::Outdated | Kind::Startup) && block.iter().any(|l| l.contains("Could not load type 'HarmonyLib.") && l.contains("from assembly '0Harmony")) {
+            kind = Kind::OldHarmony;
+        }
+        if kind == Kind::Outdated && !new_engine && block.iter().any(|l| l.contains("System.Private.CoreLib")) {
             kind = Kind::NewerGame;
         }
         let head: String = lines[at].chars().take(400).collect();
         let first_frames = block.iter().skip(1).take(3).copied().collect::<Vec<_>>().join("\n");
         let key = match kind {
+            // Tek nedenin yüzlerce sonucu tek hatadır.
+            Kind::Memory | Kind::OldHarmony => (kind, String::new()),
+            Kind::MissingContent if head.contains("Could not find parent node named") => (kind, head.split(" for node").next().unwrap_or_default().to_string()),
             // Bu satırlarda sayı modun kimliğidir; farklı modlar birleşmesin.
             Kind::Duplicate | Kind::BadAbout | Kind::OddId | Kind::AboutNote => (kind, head.clone()),
             _ => (kind, re.digits.replace_all(&format!("{head}{first_frames}"), "#").into_owned()),
@@ -597,6 +633,9 @@ pub fn analyze(text: &str, truncated: bool, mods: &[ModRef]) -> Analysis {
     }
     attribute_missing(&mut drafts, mods, &re);
     mark_dlc_files(&mut drafts, mods, &re);
+    if let Some(draft) = drafts.iter_mut().find(|d| d.issue.kind == Kind::OldHarmony) {
+        draft.suspects = harmony_carriers(re.harmony.captures(&draft.issue.detail).as_ref().map(|c| &c[1]), mods);
+    }
     // Kodu hiç yüklenemeyen modun sonraki hataları da aynı nedendendir.
     let newer: HashSet<usize> = drafts.iter().filter(|d| d.issue.kind == Kind::NewerGame).flat_map(|d| d.suspects.clone()).collect();
     for draft in drafts.iter_mut().filter(|d| d.issue.kind == Kind::Outdated && d.suspects.iter().any(|i| newer.contains(i))) {
@@ -640,7 +679,7 @@ pub fn analyze(text: &str, truncated: bool, mods: &[ModRef]) -> Analysis {
     issues.sort_by(|a, b| a.kind.cmp(&b.kind).then(b.count.cmp(&a.count)));
     issues.truncate(MAX_ISSUES);
     Analysis {
-        game_version: re.version.captures(text).map(|c| c[1].to_string()),
+        game_version: version,
         truncated,
         suspects,
         issues,
@@ -677,6 +716,47 @@ mod tests {
 
     fn m(id: &str, name: &str, dir: &str) -> ModRef {
         ModRef { package_id: id.into(), name: name.into(), dir_path: dir.into(), active: true }
+    }
+
+    #[test]
+    fn finds_the_mod_behind_an_old_harmony_and_blames_none_for_memory() {
+        let root = std::env::temp_dir().join(format!("rimui_harmony_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let add = |name: &str, file: &str, data: &[u8]| {
+            let path = root.join(name).join(file);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, data).unwrap();
+        };
+        let utf16 = |s: &str| s.encode_utf16().flat_map(u16::to_le_bytes).collect::<Vec<u8>>();
+        add("harmony", "1.6/Assemblies/0Harmony.dll", &utf16("2.4.2.0"));
+        add("pre", "Assemblies/0Harmony.dll", &utf16("2.4.2.0"));
+        add("other", "Assemblies/0Harmony.dll", &utf16("2.0.0.0"));
+        add("zu", "Defs/a.xml", b"<GeneDef ParentName=\"AG_BodyBase\"><defName>ZuGen1</defName></GeneDef>");
+        let dir = |n: &str| root.join(n).to_string_lossy().into_owned();
+        let mods = [m("brrainz.harmony", "Harmony", &dir("harmony")), m("z.pre", "Prepatcher", &dir("pre")), m("o.o", "Other", &dir("other")), m("zu.zu", "Zu", &dir("zu"))];
+        let log = "RimWorld 1.7.5041 rev1065\n\n\
+            Error while instantiating a mod of type DragSelect.DragSelectMod: System.Exception: x\n ---> System.TypeLoadException: Could not load type 'HarmonyLib.HarmonyInfix' from assembly '0Harmony, Version=2.4.2.0, Culture=neutral'.\n   at System.X.Y() in System.Private.CoreLib.dll:token 0x1\n\n\
+            Texture cache write failed for 'Textures/a.png': Insufficient memory to continue the execution of the program.\n\n\
+            Failed to load texture 'C:\\RW\\Mods\\other\\a.png': Exception of type 'System.OutOfMemoryException' was thrown.\n\n\
+            XML error: Could not find parent node named \"AG_BodyBase\" for node \"GeneDef\". Full node: <GeneDef ParentName=\"AG_BodyBase\"><defName>ZuGen1</defName>\n\n\
+            XML error: Could not find parent node named \"AG_BodyBase\" for node \"GeneDef\". Full node: <GeneDef ParentName=\"AG_BodyBase\"><defName>ZuGen2</defName>\n";
+        let found: Vec<_> = analyze(log, false, &mods).issues.into_iter().map(|i| (i.kind, i.count, i.mods)).collect();
+        assert_eq!(found, [
+            (Kind::Memory, 2, vec![]),
+            (Kind::OldHarmony, 1, vec!["z.pre".to_string()]),
+            (Kind::MissingContent, 2, vec!["zu.zu".to_string()]),
+        ]);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    /// Gerçek bir kaydı ekrana döker: `RIMUI_LOG=dosya cargo test dump_log -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn dump_log() {
+        let (text, _) = reports::read(Path::new(&std::env::var("RIMUI_LOG").unwrap())).unwrap();
+        for i in analyze(&text, false, &[]).issues {
+            println!("{:?} x{} {:?} [{}] | {}", i.kind, i.count, i.mods, i.detail.trim().len(), i.message.chars().take(170).collect::<String>());
+        }
     }
 
     #[test]

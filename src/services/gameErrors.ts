@@ -49,7 +49,7 @@ const LEVEL_OF: Record<string, Level> = {
   // Oyun açılmaz veya kapanır.
   mods_reset: "critical", memory: "critical", disk: "critical", graphics: "critical", native_crash: "critical",
   // Oynanışı yavaşlatır, bozar veya kayıttan içerik kaybettirir.
-  runtime: "important", save: "important", dlc_files: "important", dlc_blocked: "important",
+  old_harmony: "important", runtime: "important", save: "important", dlc_files: "important", dlc_blocked: "important",
   // Yapılacak bir şey yok.
   odd_id: "harmless", texture: "harmless", about_note: "harmless"
 };

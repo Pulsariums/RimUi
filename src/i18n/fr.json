@@ -485,7 +485,7 @@
   "issue_mods_reset": "Le jeu a réinitialisé la liste",
   "issue_mods_reset_help": "Le jeu n'a pas pu démarrer avec ces mods. Désactivez le premier mod ci-dessous et réessayez.",
   "issue_memory": "Mémoire insuffisante",
-  "issue_memory_help": "La mémoire était pleine. Fermez d'autres programmes et réduisez les gros mods de textures.",
+  "issue_memory_help": "La mémoire (RAM et fichier d'échange) était pleine. Les textures deviennent roses, le jeu ralentit ou se ferme. Fermez d'autres programmes, libérez de l'espace sur le disque système et réduisez les gros mods de textures.",
   "issue_disk": "Disque plein",
   "issue_disk_help": "Le jeu n'a pas pu écrire. Libérez de l'espace disque.",
   "issue_graphics": "Erreur de carte graphique",
@@ -698,7 +698,12 @@
   "export_scenario_needs": "Le scénario « {name} » utilise des mods absents de la liste : {mods}",
   "export_scenario_unknown": "Aucun de vos mods ne fournit ce contenu du scénario « {name} » : {names}",
   "launch_starting": "LANCEMENT",
-  "launch_running": "EN COURS",
-  "launch_running_title": "Le jeu est ouvert. Vous pouvez modifier et enregistrer ; effectif au prochain lancement",
-  "toast_launch_closed": "Le jeu s'est fermé avant de s'ouvrir."
+  "launch_running": "FERMER LE JEU",
+  "launch_running_title": "Le jeu est ouvert ; force sa fermeture. Vous pouvez modifier et enregistrer, effectif au prochain lancement",
+  "toast_launch_closed": "Le jeu s'est fermé avant de s'ouvrir.",
+  "issue_old_harmony": "Un ancien Harmony a été chargé",
+  "issue_old_harmony_help": "Un mod contient son propre ancien Harmony, utilisé à la place du mod Harmony. Les mods qui ont besoin du nouveau ne fonctionnent pas. Désactivez le mod nommé ici ; si aucun n'est nommé, placez Harmony tout en haut de la liste.",
+  "close_game_title": "Forcer la fermeture du jeu ?",
+  "close_game_message": "La progression non enregistrée sera perdue.",
+  "close_game_confirm": "FERMER"
 }

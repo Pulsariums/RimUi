@@ -485,7 +485,7 @@
   "issue_mods_reset": "Oyun mod listesini sıfırladı",
   "issue_mods_reset_help": "Oyun bu modlarla açılamadı ve yalnız kendi içeriğiyle yeniden başladı. Aşağıdaki ilk modu kapatıp yeniden dene.",
   "issue_memory": "Bellek yetmedi",
-  "issue_memory_help": "Bilgisayarın belleği doldu. Diğer programları kapat ve büyük görsel paketlerini azalt.",
+  "issue_memory_help": "Bilgisayarın belleği (RAM ve disk belleği) doldu. Görseller pembe çıkar, oyun yavaşlar veya kapanır. Diğer programları kapat, sistem diskinde boş yer aç ve büyük görsel paketlerini azalt.",
   "issue_disk": "Disk dolu",
   "issue_disk_help": "Oyun dosya yazamadı. Diskte yer aç.",
   "issue_graphics": "Ekran kartı hatası",
@@ -698,7 +698,12 @@
   "export_scenario_needs": "\"{name}\" senaryosu listede olmayan bir modu kullanıyor: {mods}",
   "export_scenario_unknown": "\"{name}\" senaryosunun bu içerikleri hiçbir modunda yok: {names}",
   "launch_starting": "AÇILIYOR",
-  "launch_running": "OYUN AÇIK",
-  "launch_running_title": "Oyun açık. Değişiklik yapıp kaydedebilirsin; sonraki açılışta geçerli olur",
-  "toast_launch_closed": "Oyun açılmadan kapandı."
+  "launch_running": "OYUNU KAPAT",
+  "launch_running_title": "Oyun açık; zorla kapatır. Listeyi değiştirip kaydedebilirsin, sonraki açılışta geçerli olur",
+  "toast_launch_closed": "Oyun açılmadan kapandı.",
+  "issue_old_harmony": "Eski Harmony yüklenmiş",
+  "issue_old_harmony_help": "Bir mod içinde eski bir Harmony taşıyor ve oyun, Harmony modunun yerine onu kullandı. Yeni Harmony'ye ihtiyaç duyan modlar çalışmaz. Burada adı yazan modu kapat; ad yoksa Harmony'yi listenin en üstüne al.",
+  "close_game_title": "Oyun zorla kapatılsın mı?",
+  "close_game_message": "Kaydetmediğin ilerleme kaybolur.",
+  "close_game_confirm": "KAPAT"
 }

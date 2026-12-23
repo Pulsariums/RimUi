@@ -88,7 +88,11 @@ fn is_running() -> bool {
             .into_iter()
             .flatten()
             .flatten()
-            .any(|e| std::fs::read_to_string(e.path().join("comm")).is_ok_and(|n| is_game_process(&n)))
+            .any(|e| {
+                std::fs::read_to_string(e.path().join("comm")).is_ok_and(|n| is_game_process(&n))
+                    // Kapanmış ama henüz toplanmamış süreç açık sayılmaz.
+                    && !std::fs::read_to_string(e.path().join("stat")).is_ok_and(|s| s.contains(") Z "))
+            })
     }
 }
 
@@ -101,6 +105,8 @@ struct GameState {
 }
 
 static WATCHING: AtomicBool = AtomicBool::new(false);
+/// Oyunu kullanıcı kapattı; "açılamadı" sayılmaz.
+static CLOSED_BY_USER: AtomicBool = AtomicBool::new(false);
 
 /// Oyun kapanana kadar durumunu bildirir. `started`: RimUI'nin az önce başlattığı süreç.
 fn watch(app: tauri::AppHandle, mut started: Option<(Child, Duration)>) {
@@ -121,7 +127,7 @@ fn watch(app: tauri::AppHandle, mut started: Option<(Child, Duration)>) {
             }
         }
         WATCHING.store(false, Ordering::SeqCst);
-        send("closed", !opened);
+        send("closed", !opened && !CLOSED_BY_USER.swap(false, Ordering::SeqCst));
     });
 }
 
@@ -164,9 +170,43 @@ pub async fn launch_game(app: tauri::AppHandle, path: String) -> Result<(), Stri
             }
             cmd
         };
+        CLOSED_BY_USER.store(false, Ordering::SeqCst);
         let child = cmd.spawn().map_err(|e| format!("Oyun başlatılamadı: {e}"))?;
         watch(app, Some((child, Duration::from_secs(if proton { 90 } else { 8 }))));
         Ok(())
+    })
+    .await
+    .map_err(|e| format!("Task join error: {e}"))?
+}
+
+/// Oyunu zorla kapatır; donmuş oyun da kapanır. Kaydedilmemiş ilerleme kaybolur, arayüz önce sorar.
+#[tauri::command]
+pub async fn close_game() -> Result<(), String> {
+    tokio::task::spawn_blocking(|| {
+        CLOSED_BY_USER.store(true, Ordering::SeqCst);
+        if cfg!(windows) {
+            let mut cmd = crate::child_env::hidden("taskkill");
+            cmd.args(["/F", "/T"]);
+            for name in NEW.iter().chain(&OLD).filter(|n| n.ends_with(".exe")) {
+                cmd.args(["/IM", name]);
+            }
+            // Bulunmayan adlar için de hata kodu döner; sonuç aşağıda sınanır.
+            let _ = cmd.output();
+        } else {
+            for entry in std::fs::read_dir("/proc").into_iter().flatten().flatten() {
+                if std::fs::read_to_string(entry.path().join("comm")).is_ok_and(|n| is_game_process(&n)) {
+                    let _ = crate::child_env::hidden("kill").arg("-KILL").arg(entry.file_name()).output();
+                }
+            }
+        }
+        for _ in 0..20 {
+            if !is_running() {
+                return Ok(());
+            }
+            std::thread::sleep(Duration::from_millis(250));
+        }
+        CLOSED_BY_USER.store(false, Ordering::SeqCst);
+        Err("Oyun kapatılamadı; Görev Yöneticisi'nden kapatın.".to_string())
     })
     .await
     .map_err(|e| format!("Task join error: {e}"))?

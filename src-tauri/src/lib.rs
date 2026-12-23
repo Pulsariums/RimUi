@@ -344,6 +344,7 @@ pub fn run() {
             translate_text,
             game::launch_game,
             game::watch_game,
+            game::close_game,
             game::current_game_exe,
             game::check_game_exe,
             game::installed_game_version,
