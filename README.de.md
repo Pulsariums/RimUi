@@ -91,7 +91,7 @@ RimUI prüft beim Start und unter **Einstellungen → Über** auf eine neue Vers
 
 - **Sechs Sprachen** — English, Türkçe, Deutsch, Français, Español, Русский; Sprachwechsel aktualisiert alle offenen Fenster sofort.
 - **Fünf Themes** — Blau, Graphit, Wald, Papier und Eis.
-- **Drei Schriften** — Inter, System-UI (Segoe UI) und Monospace (Consolas).
+- **Sechs Schriften** — Inter, Segoe UI, Consolas, Candara, Permanent Marker und Comic Sans MS.
 - **Pfade** — Steam-Registry + `libraryfolders.vdf`, Epic-Manifeste, GOG-Registry, Heroic, übliche Linux-Pfade und begrenzter Programmscan; manuelle Auswahl immer möglich.
 - **Weitere Einstellungen** — Download-Methode, parallele Downloads, Verlaufslimit, Cache leeren, Update-Prüfung und Über-Panel.
 - **Getrennte Fenster** — Einstellungen und SteamCMD öffnen in eigenen Tauri-Fenstern.

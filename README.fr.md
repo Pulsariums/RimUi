@@ -91,7 +91,7 @@ RimUI vérifie une nouvelle version au démarrage et dans **Paramètres → À p
 
 - **Six langues** — English, Türkçe, Deutsch, Français, Español, Русский ; le changement de langue met à jour toutes les fenêtres ouvertes instantanément.
 - **Cinq thèmes** — Bleu, Graphite, Forêt, Papier et Glace.
-- **Trois polices** — Inter, interface système (Segoe UI) et monospace (Consolas).
+- **Six polices** — Inter, Segoe UI, Consolas, Candara, Permanent Marker et Comic Sans MS.
 - **Chemins** — registre Steam + `libraryfolders.vdf`, manifestes Epic, registre GOG, Heroic, chemins Linux standards et scan limité des programmes ; choix manuel toujours possible.
 - **Autres réglages** — méthode de téléchargement, téléchargements simultanés, limite d'historique, vidage du cache, vérification des mises à jour et panneau À propos.
 - **Fenêtres séparées** — Paramètres et SteamCMD s'ouvrent dans leurs propres fenêtres Tauri.

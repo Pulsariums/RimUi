@@ -91,7 +91,7 @@ RimUI açılışta ve **Ayarlar → Hakkında** bölümünde yeni sürüm olup o
 
 - **Altı dil** — English, Türkçe, Deutsch, Français, Español, Русский; dil değişince açık tüm pencereler anında güncellenir.
 - **Beş tema** — Mavi, Grafit, Orman, Kâğıt ve Buz.
-- **Üç yazı tipi** — Inter, sistem arayüzü (Segoe UI) ve monospace (Consolas).
+- **Altı yazı tipi** — Inter, Segoe UI, Consolas, Candara, Permanent Marker ve Comic Sans MS.
 - **Yollar** — Steam registry + `libraryfolders.vdf`, Epic manifestleri, GOG registry, Heroic, standart Linux yolları ve sınırlı program taraması; elle seçim her zaman mümkündür.
 - **Diğer ayarlar** — indirme yöntemi, eşzamanlı indirme sayısı, geçmiş sınırı, önbellek temizleme, güncelleme denetimi ve Hakkında paneli.
 - **Ayrı pencereler** — Ayarlar ve SteamCMD kendi Tauri pencerelerinde açılır.

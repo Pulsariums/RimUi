@@ -8,6 +8,7 @@ import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { listen, emit } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { enhanceSelects } from "../../ui/select";
+import { attachSearchHistory, rememberSearch } from "../../ui/searchSuggest";
 import { settingsStore } from "../../store/settingsStore";
 import { ModService, WorkshopItem, WorkshopDetails } from "../../services/modService";
 import { i18n } from "../../services/i18nService";
@@ -424,10 +425,15 @@ class SteamCmdApp {
   private setupListeners() {
     const searchInput = document.getElementById("ws-search") as HTMLInputElement | null;
     const searchBtn = document.getElementById("ws-search-btn");
+    // Geçmiş menüsü Enter/Tab tuşlarını arama dinleyicisinden önce yakalasın.
+    attachSearchHistory(searchInput, {
+      storageKey: "rimui_search_workshop",
+      onSelect: (value) => void this.search(value, 1)
+    });
     searchBtn?.addEventListener("click", () => void this.search(searchInput?.value || ""));
     searchInput?.addEventListener("input", () => this.updateSearchState());
     searchInput?.addEventListener("keydown", (e) => {
-      if (e.key === "Enter") void this.search(searchInput.value);
+      if (e.key === "Enter" && !e.defaultPrevented) void this.search(searchInput.value);
     });
     // IS-51: bölüm/sıralama değişince sorgu boş olsa da varsayılan listeyi ara
     for (const id of ["ws-section", "ws-sort"]) {
@@ -470,6 +476,10 @@ class SteamCmdApp {
     updatesSearch?.addEventListener("input", () => {
       this.updatesQuery = updatesSearch.value;
       this.renderUpdates();
+    });
+    attachSearchHistory(updatesSearch, { storageKey: "rimui_search_updates" });
+    attachSearchHistory(document.getElementById("lib-search") as HTMLInputElement | null, {
+      storageKey: "rimui_search_library_tab"
     });
     document.getElementById("ws-detail-close")?.addEventListener("click", () => this.closeDetail());
     document.getElementById("method-steamcmd")?.addEventListener("click", () => this.chooseMethod("steamcmd"));
@@ -677,6 +687,7 @@ class SteamCmdApp {
 
   private async search(query: string, targetPage = 1) {
     const q = query.trim();
+    if (q) rememberSearch("rimui_search_workshop", q);
     if (this.searching) return;
     if (query !== this.lastQuery) {
       this.page = 1;

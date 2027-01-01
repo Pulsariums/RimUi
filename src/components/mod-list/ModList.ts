@@ -10,6 +10,7 @@ import { i18n } from "../../services/i18nService";
 import { normalizeModId } from "../../utils/modId";
 import type { ModMetadata, ModGroup } from "../../types";
 import { promptGroupName } from "../shared/GroupNameModal";
+import { attachSearchHistory } from "../../ui/searchSuggest";
 
 interface DragState {
   type: "mod" | "group";
@@ -177,6 +178,11 @@ export class ModList {
         });
       }, { signal });
     }
+
+    // Tarayıcının yerel autofill menüsü yerine uygulama stiline uygun geçmiş.
+    attachSearchHistory(activeSearch, { storageKey: "rimui_search_active", signal });
+    attachSearchHistory(librarySearch, { storageKey: "rimui_search_library", signal });
+    attachSearchHistory(globalSearch, { storageKey: "rimui_search_global", signal });
   }
 
   /** Debounce'lu arama uygulaması — aynı anahtarın önceki zamanlayıcısı iptal edilir. */

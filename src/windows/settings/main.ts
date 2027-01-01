@@ -328,6 +328,9 @@ class SettingsApp {
                 <option value="inter">${i18n.t("settings_font_inter")}</option>
                 <option value="system">${i18n.t("settings_font_system")}</option>
                 <option value="mono">${i18n.t("settings_font_mono")}</option>
+                <option value="candara">${i18n.t("settings_font_candara")}</option>
+                <option value="marker">${i18n.t("settings_font_marker")}</option>
+                <option value="comic">${i18n.t("settings_font_comic")}</option>
               </select>
               <p class="text-[10px] text-slate-500 mt-2">${i18n.t("settings_font_hint")}</p>
             </div>

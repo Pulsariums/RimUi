@@ -91,7 +91,7 @@ RimUI busca una versión nueva al iniciar y en **Ajustes → Acerca de**. **Inst
 
 - **Seis idiomas** — English, Türkçe, Deutsch, Français, Español, Русский; cambiar el idioma actualiza al instante todas las ventanas abiertas.
 - **Cinco temas** — Azul, Grafito, Bosque, Papel y Hielo.
-- **Tres fuentes** — Inter, interfaz del sistema (Segoe UI) y monoespaciada (Consolas).
+- **Seis fuentes** — Inter, Segoe UI, Consolas, Candara, Permanent Marker y Comic Sans MS.
 - **Rutas** — registro de Steam + `libraryfolders.vdf`, manifiestos de Epic, registro de GOG, Heroic, rutas estándar de Linux y escaneo limitado de programas; siempre se puede elegir manualmente.
 - **Otros ajustes** — método de descarga, descargas simultáneas, límite de historial, limpieza de caché, comprobación de actualizaciones y panel Acerca de.
 - **Ventanas separadas** — Ajustes y SteamCMD se abren en sus propias ventanas Tauri.
