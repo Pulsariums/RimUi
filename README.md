@@ -27,11 +27,11 @@ RimUI checks for a new release on startup and under **Settings → About**. **In
 
 ## Screenshots
 
-![Main screen — command center, both shelves, mod detail](docs/screenshots/main-en.png)
+![Main screen — command center, both shelves, mod detail](docs/screenshots/main-en-v2.png)
 
 | Settings | Steam Workshop |
 |---|---|
-| ![Settings — language, theme, font](docs/screenshots/settings-en.png) | ![Steam Workshop — browser, detail view, download queue](docs/screenshots/steamcmd-en.png) |
+| ![Settings — language, theme, font](docs/screenshots/settings-en-v2.png) | ![Steam Workshop — browser, detail view, download queue](docs/screenshots/steamcmd-en-v2.png) |
 
 ## Features
 

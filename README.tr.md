@@ -27,11 +27,11 @@ RimUI açılışta ve **Ayarlar → Hakkında** bölümünde yeni sürüm olup o
 
 ## Ekran Görüntüleri
 
-![Ana ekran — komut merkezi, iki raf, mod detayı](docs/screenshots/main-en.png)
+![Ana ekran — komut merkezi, iki raf, mod detayı](docs/screenshots/main-en-v2.png)
 
 | Ayarlar | Steam Atölye |
 |---|---|
-| ![Ayarlar — dil, tema, yazı tipi](docs/screenshots/settings-en.png) | ![Steam Atölye — tarayıcı, detay, indirme kuyruğu](docs/screenshots/steamcmd-en.png) |
+| ![Ayarlar — dil, tema, yazı tipi](docs/screenshots/settings-en-v2.png) | ![Steam Atölye — tarayıcı, detay, indirme kuyruğu](docs/screenshots/steamcmd-en-v2.png) |
 
 ## Özellikler
 

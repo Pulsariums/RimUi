@@ -27,11 +27,11 @@ RimUI busca una versión nueva al iniciar y en **Ajustes → Acerca de**. **Inst
 
 ## Capturas de pantalla
 
-![Pantalla principal — centro de comandos, dos estantes, detalle del mod](docs/screenshots/main-en.png)
+![Pantalla principal — centro de comandos, dos estantes, detalle del mod](docs/screenshots/main-en-v2.png)
 
 | Ajustes | Steam Workshop |
 |---|---|
-| ![Ajustes — idioma, tema, fuente](docs/screenshots/settings-en.png) | ![Steam Workshop — navegador, detalle, cola de descargas](docs/screenshots/steamcmd-en.png) |
+| ![Ajustes — idioma, tema, fuente](docs/screenshots/settings-en-v2.png) | ![Steam Workshop — navegador, detalle, cola de descargas](docs/screenshots/steamcmd-en-v2.png) |
 
 ## Funciones
 

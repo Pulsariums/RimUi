@@ -27,11 +27,11 @@ RimUI проверяет новую версию при запуске и в **�
 
 ## Скриншоты
 
-![Главный экран — командный центр, две полки, детали мода](docs/screenshots/main-en.png)
+![Главный экран — командный центр, две полки, детали мода](docs/screenshots/main-en-v2.png)
 
 | Настройки | Steam Workshop |
 |---|---|
-| ![Настройки — язык, тема, шрифт](docs/screenshots/settings-en.png) | ![Steam Workshop — браузер, детали, очередь загрузки](docs/screenshots/steamcmd-en.png) |
+| ![Настройки — язык, тема, шрифт](docs/screenshots/settings-en-v2.png) | ![Steam Workshop — браузер, детали, очередь загрузки](docs/screenshots/steamcmd-en-v2.png) |
 
 ## Возможности
 

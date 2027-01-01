@@ -27,11 +27,11 @@ RimUI prüft beim Start und unter **Einstellungen → Über** auf eine neue Vers
 
 ## Screenshots
 
-![Hauptfenster — Kommandozentrale, beide Regale, Mod-Detail](docs/screenshots/main-en.png)
+![Hauptfenster — Kommandozentrale, beide Regale, Mod-Detail](docs/screenshots/main-en-v2.png)
 
 | Einstellungen | Steam Workshop |
 |---|---|
-| ![Einstellungen — Sprache, Theme, Schrift](docs/screenshots/settings-en.png) | ![Steam Workshop — Browser, Detailansicht, Download-Warteschlange](docs/screenshots/steamcmd-en.png) |
+| ![Einstellungen — Sprache, Theme, Schrift](docs/screenshots/settings-en-v2.png) | ![Steam Workshop — Browser, Detailansicht, Download-Warteschlange](docs/screenshots/steamcmd-en-v2.png) |
 
 ## Funktionen
 

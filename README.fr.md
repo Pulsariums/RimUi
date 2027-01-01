@@ -27,11 +27,11 @@ RimUI vérifie une nouvelle version au démarrage et dans **Paramètres → À p
 
 ## Captures d'écran
 
-![Écran principal — centre de commande, deux étagères, détail du mod](docs/screenshots/main-en.png)
+![Écran principal — centre de commande, deux étagères, détail du mod](docs/screenshots/main-en-v2.png)
 
 | Paramètres | Steam Workshop |
 |---|---|
-| ![Paramètres — langue, thème, police](docs/screenshots/settings-en.png) | ![Steam Workshop — navigateur, détail, file de téléchargement](docs/screenshots/steamcmd-en.png) |
+| ![Paramètres — langue, thème, police](docs/screenshots/settings-en-v2.png) | ![Steam Workshop — navigateur, détail, file de téléchargement](docs/screenshots/steamcmd-en-v2.png) |
 
 ## Fonctionnalités
 
