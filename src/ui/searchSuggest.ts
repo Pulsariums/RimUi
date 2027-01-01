@@ -163,8 +163,11 @@ export function attachSearchHistory(input: HTMLInputElement | null, options: Sea
     });
 
     const rect = input.getBoundingClientRect();
-    menu.style.minWidth = `${Math.min(rect.width, window.innerWidth - EDGE * 2)}px`;
-    menu.style.maxWidth = `${window.innerWidth - EDGE * 2}px`;
+    const maxAvailable = window.innerWidth - EDGE * 2;
+    const width = Math.min(Math.max(rect.width, 220), 420, maxAvailable);
+    menu.style.width = `${width}px`;
+    menu.style.minWidth = `${Math.min(220, maxAvailable)}px`;
+    menu.style.maxWidth = `${maxAvailable}px`;
     const below = window.innerHeight - rect.bottom - GAP - EDGE;
     const above = rect.top - GAP - EDGE;
     const wanted = Math.min(menu.offsetHeight, MAX_HEIGHT);
