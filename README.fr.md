@@ -31,7 +31,7 @@ RimUI vérifie une nouvelle version au démarrage et dans **Paramètres → À p
 
 | Paramètres | Steam Workshop |
 |---|---|
-| ![Paramètres — langue, chemins, méthode de téléchargement](docs/screenshots/settings-en.png) | ![Steam Workshop — navigateur, détail, file de téléchargement](docs/screenshots/steamcmd-en.png) |
+| ![Paramètres — langue, thème, police](docs/screenshots/settings-en.png) | ![Steam Workshop — navigateur, détail, file de téléchargement](docs/screenshots/steamcmd-en.png) |
 
 ## Fonctionnalités
 

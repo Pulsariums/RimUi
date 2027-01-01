@@ -31,7 +31,7 @@ RimUI checks for a new release on startup and under **Settings → About**. **In
 
 | Settings | Steam Workshop |
 |---|---|
-| ![Settings — language, paths, download method](docs/screenshots/settings-en.png) | ![Steam Workshop — browser, detail view, download queue](docs/screenshots/steamcmd-en.png) |
+| ![Settings — language, theme, font](docs/screenshots/settings-en.png) | ![Steam Workshop — browser, detail view, download queue](docs/screenshots/steamcmd-en.png) |
 
 ## Features
 

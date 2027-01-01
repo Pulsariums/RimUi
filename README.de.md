@@ -31,7 +31,7 @@ RimUI prüft beim Start und unter **Einstellungen → Über** auf eine neue Vers
 
 | Einstellungen | Steam Workshop |
 |---|---|
-| ![Einstellungen — Sprache, Pfade, Download-Methode](docs/screenshots/settings-en.png) | ![Steam Workshop — Browser, Detailansicht, Download-Warteschlange](docs/screenshots/steamcmd-en.png) |
+| ![Einstellungen — Sprache, Theme, Schrift](docs/screenshots/settings-en.png) | ![Steam Workshop — Browser, Detailansicht, Download-Warteschlange](docs/screenshots/steamcmd-en.png) |
 
 ## Funktionen
 

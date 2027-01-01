@@ -31,7 +31,7 @@ RimUI проверяет новую версию при запуске и в **�
 
 | Настройки | Steam Workshop |
 |---|---|
-| ![Настройки — язык, пути, способ загрузки](docs/screenshots/settings-en.png) | ![Steam Workshop — браузер, детали, очередь загрузки](docs/screenshots/steamcmd-en.png) |
+| ![Настройки — язык, тема, шрифт](docs/screenshots/settings-en.png) | ![Steam Workshop — браузер, детали, очередь загрузки](docs/screenshots/steamcmd-en.png) |
 
 ## Возможности
 

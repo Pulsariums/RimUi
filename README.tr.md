@@ -31,7 +31,7 @@ RimUI açılışta ve **Ayarlar → Hakkında** bölümünde yeni sürüm olup o
 
 | Ayarlar | Steam Atölye |
 |---|---|
-| ![Ayarlar — dil, yollar, indirme yöntemi](docs/screenshots/settings-en.png) | ![Steam Atölye — tarayıcı, detay, indirme kuyruğu](docs/screenshots/steamcmd-en.png) |
+| ![Ayarlar — dil, tema, yazı tipi](docs/screenshots/settings-en.png) | ![Steam Atölye — tarayıcı, detay, indirme kuyruğu](docs/screenshots/steamcmd-en.png) |
 
 ## Özellikler
 

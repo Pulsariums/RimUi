@@ -31,7 +31,7 @@ RimUI busca una versión nueva al iniciar y en **Ajustes → Acerca de**. **Inst
 
 | Ajustes | Steam Workshop |
 |---|---|
-| ![Ajustes — idioma, rutas, método de descarga](docs/screenshots/settings-en.png) | ![Steam Workshop — navegador, detalle, cola de descargas](docs/screenshots/steamcmd-en.png) |
+| ![Ajustes — idioma, tema, fuente](docs/screenshots/settings-en.png) | ![Steam Workshop — navegador, detalle, cola de descargas](docs/screenshots/steamcmd-en.png) |
 
 ## Funciones
 
