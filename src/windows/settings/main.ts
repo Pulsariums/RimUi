@@ -38,12 +38,12 @@ const TAB_I18N_KEYS: Record<string, string> = {
   about: "settings_tab_about"
 };
 
-/** Eşzamanlı indirme sayısı: yoksa/geçersizse 3, aralık 1-100. */
+/** Eşzamanlı indirme sayısı: yoksa/geçersizse 1 (sıralı), aralık 1-100. */
 function readConcurrentSetting(): number {
   const raw = (localStorage.getItem(CONCURRENT_DOWNLOADS_KEY) || "").trim();
-  if (!raw) return 3;
+  if (!raw) return 1;
   const n = Number(raw);
-  return Number.isFinite(n) ? Math.max(1, Math.min(100, Math.trunc(n))) : 3;
+  return Number.isFinite(n) ? Math.max(1, Math.min(100, Math.trunc(n))) : 1;
 }
 
 /** Kaydedilmemiş taslak: tek kaydetme modelinin bellekteki hali. */

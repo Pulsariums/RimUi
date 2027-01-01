@@ -189,6 +189,8 @@
   "scmd_translate": "TRADUIRE",
   "scmd_translating": "TRADUCTION...",
   "scmd_show_original": "VOIR L'ORIGINAL",
+  "scmd_st_held": "EN ATTENTE DE DÉMARRAGE",
+  "scmd_start": "DÉMARRER",
   "scmd_st_queued": "EN ATTENTE",
   "scmd_st_connecting": "CONNEXION",
   "scmd_st_downloading": "TÉLÉCHARGEMENT",

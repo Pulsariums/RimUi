@@ -43,11 +43,11 @@ pub(crate) fn try_download_guard() -> Result<MutexGuard<'static, ()>, String> {
         .map_err(|_| "Zaten bir Steam indirmesi sürüyor; lütfen bitmesini bekleyin.".to_string())
 }
 
-/// Eşzamanlı SteamCMD indirme sayacı ve sınırı (varsayılan 3, aralık 1-100).
+/// Eşzamanlı SteamCMD indirme sayacı ve sınırı (varsayılan 1, aralık 1-100).
 /// Native Steam yolu (`steamworks_dl`) bu sayacı kullanmaz; orada tek uçuş korunur.
 static STEAMCMD_ACTIVE: Mutex<usize> = Mutex::new(0);
 static STEAMCMD_CV: Condvar = Condvar::new();
-static STEAMCMD_MAX: AtomicUsize = AtomicUsize::new(3);
+static STEAMCMD_MAX: AtomicUsize = AtomicUsize::new(1);
 
 /// Ayarlardan gelen eşzamanlı SteamCMD indirme sayısı (1-100).
 pub fn set_download_concurrency(max: usize) {

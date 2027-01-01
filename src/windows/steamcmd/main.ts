@@ -52,9 +52,9 @@ class MethodCancelledError extends Error {}
 /** localStorage'daki eşzamanlı indirme sayısı; yoksa/geçersizse varsayılan 3. */
 function readConcurrencySetting(): number {
   const raw = (localStorage.getItem("scmd_concurrent_downloads") || "").trim();
-  if (!raw) return 3;
+  if (!raw) return 1;
   const n = Number(raw);
-  return Number.isFinite(n) ? Math.max(1, Math.min(100, Math.trunc(n))) : 3;
+  return Number.isFinite(n) ? Math.max(1, Math.min(100, Math.trunc(n))) : 1;
 }
 
 /** Sık gelen istekleri birleştirir: `run` en çok `ms`'de bir çalışır, sonuncu istek kaybolmaz. */
@@ -134,6 +134,11 @@ class DownloadManager {
     return [...this.queue.values()]
       .filter((i) => (i.status === "queued" || i.status === "error") && !this.wanted.has(i.id) && !this.isActive(i.id))
       .map((i) => i.id);
+  }
+
+  /** Kuyrukta bekleyen ama henüz başlama izni verilmemiş satır mı? */
+  public isIdle(id: string): boolean {
+    return this.idle().includes(id);
   }
 
   public remove(id: string): boolean {
@@ -449,10 +454,11 @@ class SteamCmdApp {
       this.updateBadge();
     });
     document.getElementById("queue-list")?.addEventListener("click", (e) => {
-      const { rm, cancel, retry } = (e.target as HTMLElement).closest<HTMLElement>("button")?.dataset ?? {};
+      const { rm, cancel, retry, start } = (e.target as HTMLElement).closest<HTMLElement>("button")?.dataset ?? {};
       if (rm) this.downloads.remove(rm);
       if (cancel) this.downloads.cancel(cancel);
       if (retry) this.downloads.start([retry]);
+      if (start) this.downloads.start([start]);
     });
     document.getElementById("btn-stop-queue")?.addEventListener("click", () => {
       this.downloads.stopAll();
@@ -1023,9 +1029,11 @@ class SteamCmdApp {
     const active = this.downloads.isActive(item.id);
     const downloading = item.status === "connecting" || item.status === "downloading";
     const canRetry = item.status === "error" || item.status === "cancelled";
+    const canStart = item.status === "queued" && this.downloads.isIdle(item.id);
     const action = active
       ? `<button class="ws-btn ws-btn-danger" data-cancel="${item.id}">${i18n.t("scmd_cancel")}</button>`
-      : `${canRetry ? `<button class="ws-btn ws-btn-primary" data-retry="${item.id}">${i18n.t("btn_retry")}</button>` : ""}
+      : `${canStart ? `<button class="ws-btn ws-btn-primary" data-start="${item.id}">${i18n.t("scmd_start")}</button>` : ""}
+         ${canRetry ? `<button class="ws-btn ws-btn-primary" data-retry="${item.id}">${i18n.t("btn_retry")}</button>` : ""}
          <button class="ws-btn ws-btn-danger" data-rm="${item.id}" title="${i18n.t("scmd_remove_title")}">✕</button>`;
     return `
       <span class="ws-queue-idx">${index}</span>
@@ -1042,7 +1050,10 @@ class SteamCmdApp {
   private statusLabel(item: QueueItem): string {
     const cls = `scmd-status st-${item.status}`;
     switch (item.status) {
-      case "queued": return `<span class="${cls}">${i18n.t("scmd_st_queued")}</span>`;
+      case "queued":
+        return this.downloads.isIdle(item.id)
+          ? `<span class="${cls} st-held">${i18n.t("scmd_st_held")}</span>`
+          : `<span class="${cls}">${i18n.t("scmd_st_queued")}</span>`;
       case "connecting": return `<span class="${cls}">${i18n.t("scmd_st_connecting")}</span>`;
       case "downloading": return `<span class="${cls}">${i18n.t("scmd_st_downloading")} %${Math.round(item.progress)}</span>`;
       case "done": return `<span class="${cls}">${i18n.t("scmd_st_done")}</span>`;

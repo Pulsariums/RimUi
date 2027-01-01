@@ -189,6 +189,8 @@
   "scmd_translate": "ПЕРЕВЕСТИ",
   "scmd_translating": "ПЕРЕВОД...",
   "scmd_show_original": "ПОКАЗАТЬ ОРИГИНАЛ",
+  "scmd_st_held": "ОЖИДАЕТ ЗАПУСКА",
+  "scmd_start": "ЗАПУСТИТЬ",
   "scmd_st_queued": "ОЖИДАНИЕ",
   "scmd_st_connecting": "ПОДКЛЮЧЕНИЕ",
   "scmd_st_downloading": "ЗАГРУЗКА",

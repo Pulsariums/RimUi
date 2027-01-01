@@ -189,6 +189,8 @@
   "scmd_translate": "ÜBERSETZEN",
   "scmd_translating": "ÜBERSETZE...",
   "scmd_show_original": "ORIGINAL ANZEIGEN",
+  "scmd_st_held": "WARTET AUF START",
+  "scmd_start": "STARTEN",
   "scmd_st_queued": "WARTET",
   "scmd_st_connecting": "VERBINDE",
   "scmd_st_downloading": "LÄDT",

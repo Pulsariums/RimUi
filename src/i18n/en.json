@@ -189,6 +189,8 @@
   "scmd_translate": "TRANSLATE",
   "scmd_translating": "TRANSLATING...",
   "scmd_show_original": "SHOW ORIGINAL",
+  "scmd_st_held": "WAITING FOR START",
+  "scmd_start": "START",
   "scmd_st_queued": "QUEUED",
   "scmd_st_connecting": "CONNECTING",
   "scmd_st_downloading": "DOWNLOADING",

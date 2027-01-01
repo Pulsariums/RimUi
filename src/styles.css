@@ -948,6 +948,7 @@ body {
 }
 .scmd-status.ok { color: var(--color-success); }
 .scmd-status.st-queued { color: var(--color-slate-400); background: var(--color-slate-800); }
+.scmd-status.st-held { color: var(--color-rust-light); background: color-mix(in srgb, var(--color-rust) 18%, var(--color-steel)); }
 .scmd-status.st-connecting { color: var(--color-rust-light); background: color-mix(in srgb, var(--color-rust) 18%, var(--color-steel)); }
 .scmd-status.st-downloading { color: var(--color-slate-100); background: var(--color-slate-700); }
 .scmd-status.st-done { color: #fff; background: var(--color-success); }

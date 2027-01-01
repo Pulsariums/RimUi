@@ -189,6 +189,8 @@
   "scmd_translate": "ÇEVİR",
   "scmd_translating": "ÇEVİRİLİYOR...",
   "scmd_show_original": "ORİJİNALİ GÖSTER",
+  "scmd_st_held": "İZİN BEKLİYOR",
+  "scmd_start": "BAŞLAT",
   "scmd_st_queued": "BEKLİYOR",
   "scmd_st_connecting": "BAĞLANIYOR",
   "scmd_st_downloading": "İNDİRİLİYOR",
